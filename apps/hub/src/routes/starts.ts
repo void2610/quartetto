@@ -1,0 +1,296 @@
+import { generateId } from "@quartetto/core";
+import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
+import { Hono } from "hono";
+import { z } from "zod";
+import { now } from "../db/helpers.js";
+import type { Env, HubVariables } from "../env.js";
+import { ApiError, notFound } from "../errors.js";
+import { tryAcquire } from "../lease-capacity.js";
+import { recomputeTaskState } from "../task-state.js";
+import { writeTask } from "../task-write.js";
+import { computeCandidates, projectDefaultRequires } from "./leases.js";
+
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
+const request = z
+  .object({
+    request_id: id,
+    project_id: id,
+    goal: z.string().trim().min(1).max(8000),
+    acceptance: z.array(z.string().trim().min(1).max(1000)).min(1).max(20),
+    human_message_id: z
+      .string()
+      .regex(/^con_[0-9a-f]{16}$/)
+      .optional(),
+  })
+  .strict();
+const report = z
+  .object({
+    lease_id: id,
+    version: z.number().int().nonnegative(),
+    status: z.enum(["running", "held", "failed", "finished"]),
+    reason: z.string().min(1).max(2000).optional(),
+    external_ref: z.record(z.unknown()).optional(),
+    result: z.record(z.unknown()).optional(),
+  })
+  .strict();
+
+interface Row {
+  request_id: string;
+  task_id: string;
+  input: string;
+  status: string;
+  reason: string | null;
+  lease_id: string | null;
+  host_id: string | null;
+  external_ref: string | null;
+  result: string | null;
+  task_status: string;
+  project_id: string;
+  version: number;
+}
+
+const select = `SELECT s.*,t.status AS task_status,t.project_id,l.external_ref
+ FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN leases l ON s.lease_id=l.id`;
+const find = (db: D1Database, key: string) =>
+  db.prepare(`${select} WHERE s.request_id=?`).bind(key).first<Row>();
+function view(row: Row | null) {
+  if (!row) throw notFound("start");
+  return {
+    ...row,
+    input: JSON.parse(row.input),
+    external_ref: row.external_ref ? JSON.parse(row.external_ref) : null,
+    result: row.result ? JSON.parse(row.result) : null,
+  };
+}
+
+async function register(env: Env, input: z.infer<typeof request>) {
+  const db = env.DB;
+  const key = input.request_id;
+  const body = JSON.stringify(input);
+  const existing = (row: Row) => {
+    if (row.input !== body)
+      throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
+    return view(row);
+  };
+  const prior = await find(db, key);
+  if (prior) return existing(prior);
+  if (!env.START_RUNNER_HOST)
+    throw new ApiError("agent_offline", "Runner のホストが設定されていません");
+  const project = await db
+    .prepare("SELECT status,config FROM projects WHERE id=?")
+    .bind(input.project_id)
+    .first<{ status: string; config: string }>();
+  if (!project) throw notFound("project");
+  if (project.status === "archived")
+    throw new ApiError("project_archived", "保管済みのプロジェクトです");
+  projectDefaultRequires(input.project_id, project.config);
+  if (
+    !SELF_STARTABLE_PROJECTS.includes(input.project_id) &&
+    (!input.human_message_id ||
+      !(await db
+        .prepare("SELECT 1 FROM console_messages WHERE id=? AND source IN ('console','chat')")
+        .bind(input.human_message_id)
+        .first()))
+  )
+    throw new ApiError(
+      "validation_failed",
+      "依頼元の人間の発言を human_message_id に指定してください",
+    );
+  const taskId = generateId("task");
+  const ts = now();
+  try {
+    await writeTask(env, (write) =>
+      write({
+        kind: "insert",
+        id: taskId,
+        projectId: input.project_id,
+        parentId: null,
+        title: (input.goal.split("\n")[0] ?? "").slice(0, 80),
+        status: "open",
+        notes: "",
+        data: body,
+        createdAt: ts,
+        updatedAt: ts,
+        together: db
+          .prepare(
+            "INSERT INTO worker_starts(request_id,task_id,input,status,created_at,updated_at) VALUES (?,?,?,'queued',?,?)",
+          )
+          .bind(key, taskId, body, ts, ts),
+      }),
+    );
+  } catch (err) {
+    const concurrent = await find(db, key);
+    if (concurrent) return existing(concurrent);
+    throw err;
+  }
+  return view(await find(db, key));
+}
+
+async function claim(env: Env, host: string, key: string) {
+  const db = env.DB;
+  const row = await find(db, key);
+  if (!row) throw notFound("start");
+  if (row.status !== "queued") return null;
+  const wait = async (reason: string) => {
+    await db
+      .prepare(
+        "UPDATE worker_starts SET reason=?,updated_at=? WHERE request_id=? AND status='queued'",
+      )
+      .bind(reason, now(), key)
+      .run();
+    return null;
+  };
+  if (row.task_status === "cancelled") {
+    await db
+      .prepare(
+        "UPDATE worker_starts SET status='failed',reason='task_cancelled',updated_at=? WHERE request_id=? AND status='queued'",
+      )
+      .bind(now(), key)
+      .run();
+    return null;
+  }
+  if (row.task_status !== "open" || row.project_id !== JSON.parse(row.input).project_id)
+    return wait("task_changed");
+  const project = await db
+    .prepare("SELECT config,status FROM projects WHERE id=?")
+    .bind(row.project_id)
+    .first<{ config: string; status: string }>();
+  if (!project || project.status === "archived") return wait("project_archived");
+  const requires = projectDefaultRequires(row.project_id, project.config);
+  const candidates = (await computeCandidates(db, requires, row.project_id)).filter(
+    (c) => c.kind === "codex" && c.host_id === host,
+  );
+  const candidate = candidates.find((c) => c.available);
+  if (!candidate) return wait(candidates[0]?.reason ?? "no_codex_candidate");
+  const leaseId = generateId("lease");
+  const placement = { agentId: candidate.agent_id, providerId: null, hostId: host };
+  const acquired = await tryAcquire(db, leaseId, placement, row.project_id, row.task_id, key);
+  if (!acquired) return wait("project_busy");
+  await recomputeTaskState(env, row.task_id);
+  return view(await find(db, key));
+}
+
+async function record(env: Env, host: string, key: string, update: z.infer<typeof report>) {
+  const db = env.DB;
+  const row = await find(db, key);
+  if (!row) throw notFound("start");
+  const terminal = update.status === "failed" || update.status === "finished";
+  if (
+    row.lease_id !== update.lease_id ||
+    row.host_id !== host ||
+    row.version !== update.version ||
+    !["starting", "running", "held"].includes(row.status)
+  )
+    throw new ApiError("stale_base", "起動依頼の所有者か状態が変わっています");
+  if (
+    ((update.status === "held" || update.status === "failed") && !update.reason) ||
+    (update.status === "finished" &&
+      (update.result?.lease_id !== row.lease_id ||
+        update.result?.task_id !== row.task_id ||
+        !["done", "blocked", "needs_input"].includes(String(update.result?.status)))) ||
+    (update.status === "running" && !update.external_ref?.run_dir)
+  )
+    throw new ApiError("validation_failed", "状態に対応する理由、結果または起動先が必要です");
+  const ref = JSON.stringify({
+    ...view(row).external_ref,
+    ...update.external_ref,
+    runner_request_id: key,
+  });
+  const ts = now();
+  const guard = "request_id=? AND version=? AND lease_id=? AND host_id=?";
+  const params = [key, row.version, update.lease_id, host];
+  const condition = `EXISTS (SELECT 1 FROM worker_starts WHERE ${guard})`;
+  const event = (type: string, payload: unknown) =>
+    db
+      .prepare(`INSERT INTO events(task_id,lease_id,type,payload,created_at)
+    SELECT ?,?,?,?,? WHERE ${condition}`)
+      .bind(row.task_id, row.lease_id, type, JSON.stringify(payload), ts, ...params);
+  const reason = update.reason ?? null;
+  // 終了報告の再送や古い監視結果で lease を二度返さないよう、出来事も同じ版に対して書く。
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=? WHERE id=? AND ${condition}`,
+      )
+      .bind(
+        ref,
+        ts,
+        terminal ? "released" : "active",
+        terminal ? ts : null,
+        terminal ? reason : null,
+        row.lease_id,
+        ...params,
+      ),
+    event("worker.status", {
+      state:
+        update.status === "running"
+          ? "working"
+          : update.status === "held"
+            ? "needs_input"
+            : update.status,
+      reason,
+      report_status: update.result?.status,
+    }),
+    ...(terminal ? [event("lease.released", { reason })] : []),
+    db
+      .prepare(
+        `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+1,updated_at=? WHERE ${guard}`,
+      )
+      .bind(update.status, reason, JSON.stringify(update.result ?? null), ts, ...params),
+  ]);
+  if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
+  await recomputeTaskState(env, row.task_id);
+  return view(await find(db, key));
+}
+
+export function startRoutes() {
+  const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
+  app.post("/starts", async (c) =>
+    c.json(await register(c.env, request.parse(await c.req.json()))),
+  );
+  app.get("/starts/:key", async (c) => c.json(view(await find(c.env.DB, c.req.param("key")))));
+  app.use("/runner/:host/*", async (c, next) => {
+    const principal = c.get("principal");
+    const host = c.req.param("host");
+    if (
+      !host ||
+      host !== c.env.START_RUNNER_HOST ||
+      !(
+        principal.kind === "hub_token" ||
+        (principal.kind === "relay_token" && principal.host === host)
+      )
+    )
+      throw new ApiError("forbidden", "指定された Runner だけが操作できます");
+    return next();
+  });
+  app.get("/runner/:host/poll", async (c) => {
+    const db = c.env.DB;
+    const owned = await db
+      .prepare(`${select} WHERE s.host_id=? AND s.status IN ('starting','running','held')`)
+      .bind(c.req.param("host"))
+      .all<Row>();
+    const queued = await db
+      .prepare(
+        "SELECT request_id FROM worker_starts WHERE status='queued' ORDER BY updated_at,request_id LIMIT 8",
+      )
+      .all<{ request_id: string }>();
+    return c.json({
+      owned: owned.results.map(view),
+      queued: queued.results.map((r) => r.request_id),
+    });
+  });
+  app.post("/runner/:host/:key/claim", async (c) =>
+    c.json({ start: await claim(c.env, c.req.param("host"), c.req.param("key")) }),
+  );
+  app.post("/runner/:host/:key/report", async (c) =>
+    c.json(
+      await record(
+        c.env,
+        c.req.param("host"),
+        c.req.param("key"),
+        report.parse(await c.req.json()),
+      ),
+    ),
+  );
+  return app;
+}

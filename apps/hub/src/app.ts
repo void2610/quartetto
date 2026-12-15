@@ -1,7 +1,7 @@
 // Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
 import { Hono } from "hono";
 import { ZodError } from "zod";
-import { authenticate, createRelayAuthRecorder, d1RelayAuthStore } from "./auth.js";
+import { authenticate, createRelayAuthRecorder, d1RelayAuthStore, verifyBearer } from "./auth.js";
 import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
@@ -24,6 +24,7 @@ import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
 import { relayAgentRoutes, relayRoutes } from "./routes/relay.js";
 import { sshRoutes } from "./routes/ssh.js";
+import { startRoutes } from "./routes/starts.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
 
@@ -73,6 +74,16 @@ export function createApp(): HubApp {
   const recordRelayAuth = createRelayAuthRecorder();
 
   app.use("/v1/*", async (c, next) => {
+    const path = new URL(c.req.url).pathname;
+    const requestRoute =
+      (c.req.method === "POST" && path === "/v1/starts") ||
+      (c.req.method === "GET" && /^\/v1\/starts\/[a-zA-Z0-9_-]+$/.test(path));
+    if (
+      requestRoute &&
+      c.env.START_REQUEST_TOKEN &&
+      (await verifyBearer(c.req.header("Authorization"), c.env.START_REQUEST_TOKEN))
+    )
+      return next();
     const principal = await authenticate(
       c.req.header("Authorization"),
       c.env,
@@ -114,7 +125,9 @@ export function createApp(): HubApp {
     );
     // H-06: POST の冪等キー
     const idempotencyKey =
-      c.req.method === "POST" && !secretPath ? c.req.header("Idempotency-Key") : undefined;
+      c.req.method === "POST" && !secretPath && !requestRoute && !path.startsWith("/v1/runner/")
+        ? c.req.header("Idempotency-Key")
+        : undefined;
     if (idempotencyKey) {
       const stored = await findStoredResponse(c.env.DB, idempotencyKey);
       if (stored) {
@@ -146,6 +159,7 @@ export function createApp(): HubApp {
   v1.route("/", agentHostRoutes());
   v1.route("/", taskRoutes());
   v1.route("/", leaseRoutes());
+  v1.route("/", startRoutes());
   v1.route("/", recordRoutes());
   v1.route("/", deploymentRoutes());
   v1.route("/", memoryReviewRoutes());

@@ -34,14 +34,22 @@ export async function closeCancelledTaskLeases(
       limit: CANCELLED_TASKS_LIMIT,
     }).catch(() => null),
   ]);
-  const leases = (leasesOut as { items?: { id: string; task_id?: string | null }[] } | null)?.items;
+  const leases = (
+    leasesOut as {
+      items?: {
+        id: string;
+        task_id?: string | null;
+        external_ref?: { runner_request_id?: string };
+      }[];
+    } | null
+  )?.items;
   const cancelled = new Set(
     ((tasksOut as { items?: { id: string }[] } | null)?.items ?? []).map((t) => t.id),
   );
   const closed: CancelledLeaseClosed[] = [];
   for (const lease of leases ?? []) {
     const taskId = lease.task_id;
-    if (!taskId || !cancelled.has(taskId)) continue;
+    if (lease.external_ref?.runner_request_id || !taskId || !cancelled.has(taskId)) continue;
     try {
       const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
       const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "cancelled", { hubUrl });

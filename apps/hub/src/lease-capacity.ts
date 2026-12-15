@@ -53,7 +53,7 @@ const POOL_ACTIVE = (pool: string) =>
 // 配り先はエージェント＋提供先＋台の組で、エージェントの影の行は判定に使わない。
 const CAPACITY = `WITH requested AS (
  SELECT key AS position,json_extract(value,'$.agentId') AS agent_id,json_extract(value,'$.providerId') AS provider_id,
- json_extract(value,'$.hostId') AS host_id,? AS project_id,? AS checked_at FROM json_each(?)
+ json_extract(value,'$.hostId') AS host_id,json_extract(value,'$.exclusive') AS exclusive_host,? AS project_id,? AS checked_at FROM json_each(?)
 ), facts AS MATERIALIZED (
  SELECT r.position,r.project_id,r.checked_at,a.id AS agent_id,a.kind AS agent_kind,a.enabled AS agent_enabled,
  r.provider_id,pr.enabled AS provider_enabled,r.host_id,
@@ -67,8 +67,8 @@ const CAPACITY = `WITH requested AS (
  CASE WHEN pr.pool_id IS NULL THEN 0 ELSE ${POOL_ACTIVE("pp.id")} END AS provider_pool_active,
  CASE WHEN ap.id IS NULL THEN 0 ELSE ${POOL_ACTIVE("ap.id")} END AS agent_pool_active,
  CASE WHEN h.max_concurrency IS NOT NULL THEN (SELECT COUNT(*) FROM leases l WHERE ${HOLDS_HOST}) END AS host_active,
- CASE WHEN h.one_lease_per_project=1 THEN
- (SELECT l.id FROM leases l WHERE ${HOLDS_HOST} AND l.project_id=r.project_id LIMIT 1) END AS host_busy
+ (SELECT l.id FROM leases l WHERE ${HOLDS_HOST} AND l.project_id=r.project_id
+ AND (h.one_lease_per_project=1 OR r.exclusive_host=1 OR json_extract(l.external_ref,'$.runner_request_id') IS NOT NULL) LIMIT 1) AS host_busy
  FROM requested r JOIN agents a ON a.id=r.agent_id
  LEFT JOIN providers pr ON pr.id=r.provider_id
  LEFT JOIN pool_state pp ON pp.id=pr.pool_id
@@ -169,17 +169,46 @@ export async function tryAcquire(
   placement: Placement,
   projectId: string,
   taskId: string | null,
+  requestId?: string,
 ) {
   const ts = now();
-  const result = await db
+  const guard = requestId
+    ? `AND agent_kind='codex' AND EXISTS (
+       SELECT 1 FROM worker_starts s JOIN tasks t ON t.id=s.task_id JOIN projects p ON p.id=t.project_id
+       WHERE s.request_id=? AND s.task_id=? AND s.status='queued' AND t.status='open'
+       AND p.id=decisions.project_id AND p.status!='archived')`
+    : "AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held'))";
+  const insert = db
     .prepare(
       `${CAPACITY}
  INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,provider_id,host_id,project_id,?,'active','{}',checked_at,checked_at FROM decisions WHERE blocked IS NULL`,
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard}`,
     )
-    .bind(projectId, ts, JSON.stringify([placement]), leaseId, taskId)
-    .run();
-  return (result.meta.changes ?? 0) > 0;
+    .bind(
+      projectId,
+      ts,
+      JSON.stringify([{ ...placement, exclusive: Boolean(requestId) }]),
+      leaseId,
+      taskId,
+      JSON.stringify({ runner_request_id: requestId }),
+      ...(requestId ? [requestId, taskId] : [taskId]),
+    );
+  const result = requestId
+    ? (
+        await db.batch([
+          insert,
+          db
+            .prepare(`UPDATE worker_starts SET status='starting', lease_id=?,host_id=?,reason=NULL,updated_at=?
+      WHERE request_id=? AND status='queued' AND EXISTS (SELECT 1 FROM leases WHERE id=?)`)
+            .bind(leaseId, placement.hostId, ts, requestId, leaseId),
+          db
+            .prepare(`INSERT INTO events(task_id,lease_id,type,payload,created_at)
+      SELECT task_id,id,'lease.acquired',json_object('agent_id',agent_id,'provider_id',provider_id,'host_id',host_id,'project_id',project_id),acquired_at FROM leases WHERE id=?`)
+            .bind(leaseId),
+        ])
+      )[0]
+    : await insert.run();
+  return (result?.meta.changes ?? 0) > 0;
 }
 
 export async function diagnoseFailure(db: D1Database, placement: Placement, projectId: string) {

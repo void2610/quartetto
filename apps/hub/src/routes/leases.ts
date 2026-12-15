@@ -433,7 +433,7 @@ async function assertHostFits(
  * projects.config.default_requires (PJ-04)。requires を渡さない lease はこれを使う。
  * 値が無いプロジェクトは補わずに誤りにする (config の登録で必須)
  */
-function projectDefaultRequires(projectId: string, configText: string): string[] {
+export function projectDefaultRequires(projectId: string, configText: string): string[] {
   const value = parseJson<{ default_requires?: unknown }>(configText, {}).default_requires;
   if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
     throw new ApiError(
@@ -443,6 +443,11 @@ function projectDefaultRequires(projectId: string, configText: string): string[]
     );
   }
   return value;
+}
+
+function assertModLease(lease: LeaseRow) {
+  if (parseJson<{ runner_request_id?: string }>(lease.external_ref, {}).runner_request_id)
+    throw new ApiError("forbidden", "Runner が管理中の lease です");
 }
 
 export function leaseRoutes(): Hono<{ Bindings: Env }> {
@@ -642,10 +647,13 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
   app.patch("/leases/:id", async (c) => {
     const db = c.env.DB;
     const lease = await getLease(db, c.req.param("id"));
+    assertModLease(lease);
     if (lease.status === "released") {
       throw new ApiError("lease_released", "lease was already released");
     }
     const input = leasePatchSchema.parse(await c.req.json());
+    if (input.external_ref_patch && "runner_request_id" in input.external_ref_patch)
+      throw new ApiError("forbidden", "Runner の所有者は変更できません");
     if (input.task_id) await getTask(db, input.task_id);
     const mergedRef = {
       ...parseJson<Record<string, unknown>>(lease.external_ref, {}),
@@ -676,6 +684,7 @@ export function leaseRoutes(): Hono<{ Bindings: Env }> {
     const lease = await getLease(db, c.req.param("id"));
     const input = leaseReleaseSchema.parse(await c.req.json().catch(() => ({})));
     if (lease.status === "released") return c.json(leaseOut(lease));
+    assertModLease(lease);
     const ts = now();
     await db
       .prepare(

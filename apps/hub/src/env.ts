@@ -3,6 +3,8 @@ import type { AuthPrincipal } from "./auth.js";
 export interface Env {
   DB: D1Database;
   HUB_TOKEN?: string;
+  START_RUNNER_HOST?: string;
+  START_REQUEST_TOKEN?: string;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
