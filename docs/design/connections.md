@@ -129,3 +129,7 @@ Hub が `Idempotency-Key` で保存する POST の応答は、認証の種類・
 ### 提供元の鍵と接続先の分離
 
 ファイル名で指定した API 鍵は、実行先で使う `connection.json` と同じディレクトリの `providers/`、次に `keys/` から読む。接続先ごとに別のディレクトリを使う。Relay が通知するのは鍵の名前だけで、既定の `~/.config/quartetto` を使うときに限り Claude SDK Chat の設定も確認する。絶対パスや `~/` で始まる明示的な参照は、接続先の切り替えにかかわらず指定されたファイルを使う。
+
+### 管理端末からの招待
+
+`./quartetto connection invite`、`list`、`revoke` は、管理端末の `instance.json` と `connection.json` が一致するときだけ保存済みの管理鍵を自動で選ぶ。新規の Worker には初回配信の確認も必要。`check` や日常の運用コマンドは用途別の端末鍵を使う。管理鍵を別の端末へ移す必要はない。

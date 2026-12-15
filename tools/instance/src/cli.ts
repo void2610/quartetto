@@ -1,9 +1,11 @@
+import { existsSync } from "node:fs";
+import { connectionCommand } from "@quartetto/connection/commands";
 import { attach } from "./conductor.js";
-import { init, paths, readInstance } from "./config.js";
+import { type Env, adminFile, init, paths, readAdmin, readInstance } from "./config.js";
 import { deploy } from "./deploy.js";
 import { doctor } from "./doctor.js";
 import { services } from "./services.js";
-import { setup } from "./setup.js";
+import { assertProvisioned, setup } from "./setup.js";
 import { localHub, withWorker, workerConfig } from "./wrangler.js";
 
 const usage = `Quartetto
@@ -25,9 +27,21 @@ const usage = `Quartetto
   ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行
   設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
 
+function connectionEnvironment(env: Env, operation?: string) {
+  if (!operation || !["invite", "list", "revoke"].includes(operation)) return env;
+  if (env.QT_HUB_TOKEN_FILE || env.QT_HUB_TOKEN || env.HUB_TOKEN) return env;
+  const file = adminFile(env);
+  if (!existsSync(paths(env).instance) || !existsSync(file)) return env;
+  assertProvisioned(readInstance(env));
+  readAdmin(env);
+  return { ...env, QT_HUB_TOKEN_FILE: file };
+}
+
 async function run([action, ...args]: string[]) {
   const env = process.env;
   if (!action || ["--help", "-h", "help"].includes(action)) return console.log(usage);
+  if (action === "connection")
+    return console.log(await connectionCommand(args, connectionEnvironment(env, args[0])));
   if (action === "doctor" && (!args.length || (args.length === 1 && args[0] === "--offline")))
     return doctor(env, args.length === 1);
   if (action === "init") {
