@@ -6,6 +6,7 @@ import {
   WORKER_PROFILES,
   type WorkerKind,
   type WorkerProfile,
+  hostAdapter,
 } from "./agent-catalog.js";
 export { WORKER_PROFILES, type WorkerKind } from "./agent-catalog.js";
 
@@ -45,8 +46,7 @@ export function organizerUnavailable(kind: string, hostId: string | null) {
 }
 
 export function resolveAdapterKind(fallback: string, agent?: string, start?: string): string {
-  if (agent === "claude") return start === "container" ? "claude-cloud" : "claude-local";
-  return agent || fallback;
+  return agent ? hostAdapter(agent, start) : fallback;
 }
 
 /** 候補には操作の選択に必要な情報だけを載せ、接続先や設定全体は渡さない */

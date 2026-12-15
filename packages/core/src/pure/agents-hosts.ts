@@ -3,7 +3,7 @@ import { satisfies, satisfiesAll } from "./labels.js";
 // エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
 import { instructionTiming } from "./worker-instruction.js";
 
-import { AGENT_CATALOG, type AgentKind, type ConfigKey } from "./agent-catalog.js";
+import { AGENT_CATALOG, API_AUTH_ENVS, type AgentKind, type ConfigKey } from "./agent-catalog.js";
 export { AGENT_KINDS, type AgentKind, API_AUTH_ENVS, limitHandoffOf } from "./agent-catalog.js";
 
 /** 台の起こし方。relay は中継の ssh でコマンドを走らせ、container は作業ごとに入れ物を作る */
@@ -42,7 +42,7 @@ function configProblems(
 }
 
 /** 鍵を渡す環境変数。提供先 (providers) の行が選ぶ */
-export const PROVIDER_AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+export const PROVIDER_AUTH_ENVS = API_AUTH_ENVS;
 export type ProviderAuthEnv = (typeof PROVIDER_AUTH_ENVS)[number];
 
 /** API 提供先の行の形。base_url があれば model が要る (work_kind の別名は提供元に通らない) */
