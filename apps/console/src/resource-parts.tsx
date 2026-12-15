@@ -89,22 +89,46 @@ export function RdKvRow({ label, children }: { label: string; children: React.Re
   );
 }
 
-/** 組めないものの束。開くと相手の名前と足りないものを出す */
-export function RdUnfitBundle({ label, children }: { label: string; children: React.ReactNode }) {
+export function ResourceDisclosure({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  children: React.ReactNode | ((open: boolean) => React.ReactNode);
+}) {
   const [open, setOpen] = React.useState(false);
+  const id = React.useId();
   return (
-    <div className="rd-bundle">
+    <>
       <button
         type="button"
         className="rd-bundle-btn"
         aria-expanded={open}
-        onClick={() => setOpen(!open)}
+        aria-controls={id}
+        onClick={() => setOpen((value) => !value)}
       >
-        <EyeOff size={16} />
+        {icon}
         <span className="rd-bundle-label">{label}</span>
         <ChevronDown size={16} className={open ? "rd-chev rd-chev-open" : "rd-chev"} />
       </button>
-      {open ? <div className="rd-bundle-rows">{children}</div> : null}
+      <div id={id} className="rd-reveal" inert={!open}>
+        <div className="rd-bundle-rows">
+          {typeof children === "function" ? children(open) : children}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** 組めないものの束。開くと相手の名前と足りないものを出す */
+export function RdUnfitBundle({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="rd-bundle">
+      <ResourceDisclosure label={label} icon={<EyeOff size={16} />}>
+        {children}
+      </ResourceDisclosure>
     </div>
   );
 }

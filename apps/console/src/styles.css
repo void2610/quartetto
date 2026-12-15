@@ -4314,6 +4314,18 @@ a.rd-row-name:hover {
 .rd-bundle-label {
   flex: 1;
 }
+.rd-reveal {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--dur-200) var(--ease-out);
+}
+.rd-reveal[inert] {
+  grid-template-rows: 0fr;
+}
+.rd-bundle-rows {
+  min-height: 0;
+  overflow: hidden;
+}
 .rd-chev {
   transition: transform var(--dur-160) var(--ease-out);
 }
@@ -4321,6 +4333,7 @@ a.rd-row-name:hover {
   transform: rotate(180deg);
 }
 @media (prefers-reduced-motion: reduce) {
+  .rd-reveal,
   .rd-chev {
     transition: none;
   }
