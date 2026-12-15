@@ -29,8 +29,8 @@ function setup(platform: "darwin" | "linux") {
   let active = false;
   const run: Execute = (binary, args) => {
     calls.push([binary, ...args]);
-    if (args.includes("print") || args.includes("is-active"))
-      return { ok: active, output: active ? "pid = 32" : "" };
+    if (args.includes("print") || args.includes("show"))
+      return { ok: active, output: active ? (platform === "darwin" ? "pid = 32" : "32") : "" };
     active = args.includes("enable") || args.includes("bootstrap");
     return { ok: true, output: "" };
   };
@@ -46,6 +46,10 @@ it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り�
   expect(statSync(def.file).mode & 0o777).toBe(0o600);
   expect(readFileSync(def.file, "utf8")).toBe(def.text);
   expect(api.inspect().active).toBe(true);
+  writePrivate(def.readyFile, "31");
+  expect(api.inspect().ready).toBe(false);
+  writePrivate(def.readyFile, "32", true);
+  expect(api.inspect().ready).toBe(true);
   expect(api.start()).toBe("起動済み");
   api.stop();
   expect(existsSync(def.file)).toBe(false);

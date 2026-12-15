@@ -39,3 +39,19 @@
 ## 端末側のコマンド
 
 `./quartetto connection --help` で端末鍵の移行・発行・失効を、`./quartetto request` で Runner への起動依頼を扱う。ファイル名の相対パスは呼び出したディレクトリを基準にする。`tools/instance/bin` を PATH に含めれば、同じチェックアウトで `qt-connection`、`qt-request`、`qt-relay`、`qt-gui-run` などを直接呼べる。
+
+## 常駐と対話
+
+`./quartetto start` はログインユーザーの [launchd](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html) または [systemd](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html) にジョブを登録する。OS の管理者権限や Nix は使わない。Mac では GUI にログインし、たとえば `~/src/quartetto` のように常駐ジョブから読める場所に clone する。Linux では systemd のユーザーセッションが必要。起動時に使った Node.js、PATH、チェックアウトの場所を変更する場合は一度 `stop` して再登録する。
+
+```sh
+./quartetto start
+./quartetto status
+./quartetto attach
+```
+
+- `start` は端末鍵がある役割を選び、Conductor は Hub の割り当てと Git の origin も照合する。`start relay runner` のように個別に指定できる。
+- `status` は Relay と Runner が接続できたか、Conductor の端末が開いているかを示す。Claude の認証や初回の信頼確認は `attach` で行う。`Ctrl+b` の後に `d` で会話を残して端末から離れる。
+- `./quartetto conductor` は手元の端末で直接 Conductor を開く。常駐させる場合だけ tmux が必要。どちらも [Claude Code の --plugin-dir](https://code.claude.com/docs/en/cli-reference) で作業コピーのプラグインを指定する。
+- `./quartetto stop [役割]` は該当する常駐ジョブを停止して自動起動を解除する。Hub の登録や鍵は残る。別の接続設定のジョブと Nix のジョブは操作しない。
+- Mac のログは `connection.json` と同じディレクトリの `logs/` にある。Linux では `journalctl --user -u 'io.quartetto.*'` で確認できる。
