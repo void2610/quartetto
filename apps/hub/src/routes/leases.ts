@@ -22,6 +22,7 @@ import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
 import { assertWorkerAdmission } from "../worker-admission.js";
+import { retimeInstructions } from "../worker-instructions.js";
 import type { ProviderRow } from "./agents-hosts.js";
 import { getTask, openSymptoms, taskOut } from "./tasks.js";
 
@@ -697,7 +698,11 @@ export function leaseRoutes() {
     const taskId = input.task_id === undefined ? lease.task_id : input.task_id;
     const changedTask = taskId !== lease.task_id;
     const ts = now();
-    const guard = `id=? AND status='active' AND task_id IS ?${
+    const ref = stringifyJson(mergedRef);
+    const schedule = changedTask
+      ? []
+      : await retimeInstructions(db, lease.id, taskId, lease.external_ref, ref, ts);
+    const guard = `id=? AND status='active' AND task_id IS ? AND external_ref IS ?${
       changedTask
         ? `
       AND instruction_pending=0 AND instruction_closed=0
@@ -705,13 +710,18 @@ export function leaseRoutes() {
       AND NOT EXISTS(SELECT 1 FROM worker_starts s WHERE s.task_id=t.id AND s.status IN ('queued','starting','running','held'))))`
         : ""
     }`;
-    const params = [lease.id, lease.task_id, ...(changedTask ? [taskId, taskId] : [])];
+    const params = [
+      lease.id,
+      lease.task_id,
+      lease.external_ref,
+      ...(changedTask ? [taskId, taskId] : []),
+    ];
     const update = db
       .prepare(
         `UPDATE leases SET external_ref=?,task_id=?,activity_text=?,last_activity_at=?,updated_at=? WHERE ${guard}`,
       )
       .bind(
-        stringifyJson(mergedRef),
+        ref,
         taskId,
         input.activity_text !== undefined
           ? activityLine(input.activity_text)
@@ -753,7 +763,9 @@ export function leaseRoutes() {
             update,
           ])
         ).at(-1)
-      : await update.run();
+      : schedule.length
+        ? (await db.batch([update, ...schedule]))[0]
+        : await update.run();
     if (!patch?.meta.changes)
       throw new ApiError("stale_base", "作業中のタスクか追加指示を確認してください");
     if (changedTask) {
@@ -762,6 +774,7 @@ export function leaseRoutes() {
     }
     const updated = await getLease(db, lease.id);
     if (
+      schedule.length ||
       updated.activity_text !== lease.activity_text ||
       updated.last_activity_at !== lease.last_activity_at ||
       changedTask

@@ -413,6 +413,12 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
       await poll(true);
       const claimed = await status();
       expect(claimed.status).toBe("starting");
+      const route = `leases/${claimed.lease_id}/instructions`;
+      const message = { task_id: claimed.task_id, request_id: "cli-1", text: "追加の条件を反映" };
+      expect((await call(route, message)).body).toMatchObject({
+        state: "queued",
+        timing: "midway",
+      });
       const pidFile = join(home, ".local/share/quartetto/codex", claimed.lease_id, "pid");
       const pid = await readFile(pidFile, "utf8");
       await writeFile(pidFile, String(process.pid));
@@ -430,10 +436,10 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
         activity_text: "集計しています",
         last_activity_at: expect.any(String),
       });
-      const route = `leases/${claimed.lease_id}/instructions`;
-      const message = { task_id: claimed.task_id, request_id: "cli-1", text: "追加の条件を反映" };
-      expect((await call(route, message)).body.state).toBe("queued");
-      expect((await call(route, message)).body.state).toBe("queued");
+      expect((await call(route, message)).body).toMatchObject({
+        state: "queued",
+        timing: "after_turn",
+      });
       await poll();
       expect((await status()).version).toBe(progress.version);
       expect((await call(route)).body.items).toMatchObject([{ state: "queued" }]);

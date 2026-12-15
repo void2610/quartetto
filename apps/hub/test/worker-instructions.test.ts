@@ -106,6 +106,24 @@ it.each([true, false])(
   },
 );
 
+it("起動前の追加指示は実際の入力方法に合わせ、引き渡した履歴は変更しない", async () => {
+  const a = await worker(128);
+  expect((await a.submit()).body.timing).toBe("midway");
+  const patch = (ref: Record<string, unknown>) => api(a.path, { external_ref_patch: ref }, "PATCH");
+  expect((await patch({ run_dir: "/work" })).status).toBe(200);
+  expect((await a.submit()).body.timing).toBe("after_turn");
+  expect((await a.claim(false)).body.item).toBeNull();
+  const first = (await a.claim()).body.item;
+  await a.result(first.delivery_id);
+  await a.submit({ ...a.input, request_id: "next-128" });
+  await patch({ live_input: true });
+  expect(await a.list()).toMatchObject([
+    { state: "queued", timing: "midway" },
+    { state: "delivered", timing: "after_turn" },
+  ]);
+  expect((await a.claim(false)).body.item.request_id).toBe("next-128");
+});
+
 it("同じ ID の同時送信・取得・受領報告は一度だけ通り、次のターンまでは待機する", async () => {
   const a = await worker(1);
   await env.DB.prepare("UPDATE leases SET external_ref=? WHERE id=?")

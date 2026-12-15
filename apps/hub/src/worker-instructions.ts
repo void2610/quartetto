@@ -54,6 +54,41 @@ export async function instructionsFor(
   return results;
 }
 
+function instructionTarget(db: D1Database, leaseId: string, taskId: string) {
+  return db
+    .prepare(
+      "SELECT a.kind,h.start,l.external_ref FROM leases l JOIN agents a ON a.id=l.agent_id LEFT JOIN hosts h ON h.id=l.host_id WHERE l.id=? AND l.task_id=?",
+    )
+    .bind(leaseId, taskId)
+    .first<{ kind: string; start: string | null; external_ref: string | null }>();
+}
+
+// 依頼が起動の報告より先に届いたときも、実際に開いている入力経路を優先する。
+export async function retimeInstructions(
+  db: D1Database,
+  leaseId: string,
+  taskId: string | null,
+  before: string | null,
+  after: string,
+  ts: string,
+) {
+  if (!taskId || before === after) return [];
+  const previous = parseJson<Record<string, unknown>>(before, {});
+  const current = parseJson<Record<string, unknown>>(after, {});
+  const target = await instructionTarget(db, leaseId, taskId);
+  if (!target) return [];
+  const timing = instructionTiming(target.kind, target.start ?? undefined, current);
+  if (!timing || timing === instructionTiming(target.kind, target.start ?? undefined, previous))
+    return [];
+  return [
+    db
+      .prepare(`UPDATE worker_instructions SET timing=?,updated_at=?
+   WHERE lease_id=? AND task_id=? AND state='queued' AND timing<>?
+   AND EXISTS (SELECT 1 FROM leases WHERE id=? AND status='active' AND task_id=? AND external_ref=?)`)
+      .bind(timing, ts, leaseId, taskId, timing, leaseId, taskId, after),
+  ];
+}
+
 export async function enqueueInstruction(db: D1Database, input: InstructionInput) {
   const parsed = submission.safeParse(input);
   if (!parsed.success)
@@ -70,30 +105,29 @@ export async function enqueueInstruction(db: D1Database, input: InstructionInput
   };
   const prior = await existing();
   if (prior) return prior;
-  const agent = await db
-    .prepare(
-      "SELECT a.kind,h.start,l.external_ref FROM leases l JOIN agents a ON a.id=l.agent_id LEFT JOIN hosts h ON h.id=l.host_id WHERE l.id=? AND l.task_id=?",
-    )
-    .bind(lease_id, task_id)
-    .first<{ kind: string; start: string | null; external_ref: string | null }>();
-  if (!agent) throw notFound("lease");
-  const timing = instructionTiming(
-    agent.kind,
-    agent.start ?? undefined,
-    parseJson(agent.external_ref, null),
-  );
-  if (!timing) throw new ApiError("validation_failed", "追加指示に対応するアダプターがありません");
-  const ts = now();
-  const row = await db
-    .prepare(`INSERT INTO worker_instructions(request_id,task_id,lease_id,text,timing,state,created_at,updated_at)
+  // 登録と起動報告が重なったら、確定した入力方法を読み直して同じ指示を登録する。
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const agent = await instructionTarget(db, lease_id, task_id);
+    if (!agent) throw notFound("lease");
+    const timing = instructionTiming(
+      agent.kind,
+      agent.start ?? undefined,
+      parseJson(agent.external_ref, null),
+    );
+    if (!timing)
+      throw new ApiError("validation_failed", "追加指示に対応するアダプターがありません");
+    const ts = now();
+    const row = await db
+      .prepare(`INSERT INTO worker_instructions(request_id,task_id,lease_id,text,timing,state,created_at,updated_at)
     SELECT ?,t.id,l.id,?,?,'queued',?,? FROM leases l JOIN tasks t ON l.task_id=t.id
-    WHERE l.id=? AND t.id=? AND ${open}
+    WHERE l.id=? AND t.id=? AND l.external_ref IS ? AND ${open}
     ON CONFLICT(request_id) DO NOTHING RETURNING ${fields}`)
-    .bind(request_id, text, timing, ts, ts, lease_id, task_id)
-    .first<WorkerInstruction>();
-  const stored = row ?? (await existing());
-  if (!stored) throw mismatch();
-  return stored;
+      .bind(request_id, text, timing, ts, ts, lease_id, task_id, agent.external_ref)
+      .first<WorkerInstruction>();
+    const stored = row ?? (await existing());
+    if (stored) return stored;
+  }
+  throw mismatch();
 }
 
 export async function claimInstruction(
