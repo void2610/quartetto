@@ -1,3 +1,4 @@
+import { AGENT_EXECUTABLES } from "@quartetto/core/pure/agent-catalog";
 import { describe, expect, it } from "vitest";
 import { type HostProbeDeps, probeHost, windowsToWslPath } from "../src/host-report.js";
 
@@ -172,4 +173,12 @@ describe("台の報告", () => {
     expect(globbed).toBe(false);
     expect(report.labels).toEqual(["os:linux", "reach:ssh"]);
   });
+});
+
+it("カタログで定義した全 CLI の実行場所を報告する", async () => {
+  const report = await probeHost(deps({ isExecutable: (path) => path.startsWith("/bin/") }));
+  for (const tool of AGENT_EXECUTABLES) {
+    expect(report.labels).toContain(`tool:${tool}`);
+    expect(report.tools[tool]).toEqual([`/bin/${tool}`]);
+  }
 });
