@@ -1,8 +1,6 @@
 # qt-muse
 
-Muse の Web 画面 (muse.ai) を Conductor の台の Chrome で操作する CLI (9.4)。
-Conductor と同じ Mac にあり、muse アダプターが ssh を使わずローカルで呼び出す (MU-01)。
-既定は headless で動き、ウィンドウは開かない (FIX-31)。
+`qt-muse` は Muse にログインしたホストで Chrome を操作する。既定ではウィンドウを開かない。Conductor と [Runner](../../docs/design/worker-starts.md) は、Muse のエージェント設定 `control_host` に登録したホストを使う。操作ホストと実行ホストが異なる場合も、ブラウザのプロファイルは操作ホストだけに置く。
 
 ## 使い方
 
@@ -42,14 +40,16 @@ qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホ�
 
 ## Runner からの操作
 
+Runner に `QT_MUSE_CONTROL_HOST` を指定する。値は `control_host` と同じホスト ID にする。Runner 自身で Muse を操作する場合は `QT_MUSE_SSH_HOST` を設定しない。別のホストで操作する場合は、Runner のログインユーザーが使える SSH の接続名を `QT_MUSE_SSH_HOST` に指定する。接続には登録済みのホスト鍵を使い、パスワードの入力や SSH エージェントの転送は行わない。
+
 `qt-muse runner` は標準入力の JSON で `lease_id`、`task_id`、`args` を受け取る。指示書と両方の ID が一致する作業だけを起動する。ブラウザのプロファイルと同じ親フォルダにある `runner/<lease ID>.json` に送信前の記録と指示書のハッシュを保存し、送信に成功したらサイドチャットの URL を記録する。指示書の本文とログイン情報は記録に含めない。
 
 同じ依頼を再送しても重複して起動しない。`lookup` で起動結果を取得し、同じスレッドに限って `status`、`reply`、`history`、`cancel`、`archive` を実行できる。送信の成否が分からないときは再送を保留する。承認と拒否は Conductor の `decision` コマンドで扱う。操作ホストの起動記録と照合し、ボタンを押す直前にもカードの内容が判断時と一致するかを確かめる。
 
-## Conductor の台での準備
+## Muse を操作するホストの準備
 
 - Node 24 で `pnpm --filter @quartetto/qt-muse build` し、`bin/qt-muse.mjs` を
-  `qt-muse` として PATH に置く (例: `~/.local/bin/qt-muse` へのシンボリックリンク)。
+  `~/.local/bin/qt-muse` から呼べるようにする。Runner はこのパスを使う。
   起動のたびに src と packages/core が dist より新しければ作り直し、成功したときだけ
   dist に入れ替える。作り直しに失敗したら前の dist で動き、失敗は標準エラーに
   `qt-muse: rebuild-failed:` で始まる1行を出す (標準出力の JSON は壊さない)。
@@ -59,7 +59,7 @@ qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホ�
   プロファイルは `~/.local/share/qt-muse/profile` に保持され、リポジトリには
   入れない (MU-01)。Playwright が `--use-mock-keychain` で起動するため、ログイン済みの
   プロファイルを別の Mac から写せば、ログインし直さずに使える。
-- Linux (Windows の台) へは、Mac で `qt-muse export-login --dir <dir>` を実行し、`<dir>` を写して
+- 別の Linux 環境 (WSL など) を操作ホストとして使う場合は、Mac で `qt-muse export-login --dir <dir>` を実行し、`<dir>` を写して
   Linux で `qt-muse import-login --dir <dir>` を実行する。Cookie は OS ごとの鍵で暗号化され
   別の OS では読めないため、Cookie だけを平文の `cookies.json` に抜き、残りのプロファイル
   (Local Storage・IndexedDB など) をそのまま写す。`<dir>` は Cookie の値を含むので、
