@@ -6,6 +6,7 @@ import {
   isRunnerKind,
   runnerAdapterKind,
 } from "@quartetto/core/pure/worker-profile";
+import { runnerProfile, threadOwner } from "@quartetto/core/pure/worker-target";
 import type { ProcessRun } from "../src/caps.js";
 import type { Obj } from "../src/exec-context.js";
 
@@ -25,7 +26,8 @@ function directory(id: Identity) {
 
 export async function checkpoint(id: Identity, ref: Obj) {
   const dir = directory(id);
-  if (id.kind === "muse" ? !ref.muse_control_host : dir !== ref.run_dir)
+  const thread = runnerProfile(id.kind ?? DEFAULT_RUNNER_KIND)?.thread;
+  if (thread ? !threadOwner(thread, ref) : dir !== ref.run_dir)
     throw new Error("実行先が自ホストと異なります");
   await mkdir(dirname(dir), { recursive: true });
   await mkdir(dir, { mode: 0o700 });
@@ -51,16 +53,17 @@ export async function inspect(id: Identity, run: ProcessRun): Promise<Execution>
   const dir = directory(id);
   const read = (name: string) => readFile(join(dir, name), "utf8");
   const owner = JSON.parse(await read("owner.json"));
+  const thread = runnerProfile(id.kind ?? DEFAULT_RUNNER_KIND)?.thread;
   if (
     owner.request_id !== id.request_id ||
     owner.lease_id !== id.lease_id ||
     owner.task_id !== id.task_id ||
     (owner.kind ?? DEFAULT_RUNNER_KIND) !== (id.kind ?? DEFAULT_RUNNER_KIND) ||
     (owner.provider_id ?? null) !== (id.provider_id ?? null) ||
-    (id.kind === "muse" ? !owner.ref.muse_control_host : owner.ref.run_dir !== dir)
+    (thread ? !threadOwner(thread, owner.ref) : owner.ref?.run_dir !== dir)
   )
     throw new Error("起動記録が一致しません");
-  if (id.kind === "muse") return { source: "thread", ref: owner.ref as Obj };
+  if (thread) return { source: "thread", ref: owner.ref as Obj };
   const brief = await read("brief.txt");
   if (!brief.startsWith(`QT-LEASE: ${id.lease_id}\nQT-TASK: ${id.task_id}\n`))
     throw new Error("Worker の指示書が一致しません");
