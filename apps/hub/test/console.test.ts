@@ -933,6 +933,8 @@ describe("待ち受け (CN-12)", () => {
   });
   it("ConsoleInbox は acceptWebSocket で受け、ping/pong の自動応答を設定する", async () => {
     const accepted: unknown[] = [];
+    const view = new FakeSocket();
+    const acceptedTags: string[][] = [];
     const autoResponses: { request: string; response: string }[] = [];
     const server = new FakeSocket();
     const client = new FakeSocket();
@@ -968,10 +970,12 @@ describe("待ち受け (CN-12)", () => {
     try {
       const inbox = new ConsoleInbox(
         {
-          acceptWebSocket: (ws: WebSocket) => {
+          acceptWebSocket: (ws: WebSocket, tags: string[] = []) => {
             accepted.push(ws);
+            acceptedTags.push(tags);
           },
-          getWebSockets: () => [server as unknown as WebSocket],
+          getWebSockets: (tag) =>
+            (tag === "view" ? [view] : [server, view]) as unknown as WebSocket[],
           setWebSocketAutoResponse: (pair: WebSocketRequestResponsePair) => {
             autoResponses.push(pair);
           },
@@ -985,9 +989,17 @@ describe("待ち受け (CN-12)", () => {
       expect(res.status).toBe(101);
       expect(res.webSocket).toBe(client);
       expect(accepted).toEqual([server]);
+      await inbox.fetch(
+        new Request("https://console-inbox/socket?view", { headers: { Upgrade: "websocket" } }),
+      );
+      expect(acceptedTags).toEqual([[], ["view"]]);
+      await inbox.fetch(new Request("https://console-inbox/notify-view", { method: "POST" }));
+      expect(view.sent).toEqual(["notify"]);
+      expect(server.sent).toEqual([]);
       // notify は保った接続へ届き、DO 側から閉じない
       await inbox.fetch(new Request("https://console-inbox/notify", { method: "POST" }));
       expect(server.sent).toEqual(["notify"]);
+      expect(view.sent).toEqual(["notify", "notify"]);
       expect(server.closed).toBe(false);
     } finally {
       globals.WebSocketPair = originalPair;

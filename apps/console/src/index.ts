@@ -1,6 +1,3 @@
-// Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
-// 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
-// Console は HUB_TOKEN を持たない。
 import type { ArtifactGroup } from "@quartetto/core/pure/artifact-view";
 import type {
   ConsoleAgendaChange,
@@ -10,6 +7,10 @@ import type {
   ConsoleMemoryReviewAnswer,
   ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
+// Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
+// 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
+// Console は HUB_TOKEN を持たない。
+import type { InstructionInput } from "@quartetto/core/pure/worker-instruction";
 import { type AccessConfig, AccessError, verifyAccessJwt } from "./access.js";
 
 export interface ConsoleEnv {
@@ -154,6 +155,14 @@ export async function handleConsoleRequest(
     // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す
     if (request.method === "GET" && url.pathname === "/api/search") {
       return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));
+    }
+    if (request.method === "POST" && url.pathname === "/api/worker-instructions") {
+      const origin = request.headers.get("Origin");
+      const type = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+      if ((origin && origin !== url.origin) || type !== "application/json")
+        return forbidden("Console から追加指示を送信してください");
+      const input = await request.json<InstructionInput>();
+      return Response.json(await env.HUB.submitWorkerInstruction(input), { status: 201 });
     }
     if (request.method === "POST" && url.pathname === "/api/messages") {
       const input = (await request.json()) as ConsoleMessageCreate;

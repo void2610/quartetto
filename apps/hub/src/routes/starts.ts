@@ -4,6 +4,7 @@ import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
 import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { z } from "zod";
+import { notifyConsoleView } from "../console-inbox.js";
 import { now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
@@ -269,6 +270,8 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
   ]);
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
   if (!onlyActivity) await recomputeTaskState(env, row.task_id);
+  if (!onlyActivity || text !== row.activity_text || last !== row.last_activity_at)
+    await notifyConsoleView(env);
   return view(await find(db, key));
 }
 

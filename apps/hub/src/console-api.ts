@@ -11,6 +11,7 @@ import type {
   ConsoleMessage,
   ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
+import type { InstructionInput } from "@quartetto/core/pure/worker-instruction";
 import {
   type PowerAction,
   relayPowerSend,
@@ -28,7 +29,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
     // CN-23: 台のつながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
     // CN-25: Console の長い待ち受けも同じ ConsoleInbox で待つ
     const wait = this.env.CONSOLE_INBOX
-      ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs)
+      ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs, "view")
       : undefined;
     const send = relayPowerSend(this.env);
     const power = send
@@ -81,6 +82,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
   async task(id: string) {
     return this.service().task(id);
+  }
+  async submitWorkerInstruction(input: InstructionInput) {
+    return this.service().submitWorkerInstruction(input);
   }
   async agent(id: string) {
     return this.service().agent(id);

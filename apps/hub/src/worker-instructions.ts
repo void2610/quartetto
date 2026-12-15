@@ -18,6 +18,7 @@ export const instructionBody = z
     text: z.string().trim().min(1).max(INSTRUCTION_MAX_CHARS),
   })
   .strict();
+const submission = instructionBody.extend({ lease_id: id });
 export const receiver = z.object({ task_id: id, runner_request_id: id.optional() }).strict();
 export const claimBody = receiver.extend({
   turn_ended: z.boolean(),
@@ -53,8 +54,10 @@ export async function instructionsFor(
 }
 
 export async function enqueueInstruction(db: D1Database, input: InstructionInput) {
-  const { lease_id, ...body } = input;
-  const { request_id, task_id, text } = instructionBody.parse(body);
+  const parsed = submission.safeParse(input);
+  if (!parsed.success)
+    throw new ApiError("validation_failed", "指示の宛先と本文を確認してください");
+  const { request_id, task_id, lease_id, text } = parsed.data;
   const existing = async () => {
     const row = await db
       .prepare(`SELECT ${fields} FROM worker_instructions WHERE request_id=?`)

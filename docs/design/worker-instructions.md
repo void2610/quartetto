@@ -42,3 +42,9 @@ Mod が管理する Worker は送信時と見回り時に指示を取り出す�
 ## 進捗
 
 D1 の `0057_worker_activity.sql` は、作業中の `activity_text` が変化したときだけ `worker.activity` を記録する。担当と現在の状態は `worker.status`、最後の動きは `last_activity_at` で確認する。時刻しか変わっていないときは同じ文章を重ねない。進捗の本文は先頭の 1 行から最大 120 文字とし、認証ヘッダーや接続鍵の形式を含む行を伏せる。
+
+## Console からの操作
+
+Console の `POST /api/worker-instructions` は Access で認証した JSON のみを受け、サービスバインディングから Hub へ送る。Conductor と同じく `request_id`、`task_id`、`lease_id`、本文を渡す。受付後の状態は Hub が決める。履歴の本文は全体のスナップショットには含めず、タスク詳細で直近 50 件を新しい順に返す。成果物の参照で表示する他のタスクの担当には送信できない。
+
+ConsoleInbox は画面からの待ち受けに `view` タグを付ける。作業の進捗と指示の受け渡しは画面だけに知らせる。指示の登録は Conductor にも知らせ、通常の見回りでも未送信の指示を拾う。
