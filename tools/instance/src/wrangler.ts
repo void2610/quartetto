@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivate } from "@quartetto/connection/profile";
@@ -102,6 +102,12 @@ export async function withWorker<T>(
   });
 }
 
+export function localService(env: Env, target: Surface) {
+  // Wrangler のローカルなサービス名は同一ユーザーの開発サーバー間で共有される。
+  const id = createHash("sha256").update(paths(env).file).digest("hex").slice(0, 16);
+  return `quartetto-${target}-local-${id}`;
+}
+
 export async function localHub(env: Env, migrateOnly = false) {
   const config = readInstance(env);
   if (config.mode !== "local")
@@ -121,6 +127,18 @@ export async function localHub(env: Env, migrateOnly = false) {
   const file = join(dir, "private", `dev.${randomUUID()}.env`);
   const port = new URL(config.hub_url).port;
   await temporary(file, vars, (path) =>
-    run(["dev", "--local", "--ip", "127.0.0.1", "--port", port, "--env-file", path, ...persist]),
+    run([
+      "dev",
+      "--local",
+      "--name",
+      localService(env, "hub"),
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      port,
+      "--env-file",
+      path,
+      ...persist,
+    ]),
   );
 }
