@@ -126,7 +126,7 @@ const snapshot = {
       },
     ),
     task("tsk_run1", "quartetto", "Console の作業パネルを設計し直す", "in_progress"),
-    task("tsk_run2", "particle", "森の庭の発見の記録の一覧の字の大きさをそろえる", "in_progress"),
+    task("tsk_run2", "particle", "星あつめの発見の記録の一覧の字の大きさをそろえる", "in_progress"),
     task("tsk_stall", "color", "色の日記のエム一日目のシナリオの9件の直し", "in_progress"),
     task("tsk_intr", "quartetto", "Console の作業パネルを1から設計し直す", "interrupted"),
     task("tsk_mac01", "color", "エム一日目の9件の直し", "done"),
@@ -159,7 +159,7 @@ const snapshot = {
       "art_373",
       "sample-team-org/color-journal#373",
       "open",
-      "test: UI モンキーテストを実装 (庭小人の MonkeyCommands を範に移植)",
+      "test: UI モンキーテストを実装 (森の庭の MonkeyCommands を範に移植)",
     ),
     pr(
       "art_370",
@@ -215,7 +215,7 @@ const snapshot = {
   },
   projects: [
     project("quartetto", "Quartetto", "sample-team/quartetto"),
-    project("particle", "森の庭", "sample-team/particle"),
+    project("particle", "星あつめ", "sample-team/particle"),
     project("color", "色の日記", "sample-team-org/color-journal"),
   ],
   agents: [agent("conductor", "claude-local", "Conductor"), agent("muse", "muse", "Muse")],

@@ -68,8 +68,8 @@ describe("G-06 (FIX-26)", () => {
     ).toBe("deny");
     expect(
       checkG06(
-        pr("particle-lab"),
-        ctx({ projectPolicies: { "sample-team/particle-lab": "direct" } }),
+        pr("particle-garden"),
+        ctx({ projectPolicies: { "sample-team/particle-garden": "direct" } }),
       )?.action,
     ).toBe("deny");
   });
@@ -155,7 +155,7 @@ describe("G-08", () => {
     const other = g08("gh pr merge 446 --squash", items);
     expect(other?.action).toBe("deny");
     expect((other as { reason: string }).reason).toContain("sample-team/quartetto#445");
-    expect(g08("gh pr merge 445 -R sample-team/forest-garden", items)?.action).toBe("deny");
+    expect(g08("gh pr merge 445 -R sample-team/tsubuniwa", items)?.action).toBe("deny");
     expect(g08("gh pr merge 445 && gh pr merge 446", items)?.action).toBe("deny");
     expect(mcpMerge("demo", items)?.action).toBe("deny");
   });

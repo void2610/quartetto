@@ -287,10 +287,10 @@ const snapshot = {
   conductor: null,
   projects: [
     project("color", "color", "sample-team-org/color-journal", "色の日記"),
-    project("particle", "particle", "sample-team/particle", "森の庭"),
-    project("input-lab", "InputLab", "sample-team/input-lab", null),
+    project("particle", "particle", "sample-team/particle", "星あつめ"),
+    project("pad-sample", "PadSample", "sample-team/pad-sample", null),
     project("quartetto", "quartetto", "sample-team/quartetto", null),
-    project("garden", "garden", "sample-team/garden", "庭小人"),
+    project("garden", "garden", "sample-team/garden", "森の庭"),
   ],
   agents: [],
   pools: [],

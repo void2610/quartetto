@@ -42,8 +42,8 @@ describe("成果物を開く URL", () => {
   });
 
   it("owner/repo#n は GitHub の PR、owner/repo@sha は GitHub のコミットにする", () => {
-    expect(artifactHref("pr", "sample-team/color-lab#42")).toBe(
-      "https://github.com/sample-team/color-lab/pull/42",
+    expect(artifactHref("pr", "sample-team/shared-palette#42")).toBe(
+      "https://github.com/sample-team/shared-palette/pull/42",
     );
     expect(artifactHref("file", "sample-team/nix-config@923848c")).toBe(
       "https://github.com/sample-team/nix-config/commit/923848c",

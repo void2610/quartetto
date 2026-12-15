@@ -105,7 +105,7 @@ describe("判断の選択肢 (CN-29)", () => {
     for (const options of [undefined, ["だけ"], ["1", "2", "3", "4", "5"]]) {
       const created = await post("/v1/agenda", {
         kind: "question_to_human",
-        content: "庭小人：決めてください",
+        content: "森の庭：決めてください",
         ...(options ? { options } : {}),
       });
       expect(created.status).toBe(400);
@@ -114,14 +114,14 @@ describe("判断の選択肢 (CN-29)", () => {
   it("question_to_human で options が2個なら通り、ほかの kind は options 無しで通る", async () => {
     const question = await post("/v1/agenda", {
       kind: "question_to_human",
-      content: "庭小人：決めてください",
+      content: "森の庭：決めてください",
       options: ["やる", "やらない"],
     });
     expect(question.status).toBe(201);
     // おすすめがある問いは Conductor が決めて進めるので、判断のカードにできない
     const recommended = await post("/v1/agenda", {
       kind: "question_to_human",
-      content: "庭小人：決めてください",
+      content: "森の庭：決めてください",
       options: ["やる（おすすめ）", "やらない"],
     });
     expect(recommended.status).toBe(400);
@@ -143,7 +143,7 @@ describe("判断の選択肢 (CN-29)", () => {
     const svc = createConsoleService(env.DB);
     const created = await post("/v1/agenda", {
       kind: "question_to_human",
-      content: "庭小人：どちらにしますか。理由は一つだけです",
+      content: "森の庭：どちらにしますか。理由は一つだけです",
       options: ["A案", "B案"],
     });
     const agendaId = (created.body as { id: string }).id;
@@ -160,7 +160,7 @@ describe("判断の選択肢 (CN-29)", () => {
     const svc = createConsoleService(env.DB);
     const created = await post("/v1/agenda", {
       kind: "question_to_human",
-      content: "庭小人：進めてよいですか",
+      content: "森の庭：進めてよいですか",
       options: ["進める", "止める"],
     });
     const agendaId = (created.body as { id: string }).id;
@@ -214,7 +214,7 @@ describe("判断の束の決めたもの (FIX-59)", () => {
       await env.DB.prepare(
         "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at, resolved_at) VALUES (?, ?, ?, NULL, NULL, ?, '[]', ?, ?, ?)",
       )
-        .bind(id, kind, `庭小人：${id}`, status, createdAt, createdAt, resolvedAt)
+        .bind(id, kind, `森の庭：${id}`, status, createdAt, createdAt, resolvedAt)
         .run();
     };
     // 束の open (最古は 00:00)
@@ -1199,9 +1199,9 @@ describe("作業パネルのレビュー待ちに渡す PR", () => {
       ci: "pending",
     });
     expect(open && "body" in open).toBe(false);
-    expect(prs.some((p) => p.ref === "sample-team/review#2" || p.ref === "sample-team/review#3")).toBe(
-      false,
-    );
+    expect(
+      prs.some((p) => p.ref === "sample-team/review#2" || p.ref === "sample-team/review#3"),
+    ).toBe(false);
   });
 });
 

@@ -4011,30 +4011,30 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     agenda: [
       agendaItem(
         "agd_1111111111111111",
-        "庭小人：デプロイしてよいですか。\nHub と Console の両方です",
+        "森の庭：デプロイしてよいですか。\nHub と Console の両方です",
         ["デプロイする（おすすめ）", "まだしない"],
       ),
       agendaItem("agd_2222222222222222", "色の日記：色を変えますか", ["変える", "変えない"]),
-      agendaItem("agd_3333333333333333", "庭小人：名前を決めてください", ["案A", "案B", "案C"]),
+      agendaItem("agd_3333333333333333", "森の庭：名前を決めてください", ["案A", "案B", "案C"]),
     ],
   };
 
   it("content と選択肢の分け方が正しい", () => {
     // 問いは文で切らず、改行までの全文。改行の後ろが説明の欄
     expect(
-      parseDecisionContent("庭小人：デプロイしてよいですか。\nHub と Console の両方です"),
+      parseDecisionContent("森の庭：デプロイしてよいですか。\nHub と Console の両方です"),
     ).toEqual({
-      projectName: "庭小人",
+      projectName: "森の庭",
       question: "デプロイしてよいですか。",
       supplement: "Hub と Console の両方です",
     });
     // 問いが2文でも全文が見出しになり、2文目が説明へ回らない
     expect(
       parseDecisionContent(
-        "庭小人：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
+        "森の庭：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
       ),
     ).toEqual({
-      projectName: "庭小人",
+      projectName: "森の庭",
       question: "攻撃 +1 が、一度も掛かっていません。直しますか",
       supplement: "実在しないカード名を見ていたため。直すと全ランで +1 になります。",
     });
@@ -4057,7 +4057,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     ).toBe(
       "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。",
     );
-    expect(decisionTitle("庭小人：攻撃 +1 が掛かっていません。直しますか\n説明です")).toBe(
+    expect(decisionTitle("森の庭：攻撃 +1 が掛かっていません。直しますか\n説明です")).toBe(
       "攻撃 +1 が掛かっていません。",
     );
     expect(parseDecisionOption("デプロイする（おすすめ）")).toEqual({
@@ -4078,10 +4078,10 @@ describe("判断のカード (CN-29, FIX-55)", () => {
     expect(card).not.toBeNull();
     expect(container.querySelectorAll(".decision-card")).toHaveLength(1);
     expect(card?.textContent).toContain("1 / 3");
-    expect(card?.textContent).toContain("庭小人");
+    expect(card?.textContent).toContain("森の庭");
     expect(card?.textContent).toContain("デプロイしてよいですか。");
     expect(card?.textContent).toContain("Hub と Console の両方です");
-    expect(card?.textContent).not.toContain("庭小人：");
+    expect(card?.textContent).not.toContain("森の庭：");
     const rest = [...container.querySelectorAll(".decision-rest-item")].map((el) => el.textContent);
     expect(rest).toEqual(["色を変えますか", "名前を決めてください"]);
   });
@@ -4093,7 +4093,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
       agenda: [
         agendaItem(
           "agd_4444444444444444",
-          "庭小人：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
+          "森の庭：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
           ["直す（おすすめ）", "いまのままにする"],
         ),
       ],
@@ -4336,7 +4336,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
 
   it("12件で決める→2/12、あとで→3/12、決めた一覧と開き直し (FIX-59)", () => {
     const items = Array.from({ length: 12 }, (_, i) => ({
-      ...agendaItem(`agd_q${String(i + 1).padStart(2, "0")}`, `庭小人：質問${i + 1}ですか`, [
+      ...agendaItem(`agd_q${String(i + 1).padStart(2, "0")}`, `森の庭：質問${i + 1}ですか`, [
         "はい",
         "いいえ",
       ]),
@@ -4393,7 +4393,7 @@ describe("判断のカード (CN-29, FIX-55)", () => {
   it("スナップショットの決めたものは束に数えない (FIX-61)", () => {
     // FIX-61: 束は画面の中で持つ。Hub の決めたもの (decided_agenda) は番号に混ぜない
     const decided = {
-      ...agendaItem("agd_q00", "庭小人：先に決めた質問ですか", ["はい"]),
+      ...agendaItem("agd_q00", "森の庭：先に決めた質問ですか", ["はい"]),
       status: "done" as const,
       resolved_at: new Date(now.getTime() - 60_000).toISOString(),
     };
