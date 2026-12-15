@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
 // 共通設定か sops-nix が置く QT_RELAY_TOKEN_FILE を使う (FIX-15)。
 import { type TokenReader, connection, readText, requireHost } from "@quartetto/connection";
+import { signalReady } from "@quartetto/connection/service";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
 import { defaultProbeDeps, probeHost, sendHostReport } from "./host-report.js";
@@ -208,6 +209,7 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
       log: (message) => console.error(message),
     });
     await connectOnce(config, () => {
+      signalReady(env, "relay", true);
       attempt = 0;
       if (firstOpen) {
         firstOpen = false;
@@ -217,6 +219,7 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
         );
       }
     });
+    signalReady(env, "relay", false);
     const wait = nextBackoffMs(attempt++);
     console.error(`relay-agent: disconnected; reconnect in ${wait}ms`);
     await sleep(wait);

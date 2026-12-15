@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { requireHost } from "@quartetto/connection";
+import { signalReady } from "@quartetto/connection/service";
 import { state } from "../src/state.js";
 import { connect } from "./connection.js";
 import { createRunner } from "./runner.js";
@@ -23,9 +24,13 @@ else {
   while (!stop.signal.aborted) {
     try {
       await poll(stop.signal);
-      if (!connected && !stop.signal.aborted) console.log(`Runner (${host}) が Hub に接続しました`);
+      if (!connected && !stop.signal.aborted) {
+        signalReady(process.env, "runner", true);
+        console.log(`Runner (${host}) が Hub に接続しました`);
+      }
       connected = true;
     } catch (err) {
+      if (connected) signalReady(process.env, "runner", false);
       connected = false;
       console.error(String(err));
     }

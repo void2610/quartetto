@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { configPath } from "./profile.js";
+import { dirname, join, resolve } from "node:path";
+import { configPath, writePrivate } from "./profile.js";
 
 export const SERVICES = ["relay", "runner", "conductor"] as const;
 export type Service = (typeof SERVICES)[number];
@@ -26,4 +27,25 @@ export function serviceDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform) {
   if (platform === "linux")
     return join(env.XDG_CONFIG_HOME || join(home, ".config"), "systemd/user");
   throw new Error("常駐設定には macOS または Linux が必要です");
+}
+
+export function readinessFile(env: NodeJS.ProcessEnv, service: Service) {
+  return join(dirname(resolve(configPath(env))), "runtime", `${serviceName(env, service)}.pid`);
+}
+
+export function readyPid(file: string) {
+  try {
+    const pid = Number(readFileSync(file, "utf8"));
+    return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+// 起動直後に処理が止まった場合や、再起動前の記録を稼働中と判定しない
+export function signalReady(env: NodeJS.ProcessEnv, service: Service, ready: boolean) {
+  if (env.QT_SERVICE_MANAGER !== "profile" || env.QT_SERVICE_NAME !== service) return;
+  const file = readinessFile(env, service);
+  if (!ready && readyPid(file) !== process.pid) return;
+  writePrivate(file, `${ready ? process.pid : 0}\n`, true);
 }
