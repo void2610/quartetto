@@ -232,7 +232,7 @@ export function useSettingsControls<T extends SettingsItem>(
     }
     if (!ok) {
       setOverrides((cur) => ({ ...cur, [id]: { ...cur[id], ...prev } }));
-      showToast("設定を保存できませんでした");
+      showToast("設定を保存できませんでした", "error");
       return;
     }
     if (message) showUndoToast(message, () => void changeSettings(id, prev, null));
@@ -257,7 +257,7 @@ export function useSettingsControls<T extends SettingsItem>(
     }
     if (!ok) {
       setLocalIds(prev);
-      showToast("優先順位を保存できませんでした");
+      showToast("優先順位を保存できませんでした", "error");
       return;
     }
     if (message) showUndoToast(message, () => void applyOrder(prev, null));
@@ -347,7 +347,7 @@ export function useAgentSettings(agents: ConsoleAgentItem[]) {
       if (!undo && prev?.enabled) showUndoToast(message, () => void select(prev, true));
       else showToast(message);
     } catch {
-      showToast("プライマリを変更できませんでした");
+      showToast("プライマリを変更できませんでした", "error");
     } finally {
       setPending(false);
     }

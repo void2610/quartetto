@@ -1,4 +1,4 @@
-import { Check, MoreHorizontal, Undo2 } from "lucide-react";
+import { Check, CircleAlert, MoreHorizontal, Undo2 } from "lucide-react";
 import * as React from "react";
 
 // ---- 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) ----
@@ -32,9 +32,13 @@ export function useCtxMenu(): { open: (state: CtxMenuState) => void } {
 }
 
 /** コピーして「コピーしました」の知らせを出す */
-export function copyWithToast(text: string): void {
-  void navigator.clipboard?.writeText(text).catch(() => undefined);
-  window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: "コピーしました" }));
+export async function copyWithToast(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("コピーしました");
+  } catch {
+    showToast("コピーできませんでした", "error");
+  }
 }
 
 /** 知らせ (トースト) を出す (CN-27) */
@@ -43,8 +47,13 @@ export function showUndoToast(message: string, undo: () => void): void {
   window.dispatchEvent(new CustomEvent("qt-undo-toast", { detail: { message, undo } }));
 }
 
-export function showToast(text: string): void {
-  window.dispatchEvent(new CustomEvent<string>("qt-toast", { detail: text }));
+interface Toast {
+  text: string;
+  kind: "success" | "error";
+}
+
+export function showToast(text: string, kind: Toast["kind"] = "success"): void {
+  window.dispatchEvent(new CustomEvent<Toast>("qt-toast", { detail: { text, kind } }));
 }
 
 /** 削除を戻せる知らせを出すまでの秒数。この間は Hub へ送らない */
@@ -176,7 +185,7 @@ export function CtxTarget({
 /** 開いているメニューと「コピーしました」の知らせを描く (AppView の内側に置く) */
 export function CtxMenuHost({ children }: { children: React.ReactNode }) {
   const [menu, setMenu] = React.useState<CtxMenuState | null>(null);
-  const [toast, setToast] = React.useState<{ text: string; ms: number } | null>(null);
+  const [toast, setToast] = React.useState<Toast | null>(null);
   const [pendingDelete, setPendingDelete] = React.useState<UndoableDeleteRequest | null>(null);
   const [undoToast, setUndoToast] = React.useState<{ message: string; undo: () => void } | null>(
     null,
@@ -190,7 +199,7 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     } catch (err) {
       req.restore();
       // 断られた理由は読めるよう、通常の知らせより長く出す
-      setToast({ text: `消せませんでした（${undoableErrorText(err)}）`, ms: 6000 });
+      setToast({ text: `消せませんでした（${undoableErrorText(err)}）`, kind: "error" });
       await req.onFailure?.();
     }
   }, []);
@@ -261,13 +270,13 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
     [],
   );
   React.useEffect(() => {
-    const onToast = (e: Event) => setToast({ text: (e as CustomEvent<string>).detail, ms: 1600 });
+    const onToast = (e: Event) => setToast((e as CustomEvent<Toast>).detail);
     window.addEventListener("qt-toast", onToast);
     return () => window.removeEventListener("qt-toast", onToast);
   }, []);
   React.useEffect(() => {
     if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), toast.ms);
+    const t = window.setTimeout(() => setToast(null), toast.kind === "error" ? 6000 : 1600);
     return () => window.clearTimeout(t);
   }, [toast]);
   React.useEffect(() => {
@@ -431,7 +440,7 @@ export function CtxMenuHost({ children }: { children: React.ReactNode }) {
         </output>
       ) : toast ? (
         <output className="ctx-toast">
-          <Check size={16} />
+          {toast.kind === "error" ? <CircleAlert size={16} /> : <Check size={16} />}
           {toast.text}
         </output>
       ) : null}

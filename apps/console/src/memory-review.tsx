@@ -290,7 +290,7 @@ export function ReviewSection({
     try {
       await onAnswer(answer);
     } catch (err) {
-      showToast(`送れませんでした（${errorText(err)}）`);
+      showToast(`送れませんでした（${errorText(err)}）`, "error");
       setSending(false);
     }
   };

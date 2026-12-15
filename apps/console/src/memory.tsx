@@ -71,7 +71,7 @@ export function MemoryView({
     try {
       setData(await onLoad());
     } catch (err) {
-      showToast(`記憶を読み込めませんでした（${errorText(err)}）`);
+      showToast(`記憶を読み込めませんでした（${errorText(err)}）`, "error");
     }
   }, [onLoad]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 見直しの件数が変わったら引き直す

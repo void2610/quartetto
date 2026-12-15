@@ -3197,7 +3197,7 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
       }),
     );
     const toasts: string[] = [];
-    const onToast = (e: Event) => toasts.push((e as CustomEvent<string>).detail);
+    const onToast = (e: Event) => toasts.push((e as CustomEvent<{ text: string }>).detail.text);
     window.addEventListener("qt-toast", onToast);
     try {
       render(
@@ -3761,18 +3761,37 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
     ]);
   });
 
-  it("コピーでクリップボードに入り「コピーしました」の知らせが出る", () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const { container } = render(<AppView snapshot={withConversation} now={now} />);
-    fireEvent.contextMenu(container.querySelector(".bubble-reply") as HTMLElement);
-    const copy = Array.from(container.querySelectorAll("[data-ctx-item]")).find(
-      (b) => b.textContent === "コピー",
-    ) as HTMLElement;
-    fireEvent.click(copy);
-    expect(writeText).toHaveBeenCalledWith("Conductor の返事です");
-    expect(container.textContent).toContain("コピーしました");
-  });
+  it.each([true, false])(
+    "クリップボードへの書き込みが終わってから結果を知らせる（成功 %s）",
+    async (ok) => {
+      let finish!: () => void;
+      const writeText = vi.fn(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            finish = () => (ok ? resolve() : reject(new Error("コピーは許可されていません")));
+          }),
+      );
+      const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      try {
+        const { container } = render(<AppView snapshot={withConversation} now={now} />);
+        fireEvent.contextMenu(container.querySelector(".bubble-reply") as HTMLElement);
+        const copy = Array.from(container.querySelectorAll("[data-ctx-item]")).find(
+          (b) => b.textContent === "コピー",
+        ) as HTMLElement;
+        fireEvent.click(copy);
+        expect(writeText).toHaveBeenCalledWith("Conductor の返事です");
+        expect(container.querySelector(".ctx-toast")).toBeNull();
+        await act(async () => finish());
+        expect(container.querySelector(".ctx-toast")?.textContent).toBe(
+          ok ? "コピーしました" : "コピーできませんでした",
+        );
+      } finally {
+        if (original) Object.defineProperty(navigator, "clipboard", original);
+        else Reflect.deleteProperty(navigator, "clipboard");
+      }
+    },
+  );
 
   it("引用して返信で入力欄に引用が入りフォーカスされる", async () => {
     const { container } = render(<AppView snapshot={withConversation} now={now} />);
