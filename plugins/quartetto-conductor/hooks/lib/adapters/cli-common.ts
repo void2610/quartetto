@@ -24,7 +24,7 @@ import {
   sendOnChannel,
 } from "./cli-channel.js";
 import { RPC_CLIENT } from "./cli-rpc.js";
-import { hostPlatformOf, residentStopShell } from "./host-platform.js";
+import { GUI_PATH, GUI_RUN, hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { InstructionRejected } from "./instruction-error.js";
 import { verifyFinished } from "./verify.js";
 import { projectLocalOf, workDirShell } from "./workspace.js";
@@ -216,11 +216,11 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const consoleLog = `> ${shellQuote(`${dir}/console.log`)} 2>&1 &`;
     if (!onMacGui(lease)) return `nohup sh ${shellQuote(`${dir}/run.sh`)} ${consoleLog}`;
     return [
-      `nohup "$HOME/.local/bin/qt-gui-run"`,
+      `nohup ${GUI_RUN}`,
       `--label ${shellQuote(guiLabelOf(lease))}`,
       `--stdout ${shellQuote(`${dir}/gui.log`)}`,
       `--stderr ${shellQuote(`${dir}/gui.log`)}`,
-      `--env "PATH=/opt/homebrew/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"`,
+      GUI_PATH,
       `-- /bin/sh ${shellQuote(`${dir}/run.sh`)}`,
       consoleLog,
     ].join(" ");
