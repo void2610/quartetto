@@ -104,9 +104,11 @@ exit 12
       await vi.waitFor(() => expect(existsSync(path("exit_code"))).toBe(true), { timeout: 5000 });
       expect(read("exit_code").trim()).toBe("12");
       expect(read("args")).toContain(`${option}\nthread-01`);
-      expect(spec.input ? JSON.parse(read("message")).message.content : read("message")).toBe(
-        prompt,
-      );
+      expect(
+        spec.input && !spec.input.rpc
+          ? JSON.parse(read("message")).message.content
+          : read("message"),
+      ).toBe(prompt);
       expect(read("session_id")).toBe("thread-01");
       expect(existsSync(path("last.txt"))).toBe(false);
       expect((await adapter.status(ctx)).state).toBe("failed");

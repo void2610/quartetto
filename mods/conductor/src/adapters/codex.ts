@@ -1,9 +1,4 @@
-// codex アダプター。Muse の非対話モード (codex exec) を使う。
-// 公開ドキュメント (https://learn.chatgpt.com/docs/non-interactive-mode) 準拠:
-// - `codex exec --json` は JSONL のイベント (thread.started / turn.* / item.* / error)
-// - 最後のメッセージは -o <file> にも書かれる
-// - 続きは `codex exec resume <SESSION_ID>` (作業フォルダと sandbox は引き継がれる)
-// - exec では承認は聞かれない (-a never は効かない)。approval_policy="never" と sandbox を明示する
+// 実行中は App Server の同じターンを指定し、exec で始めた会話は exec resume で再開する。
 import type { AgentAdapter } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote } from "../host-shell.js";
@@ -14,6 +9,7 @@ import {
   createHeadlessCliAdapter,
   parseCliEvents,
 } from "./cli-common.js";
+import { DEFAULT_CODEX_MODEL, codexInput } from "./codex-rpc.js";
 import { workDirShell } from "./workspace.js";
 
 export function parseCodexEvents(text: string): CliEvents {
@@ -45,13 +41,14 @@ export function parseCodexEvents(text: string): CliEvents {
 
 export const codexSpec: HeadlessCliSpec = {
   kind: "codex",
+  input: codexInput,
   label: "Codex",
   extraRules: [
     "- 書き込みは作業フォルダの中だけ (sandbox は workspace-write)。作業フォルダの .git はブランチの作成とコミットのために書き込める。外への書き込みは失敗するので、要る場合は報告に残す",
   ],
   async extraRunArgs(caps, lease, host, resumeSessionId) {
-    // 続きは最初の実行の書き込める範囲を引き継ぐので、確かめもしない
-    if (resumeSessionId) return "";
+    // exec resume だけは初回の書き込み範囲を引き継ぐ。App Server にはターンごとに渡す。
+    if (resumeSessionId && !lease.lease.external_ref?.live_input) return "";
     // 整理役のトークンは作業フォルダの外のタスクごとのフォルダにあるので、そのフォルダだけを足す
     const tokenArg = isOrganizerLease(lease)
       ? `--add-dir "${organizerTokenDir(lease.lease.task_id)}"`
@@ -84,7 +81,7 @@ export const codexSpec: HeadlessCliSpec = {
   runCommand(_lease, opts) {
     // モデルはエージェントの行の config.model。null なら既定 (ChatGPT の枠で使えるもの)。
     // 台の ~/.codex/config.toml の既定は書き換えないので、-m で毎回渡す
-    const model = opts.model ?? "gpt-6.2-sol";
+    const model = opts.model ?? DEFAULT_CODEX_MODEL;
     if (opts.resumeSessionId) {
       // resume は -s を受け付けないので sandbox は -c で渡し、書き込める範囲は初回を引き継ぐ
       return [

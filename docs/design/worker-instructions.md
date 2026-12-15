@@ -25,6 +25,8 @@ D1 の `0056_worker_instructions.sql` まで適用する。`/v1/leases/:id/instr
 
 Claude のローカル版とクラウド版は同じ手順で発言と操作のイベントを読み、セッション ID に送る。Muse は現在の作業スレッドを使う。CLI の入力方法は `HeadlessCliSpec.input` に集約する。入力の組み立て方、メッセージ ID で照合する受付・開始・完了のイベント、応答の区切りを宣言する。入力の待ち受け、受領確認、終了後の会話の再開は共通の実行処理が担う。
 
+Codex は `codex app-server` でスレッドを開始する。追加指示は `threadId` と実行中の `expectedTurnId` を付けて `turn/steer` に送り、返された `turnId` が一致したときだけ引き渡し済みにする。新規・再開ともに作業フォルダのサンドボックスと許可した Git ディレクトリの範囲をターンに指定する。
+
 Claude API と互換 API は同じ Claude Code の `--input-format stream-json --replay-user-messages` を使う。提供先ごとに違うのは接続先、認証、モデルの設定だけ。実行中はそのプロセスの標準入力に渡す。ツール実行の間に届けば同じ作業の続きを進めるときに読める。応答の区切りにかかったときは同じ会話の次の入力になる。生成済みの出力を書き換えたり実行中のツールを中断したりはしない。
 
 ホストの Python 3 が実行ごとに専用の Unix ソケットを開く。実行ディレクトリを所有者だけが使えるようにし、lease ID と起動ごとの識別子の両方を照合する。指示ごとの UUID が一致する `command_lifecycle` または再掲されたユーザーメッセージで受領を確認する。受付後に通信が切れても別のプロセスに送り直さない。`result` は一つの応答の区切りを示す。未着手の追加指示があれば、次の応答の最中も同じプロセスに指示を送れるよう入力を保つ。開始通知もユーザーメッセージの再掲も届かないときは、応答の区切りから 2 秒で入力を閉じる。入力を閉じた後も出力は最後まで読む。
@@ -33,7 +35,7 @@ CLI の実行ディレクトリがあり `live_input` が立っていない作�
 
 | CLI | 会話を識別する値 | 再開時の指定 |
 | --- | --- | --- |
-| Codex | `thread_id` | `exec resume` |
+| Codex | `threadId` | `thread/resume` または `exec resume` |
 | agy | `conversation_id` | `--conversation` |
 | Claude API 互換 | `session_id` | `--resume` |
 
