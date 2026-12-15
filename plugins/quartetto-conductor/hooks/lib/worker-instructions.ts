@@ -1,0 +1,205 @@
+import type { AgentAdapter, ExecStatus, LeaseWithContext } from "./pure/worker.js";
+import {
+  type ClaimedInstruction,
+  type DeliveryResult,
+  type WorkerInstruction,
+  canDeliverInstruction,
+} from "./pure/worker-instruction.js";
+import { WORKER_PROFILES } from "./pure/worker-profile.js";
+import { InstructionRejected } from "./adapters/instruction-error.js";
+import type { Caps, HubFetch } from "./caps.js";
+import { noteSentAndPostWorking } from "./exec-context.js";
+import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
+
+type Lease = LeaseWithContext["lease"];
+const path = (lease: Lease) => `/v1/leases/${lease.id}/instructions`;
+const receiver = (lease: Lease) => ({
+  task_id: lease.task_id,
+  runner_request_id: lease.external_ref?.runner_request_id,
+});
+export const supportsInstructions = (lease: Lease) =>
+  typeof lease.instruction_revision === "number" &&
+  !!lease.task_id &&
+  lease.external_ref?.organizer !== true;
+
+export async function sealInstructions(
+  fetch: HubFetch,
+  hubUrl: string,
+  lease: Lease,
+  cancel = false,
+) {
+  if (
+    !supportsInstructions(lease) ||
+    lease.instruction_closed === true ||
+    lease.status === "released"
+  )
+    return;
+  await hubPost(fetch, hubUrl, `${path(lease)}/seal`, {
+    ...receiver(lease),
+    revision: lease.instruction_revision,
+    cancel,
+  });
+}
+
+export async function instructionHistory(fetch: HubFetch, hubUrl: string, lease: Lease) {
+  if (!lease.instruction_revision) return {};
+  const out = (await hubGet(fetch, hubUrl, path(lease))) as { items: WorkerInstruction[] };
+  return {
+    instructions: out.items.map(({ request_id, state, timing, detail, updated_at }) => ({
+      request_id,
+      state,
+      timing,
+      detail,
+      updated_at,
+    })),
+  };
+}
+
+export function hasPending(lease: Lease) {
+  return (
+    Number(lease.instruction_pending) > 0 &&
+    lease.instruction_closed !== true &&
+    lease.status !== "released"
+  );
+}
+
+export async function deliverInstruction(
+  caps: Caps,
+  hubUrl: string,
+  ctx: LeaseWithContext,
+  adapter: AgentAdapter,
+  status: Pick<ExecStatus, "state"> & { approval_waiting?: boolean },
+  specific?: string,
+) {
+  const lease = ctx.lease;
+  if (
+    !supportsInstructions(lease) ||
+    (!specific && !hasPending(lease)) ||
+    lease.status === "released" ||
+    lease.instruction_closed === true
+  )
+    return null;
+  if (
+    status.approval_waiting ||
+    !canDeliverInstruction(WORKER_PROFILES[adapter.kind].send, status.state)
+  )
+    return null;
+  const base = path(lease);
+  const { item } = (await hubPost(caps.fetch, hubUrl, `${base}/claim`, {
+    ...receiver(lease),
+    turn_ended: status.state !== "working",
+    request_id: specific,
+    revision: specific ? undefined : lease.instruction_revision,
+  })) as { item: ClaimedInstruction | null };
+  if (!item) return null;
+  if (
+    item.lease_id !== lease.id ||
+    item.task_id !== lease.task_id ||
+    !item.delivery_id ||
+    (specific && item.request_id !== specific)
+  ) {
+    throw new HubRequestError(409, "stale_base", "追加指示の宛先が一致しません");
+  }
+  let state: DeliveryResult = "delivered";
+  let detail: string | undefined;
+  try {
+    await adapter.send(ctx, item.text);
+  } catch (error) {
+    state = error instanceof InstructionRejected ? "failed" : "unknown";
+    detail =
+      error instanceof InstructionRejected
+        ? error.message.slice(0, 300)
+        : "送信結果を確認できません。会話の履歴を確認してください";
+  }
+  if (state !== "failed" && !lease.external_ref?.runner_request_id)
+    await noteSentAndPostWorking(caps.fetch, hubUrl, lease);
+  // 通信断の再試行は受領結果だけに限り、アダプターへの送信は繰り返さない。
+  const result = () =>
+    hubPost(caps.fetch, hubUrl, `${base}/result`, {
+      ...receiver(lease),
+      delivery_id: item.delivery_id,
+      state,
+      detail,
+    }) as Promise<WorkerInstruction>;
+  return result().catch(result);
+}
+
+export async function enqueueInstruction(
+  fetch: HubFetch,
+  hubUrl: string,
+  lease: Lease,
+  text: string,
+  requestId?: string,
+) {
+  const request_id =
+    requestId ?? `mod-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return (await hubPost(fetch, hubUrl, path(lease), {
+    request_id,
+    task_id: lease.task_id,
+    text,
+  })) as WorkerInstruction;
+}
+
+export function instructionResult(item: WorkerInstruction) {
+  const { request_id, state, timing, detail } = item;
+  return {
+    ok: state !== "failed" && state !== "unknown",
+    instruction: { request_id, state, timing, detail },
+  };
+}
+
+export async function submitInstruction(
+  caps: Caps,
+  hubUrl: string,
+  ctx: LeaseWithContext,
+  adapter: AgentAdapter,
+  text: string,
+  requestId?: string,
+) {
+  const item = await enqueueInstruction(caps.fetch, hubUrl, ctx.lease, text, requestId);
+  if (item.state !== "queued" || ctx.lease.external_ref?.runner_request_id) return item;
+  // 次の見回りでも拾えるので、照会できないときは Hub に残す。
+  const status = await adapter.status(ctx).catch(() => null);
+  if (!status) return item;
+  return (await deliverInstruction(caps, hubUrl, ctx, adapter, status, item.request_id)) ?? item;
+}
+
+export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease) {
+  const start = (await hubGet(
+    fetch,
+    hubUrl,
+    `/v1/starts/${String(lease.external_ref?.runner_request_id)}`,
+  )) as {
+    lease_id: string;
+    task_id: string;
+    status: string;
+    reason: string | null;
+    result: unknown;
+  };
+  if (start.lease_id !== lease.id || start.task_id !== lease.task_id)
+    throw new HubRequestError(409, "stale_base", "起動依頼と作業が一致しません");
+  const summary =
+    start.status === "finished"
+      ? { state: "finished", report: start.result }
+      : start.status === "failed"
+        ? { state: "failed", reason: start.reason }
+        : start.status === "held"
+          ? { state: "needs_input", questions: [start.reason ?? "Runner の確認待ちです"] }
+          : {
+              state: "working",
+              note: lease.activity_text ?? undefined,
+              last_activity_at: lease.last_activity_at ?? undefined,
+            };
+  return {
+    ...summary,
+    runner_status: start.status,
+    ...(lease.status === "released"
+      ? {
+          lease_released: true,
+          released_at: lease.released_at,
+          release_reason: lease.release_reason,
+        }
+      : {}),
+    ...(await instructionHistory(fetch, hubUrl, lease)),
+  };
+}

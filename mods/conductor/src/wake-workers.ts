@@ -26,7 +26,7 @@ async function pollWorker(
   const { deps, now, t, add, leaseOpen } = ctx;
   const label = `${lease.id}（${lease.agent_id}）`;
   // 引かない休みの lease も、記録した動きで見張る
-  if (skipRestingPoll(lease.id, kind)) {
+  if (!lease.instruction_pending && skipRestingPoll(lease.id, kind)) {
     await watchStill(lease, label, kind, state.execStatusCache[lease.id]?.state ?? "", "");
     return;
   }

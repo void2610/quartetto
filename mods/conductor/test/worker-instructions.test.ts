@@ -1,0 +1,130 @@
+import { WORKER_PROFILES } from "@quartetto/core/pure/agent-catalog";
+import type { AgentAdapter, LeaseWithContext } from "@quartetto/core/pure/worker";
+import type { WorkerKind } from "@quartetto/core/pure/worker-profile";
+import { expect, it, vi } from "vitest";
+import { InstructionRejected } from "../src/adapters/instruction-error.js";
+import type { Caps, HubFetch } from "../src/caps.js";
+import { runExecTool } from "../src/exec-tools.js";
+import {
+  deliverInstruction,
+  sealInstructions,
+  submitInstruction,
+} from "../src/worker-instructions.js";
+
+const hub = "https://hub.example.org";
+const task_id = "tsk_0000000000000001";
+const text = "追加の条件";
+const request_id = "tool-1";
+const json = (value: unknown) => ({ ok: true, status: 200, text: JSON.stringify(value) });
+
+function setup(kind: WorkerKind, runner = false) {
+  const id = `lse_${kind}`;
+  const external_ref = runner ? { runner_request_id: "from-dot" } : {};
+  const ctx: LeaseWithContext = {
+    lease: { id, task_id, external_ref, instruction_pending: 1, instruction_revision: 1 },
+    worker: { kind, id: "agent", config: {}, capabilities: [] },
+    project: { id: "test", repo: null, config: {} },
+  };
+  const send = vi.fn().mockResolvedValue(undefined);
+  const status = vi.fn().mockResolvedValue({ state: "working" });
+  const adapter = { kind, send, status } as unknown as AgentAdapter;
+  const input = { task_id, lease_id: id, text, request_id, timing: WORKER_PROFILES[kind].send };
+  let state = "queued";
+  const calls: { path: string; data: Record<string, unknown> }[] = [];
+  let failResult = false;
+  const fetch: HubFetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    const data = JSON.parse(init.body ?? "{}");
+    calls.push({ path, data });
+    if (path.endsWith("/claim")) {
+      if (state !== "queued") return json({ item: null });
+      state = "sending";
+      return json({ item: { ...input, state, delivery_id: "one" } });
+    }
+    if (path.endsWith("/result")) {
+      state = data.state;
+      if (failResult) {
+        failResult = false;
+        throw new Error("接続切れ");
+      }
+      return json({ ...input, state, detail: data.detail });
+    }
+    if (path.endsWith("/instructions"))
+      return init.method === "POST"
+        ? json({ ...input, state })
+        : json({ items: [{ ...input, state }] });
+    if (path.endsWith("/from-dot")) return json({ lease_id: id, task_id, status: "running" });
+    if (path.endsWith(`/${id}`)) return json({ ...ctx.lease, activity_text: "テスト中" });
+    if (path.endsWith("/events") || path.endsWith("/seal")) return json({ ok: true });
+    throw new Error(path);
+  };
+  return {
+    ctx,
+    caps: { fetch } as Caps,
+    adapter,
+    send,
+    status,
+    calls,
+    loseResult: () => {
+      failResult = true;
+    },
+  };
+}
+
+it.each(Object.keys(WORKER_PROFILES) as WorkerKind[])(
+  "%s は同じ作業の進捗を読み、入力可能な時点で一度だけ送る",
+  async (kind) => {
+    const { caps, ctx, adapter, send, loseResult, calls } = setup(kind);
+    loseResult();
+    const submit = () => submitInstruction(caps, hub, ctx, adapter, text, request_id);
+    const first = await submit();
+    if (WORKER_PROFILES[kind].send === "after_turn") {
+      expect(first.state).toBe("queued");
+      expect(send).not.toHaveBeenCalled();
+      expect(await deliverInstruction(caps, hub, ctx, adapter, { state: "working" })).toBeNull();
+      expect(
+        await deliverInstruction(caps, hub, ctx, adapter, { state: "finished" }),
+      ).toMatchObject({ state: "delivered" });
+    } else expect(first.state).toBe("delivered");
+    expect((await submit()).state).toBe("delivered");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(ctx, text);
+    expect(calls.filter((x) => x.path.endsWith("/result"))).toHaveLength(2);
+    await sealInstructions(caps.fetch, hub, ctx.lease);
+    expect(calls.at(-1)?.data).toMatchObject({ task_id, revision: 1 });
+  },
+);
+
+it("承認待ちを通常の指示で解決せず、送信前の拒否と送信結果の不明を分ける", async () => {
+  const a = setup("muse");
+  expect(
+    await deliverInstruction(a.caps, hub, a.ctx, a.adapter, {
+      state: "needs_input",
+      approval_waiting: true,
+    }),
+  ).toBeNull();
+  expect(a.calls).toHaveLength(0);
+  a.send.mockRejectedValue(new Error("非公開の出力"));
+  const unknown = await deliverInstruction(a.caps, hub, a.ctx, a.adapter, { state: "working" });
+  expect(unknown?.state).toBe("unknown");
+  expect(JSON.stringify(a.calls)).not.toContain("非公開の出力");
+  const b = setup("codex");
+  b.send.mockRejectedValue(new InstructionRejected("会話 ID がありません"));
+  expect(
+    await deliverInstruction(b.caps, hub, b.ctx, b.adapter, { state: "finished" }),
+  ).toMatchObject({ state: "failed", detail: "会話 ID がありません" });
+});
+it("Runner が担当する作業は Conductor からの依頼と進捗確認だけを行う", async () => {
+  const { caps, ctx, calls } = setup("codex", true);
+  const args = { lease_id: ctx.lease.id };
+  expect(await runExecTool(caps, hub, "qt_exec_send", { ...args, text }, request_id)).toMatchObject(
+    { ok: true, instruction: { state: "queued", timing: "after_turn" } },
+  );
+  expect(calls.at(-1)?.data).toEqual({ request_id, text, task_id });
+  expect(await runExecTool(caps, hub, "qt_exec_status", args)).toMatchObject({
+    state: "working",
+    note: "テスト中",
+    instructions: [{ request_id, state: "queued" }],
+  });
+  expect(calls.some((x) => x.path.endsWith("/claim"))).toBe(false);
+});

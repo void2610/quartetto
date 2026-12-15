@@ -16,8 +16,11 @@ export async function fetchLeaseContext(
   hubUrl: string,
   leaseId: string,
   runnerRequestId?: string,
+  knownLease?: Obj,
 ): Promise<LeaseWithContext> {
-  const lease = (await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj;
+  const lease = knownLease ?? ((await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj);
+  if (knownLease && knownLease.id !== leaseId)
+    throw new HubRequestError(409, "stale_base", "照会した作業が一致しません");
   const owner = (lease.external_ref as Obj | undefined)?.runner_request_id;
   if (owner !== runnerRequestId)
     throw new HubRequestError(409, "lease_owner", "この lease は別の起動元が管理しています");

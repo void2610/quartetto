@@ -656,7 +656,9 @@ export const register: Register = (on, _options) => {
       };
     }
     if (isExecToolName(name)) {
-      return { result: toToolResultText(await runExecTool(caps, reg.hubUrl, name, input)) };
+      return {
+        result: toToolResultText(await runExecTool(caps, reg.hubUrl, name, input, toolUseId)),
+      };
     }
     if (isAcceptToolName(name)) {
       return { result: toToolResultText(await runAcceptTool(caps, reg.hubUrl, input)) };

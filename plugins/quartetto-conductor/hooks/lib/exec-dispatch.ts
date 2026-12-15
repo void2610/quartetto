@@ -10,6 +10,7 @@ import { type Obj, adapterFor, fetchLeaseContext } from "./exec-context.js";
 import { HubRequestError, hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { humanOriginRefusal } from "./human-origin.js";
 import { isOrganizerLease } from "./organizer-lease.js";
+import { sealInstructions } from "./worker-instructions.js";
 
 import { dispatchBrief, startLeasedWorker } from "./worker-start.js";
 async function taskForDispatch(fetch: HubFetch, hubUrl: string, projectId: string, input: Obj) {
@@ -61,6 +62,7 @@ async function releaseFailure(
 ) {
   const released = await hubPost(fetch, hubUrl, `/v1/leases/${String(lease.id)}/release`, {
     reason: `${code}: ${reason.slice(0, 200)}`,
+    cancel_pending: true,
   }).catch(() => null);
   return released ?? lease;
 }
@@ -187,6 +189,7 @@ export async function execAssign(caps: Caps, hubUrl: string, input: Obj): Promis
   // 再利用では新規起動の判定を行わないため、前のタスクの判定を引き継がない
   const { workload_check: _previousCheck, ...carriedRef } = oldCtx.lease.external_ref ?? {};
   // 先に旧 lease を返さないと、同じフォルダに Worker は1つという Hub の制約に新しい lease が引っかかる
+  await sealInstructions(fetch, hubUrl, oldCtx.lease);
   await hubPost(fetch, hubUrl, `/v1/leases/${fromLeaseId}/release`, { reason: "reassigned" });
   // 同じ Worker は同じ台で続ける
   const hostId = typeof oldCtx.lease.host_id === "string" ? oldCtx.lease.host_id : null;
