@@ -9,3 +9,9 @@ apps/console/wrangler.e2e.*.toml
 
 # 引き換え前の招待には端末鍵を発行できるコードを含む
 *.invite
+
+# 端末固有の配信設定と開発用の秘密
+apps/*/wrangler.instance.*.toml
+.dev.vars*
+.env*
+!.env.example

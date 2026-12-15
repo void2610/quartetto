@@ -1,12 +1,11 @@
-name = "quartetto-hub"
+name = "quartetto-hub-local"
 main = "src/index.ts"
-account_id = "example-account-id"
 compatibility_date = "2025-11-01"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "quartetto"
-database_id = "00000000-0000-4000-8000-000000000000"
+database_id = "local"
 migrations_dir = "migrations"
 
 # SSH 中継の RelayHub (6.13, H-10)。Mac ごとに1インスタンス

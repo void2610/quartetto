@@ -2,7 +2,10 @@
 # デプロイ後のスモーク。本番の Hub のデータで Console が読めるかを確かめる。Access は試験用の鍵で通す (console-shot と同じ仕組み)
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-export CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-$(cat /run/secrets/cloudflare_api_token)}"
+if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] && [ -r /run/secrets/cloudflare_api_token ]; then
+  CLOUDFLARE_API_TOKEN=$(cat /run/secrets/cloudflare_api_token)
+  export CLOUDFLARE_API_TOKEN
+fi
 keys=$(mktemp -d)
 node "$root/tools/console-shot/mkjwt.mjs" "$keys"
 cd "$root/apps/console"
@@ -12,8 +15,7 @@ cd "$root/apps/console"
 # デプロイ直後に mod のスモークと人の手のスモークが重なっても互いを壊さないよう、設定・状態・ポートを実行ごとに分ける
 conf="$PWD/wrangler.e2e.$$.toml"
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-sed -e 's/^name = .*/name = "quartetto-console-e2e"/' -e '/^service = "quartetto-hub"/a\
-remote = true' wrangler.toml > "$conf"
+"${root}/quartetto" preview-config console > "$conf"
 pid=""
 cleanup() { [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$conf" "$keys"; }
 trap cleanup EXIT
