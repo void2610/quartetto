@@ -197,7 +197,8 @@ describe("claude-api アダプター", () => {
     expect(run).toContain(
       "plutil -extract apiKey raw -o - \"$HOME\"/'.config/claude-sdk-chat/config.json'",
     );
-    expect(run).toContain('env -u CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY="$KEY"');
+    expect(run).toContain('ANTHROPIC_API_KEY="$KEY"');
+    expect(run).not.toMatch(/\benv [^;\n]*\$KEY/);
     expect(run).toContain("-p --output-format stream-json --verbose");
     expect(run).toContain("--input-format stream-json --replay-user-messages");
     expect(out.external_ref.live_input).toBe(true);
@@ -205,8 +206,8 @@ describe("claude-api アダプター", () => {
     expect(run).toContain("--model 'sonnet'");
     expect(run).toContain("# CLI エージェントへの決まり (Claude（API）)");
     // base_url の無い行は提供元の変数を何も足さない
-    expect(run).not.toContain("ANTHROPIC_BASE_URL");
-    expect(run).not.toContain("ANTHROPIC_AUTH_TOKEN");
+    expect(run).not.toContain("ANTHROPIC_BASE_URL=");
+    expect(run).not.toContain("ANTHROPIC_AUTH_TOKEN=");
     expect(run).not.toContain("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
   });
 
@@ -222,7 +223,7 @@ describe("claude-api アダプター", () => {
     expect(run).toContain("tr -d '[:space:]' < \"$HOME\"/'.config/quartetto/keys/provider-a'");
     expect(run).not.toContain("plutil");
     expect(run).toContain(
-      "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN",
+      "unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL",
     );
     expect(run).toContain("ANTHROPIC_BASE_URL='https://api.example.com/anthropic'");
     expect(run).toContain('ANTHROPIC_AUTH_TOKEN="$KEY"');

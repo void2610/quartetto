@@ -83,6 +83,13 @@ export const claudeInput: NonNullable<HeadlessCliSpec["input"]> = {
   complete: { type: "result" },
 };
 
+// 親が使う接続先や鍵を別の契約・提供先に持ち込まない。
+export const clearClaudeEnvironment = [
+  "unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL",
+  "unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY ANTHROPIC_CUSTOM_HEADERS",
+  "unset ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL",
+].join("; ");
+
 export function claudeInvocation(
   lease: LeaseWithContext,
   opts: CliRunOptions,
