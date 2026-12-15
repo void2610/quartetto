@@ -47,6 +47,10 @@ Runner は送信前に所有者と操作ホストを記録する。操作ホス�
 
 ## Mac での実行と復旧
 
+Runner は子プロセスに接続設定の絶対パスを渡す。
+Claude 互換 API の鍵は、その設定に対応する `providers` から起動時に読む。
+管理鍵や Runner の鍵を指す環境変数、Cloudflare の API トークンは渡さない。
+
 Mac の Runner は [共通設定](connections.md) の `hub_url`、`host`（Hub の `START_RUNNER_HOST` と同じ値）、`token_files.runner` を使う。環境変数 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_RUNNER_TOKEN_FILE` でも指定できる。対象の CLI が認証済みで、プロジェクトの作業場所にアクセスできるユーザーでリポジトリのルートから `pnpm -s qt:runner` を起動する。15 秒間隔で照会する。`--once` を付けると照会を 1 回で終える。監視や結果回収にも Runner が必要なので、通常は常駐させる。
 
 macOS ではログインユーザーの LaunchAgent で `qt-runner` を実行する。`RunAtLoad` と `KeepAlive` でログイン時と異常終了時に起動し、`AbandonProcessGroup` で Runner の再起動時も Worker を生かす。`SIGTERM` または `SIGINT` を受けると、新しい依頼の引き受けを止め、処理中の依頼の記録を終えてから終了する。ログには初回接続と再接続の成功を出す。確認には `qt-connection check runner` を使い、常駐中に別の Runner を起動しない。
