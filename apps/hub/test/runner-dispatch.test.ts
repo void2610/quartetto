@@ -452,7 +452,14 @@ it("プライマリを優先し、使用中は並列指定のときだけ別の�
   try {
     const first = await reserve();
     expect(first.body).toMatchObject({ agent_id: "muse", host_id: null });
-    expect((await reserve()).body.error.code).toBe("primary_busy");
+    const blocked = await reserve();
+    expect(blocked.body.error.code).toBe("primary_busy");
+    const wait = await env.DB.prepare(
+      "SELECT project_id FROM conductor_primary_waits WHERE task_id=?",
+    )
+      .bind(blocked.body.error.details.task_id)
+      .first();
+    expect(wait).toMatchObject({ project_id: "quartetto" });
     const second = await reserve(true);
     expect(second.body.agent_id).toBe("codex");
     await release(first.body);

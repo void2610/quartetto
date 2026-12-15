@@ -19,6 +19,7 @@ import {
   organizerTokenRoutes,
 } from "./organizer-tokens.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
+import { conductorRoutes } from "./routes/conductor.js";
 import { connectionRoutes, invitationRoutes } from "./routes/connections.js";
 import { consoleRoutes } from "./routes/console.js";
 import { deploymentRoutes } from "./routes/deployments.js";
@@ -152,6 +153,8 @@ export function createApp(): HubApp {
       !secretPath &&
       !requestRoute &&
       !path.startsWith("/v1/runner/") &&
+      !path.startsWith("/v1/monitor/") &&
+      !path.startsWith("/v1/conductor/inbox/") &&
       !path.includes("/instructions")
         ? c.req.header("Idempotency-Key")
         : undefined;
@@ -208,6 +211,7 @@ export function createApp(): HubApp {
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());
   v1.route("/", consoleRoutes());
+  v1.route("/", conductorRoutes());
   v1.route("/", museKeyRoutes());
   v1.route("/", museRoutes());
   v1.route("/", mediaRoutes());
