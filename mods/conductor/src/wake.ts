@@ -83,7 +83,7 @@ export {
   MUSE_NUDGE_TEXT,
   museNudgeFailedText,
   museRunningNudgeText,
-} from "./worker-recovery.js";
+} from "./adapters/muse-recovery.js";
 export type { ActiveLease, WakeDeps, WakeTickResult } from "./wake-context.js";
 
 export const WAKE_INTERVAL_MS = 120_000;
