@@ -1,4 +1,4 @@
-import type { ToolCallLike } from "./guard-context.js";
+import type { ToolCallLike } from "./pure/guard-context.js";
 
 const WINDOW_MS = 10 * 60_000;
 const MAX_PENDING = 128;

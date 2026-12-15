@@ -1,7 +1,7 @@
+import { checkToolCall, checkToolCallSync } from "@quartetto/core/pure/guards";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { clearUnanswered, markUnanswered } from "../src/console-reply-guard.js";
-import { checkToolCall, checkToolCallSync } from "../src/guards.js";
 import { resetSearchCount } from "../src/search-guard.js";
 import { state } from "../src/state.js";
 import { toolRefusal } from "../src/tool-policy.js";

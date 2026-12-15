@@ -1,8 +1,8 @@
 // FIX-68: 人間が Console で一目でわかる状態を、Conductor も起こす文で見落とさないよう添える (差分だけ)
 import { DEPLOY_SURFACES } from "./pure/deploy.js";
+import { deploymentArgs, splitCommandSegments } from "./pure/guard-context.js";
 import type { Caps } from "./caps.js";
 import { deployWaitingText, fetchDeployWaiting, syncDeployments } from "./deploy-gate.js";
-import { deploymentArgs, splitCommandSegments } from "./guard-context.js";
 import { hubGet } from "./hub-client.js";
 import { runtimeFile, state } from "./state.js";
 import type { SummaryShape } from "./ui.js";

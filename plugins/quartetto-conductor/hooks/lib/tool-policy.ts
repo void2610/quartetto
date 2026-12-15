@@ -1,9 +1,9 @@
 import { GUARD_EVENT, type GuardId } from "./pure/guard-rules.js";
+import { type GuardContext, type ToolCallLike, checkToolCall } from "./pure/guards.js";
 import type { Caps } from "./caps.js";
 import { forgetViewedImagesForConsole } from "./console-images.js";
 import { checkUnansweredConsole, isConsoleReplyTool } from "./console-reply-guard.js";
 import { guardStats } from "./guard-stats.js";
-import { type GuardContext, type ToolCallLike, checkToolCall } from "./guards.js";
 import { hubPost } from "./hub-client.js";
 import { checkSearchGuard } from "./search-guard.js";
 import { videoGuardRefusal } from "./video-frames.js";

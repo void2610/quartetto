@@ -6,6 +6,7 @@ import {
   stopUntilOf,
   usageAvailability,
   usageLimitUntilOf,
+  usageRestrictions,
   usageWindowText,
 } from "@quartetto/core/pure/usage";
 
@@ -73,27 +74,7 @@ export function briefTag(kind: MeteredKind, usage: PoolUsage, now: Date): string
   return availability === "exhausted" ? "（上限に到達）" : "（上限の手前）";
 }
 
-export function usageRestrictions(level: UsageLevel, grant: number | null, now: number) {
-  const waived = grant !== null && now < grant;
-  return {
-    restrictStart: level !== "ok" && !waived,
-    pause: level === "stop" && !waived,
-    waived: level === "stop" && waived,
-  };
-}
-
-export function workerUsagePolicy(
-  shared: boolean,
-  level: UsageLevel,
-  grant: number | null,
-  now: number,
-) {
-  // 使用量の例外で G-15 を通しても、Claude が必要な理由は G-17 で必要。
-  return {
-    restrictStart: shared && usageRestrictions(level, grant, now).restrictStart,
-    needsReason: shared,
-  };
-}
+export { usageRestrictions, workerUsagePolicy } from "@quartetto/core/pure/usage";
 
 export function needsPauseGrant(kind: MeteredKind, level: UsageLevel) {
   return kind === "claude" && usageRestrictions(level, null, 0).pause;

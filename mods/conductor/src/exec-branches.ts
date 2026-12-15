@@ -5,14 +5,6 @@ import { type Obj, fetchLeaseContext } from "./exec-context.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
 import { controlRunner, workerLease } from "./runner-client.js";
 
-/** 受け入れ条件のうち、ブランチ名や PR の出し方を書いた行。QT-BRANCH・QT-PR と二重に決めると食い違う。
- *  「テスト」で始まる行は、テストの中身を書いた行であって出し方の指示ではないので対象から外す */
-export function acceptanceBranchLines(acceptance: string[]): string[] {
-  const pattern =
-    /work\/tsk_|QT-BRANCH|QT-PR|PR\s*を\s*(出|作|開|立)|ブランチで\s*PR|下書きの\s*PR|PR\s*に(する|して|まとめ)/;
-  return acceptance.filter((line) => !line.trimStart().startsWith("テスト") && pattern.test(line));
-}
-
 /**
  * コミットの前に pre-commit を手で流させる行。repo やタスクを問わず常に入れる。
  * Worker の環境の git が core.hooksPath=/dev/null を差し込むことがあり、その場合
