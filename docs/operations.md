@@ -1,35 +1,31 @@
-# Conductor の稼働ホストでの運用の手順
+# Quartetto の運用
 
-常駐の Conductor (Conductor の稼働ホスト) が、Hub と Console を出し、道具を保つための手順です。
-状態 (タスク・lease・判断待ち) は Hub が正本なので、ここには書きません。
-ホスト名は Hub のホスト ID（qt_candidates や起動通知に表示される名前）で書き、この文書では「Conductor の稼働ホスト」「Runner の Mac」「Windows ホスト」と呼ぶ。
+[初期設定](design/self-hosting.md)で使った管理端末から操作する。
+複数の環境がある場合は、操作前に `QT_CONNECTION_FILE` を設定し、`./quartetto doctor` に表示される Hub とホストを確認する。
 
 ## デプロイ
 
-Node 24 を PATH に足してから行います (Conductor の稼働ホストの既定の node は v22)。
+Node.js 24 と pnpm 10 を利用する。
+配信先は `instance.json` で指定する。
+Cloudflare の認証には Wrangler のログイン、`CLOUDFLARE_API_TOKEN`、または読み取り可能な `/run/secrets/cloudflare_api_token` を使える。
 
 ```sh
-export PATH="$(nix build --no-link --print-out-paths nixpkgs#nodejs_24)/bin:$PATH"
 pnpm verify
-pnpm run deploy:hub      # D1 のマイグレーションがあれば先に当てる
-pnpm run deploy:console
-pnpm smoke:console       # デプロイ後のスモーク (下記)
-```
-
-`deploy:hub` と `deploy:console` は、`CLOUDFLARE_API_TOKEN` が環境に無ければ `/run/secrets/cloudflare_api_token` から読みます (`tools/with-cf-token`)。通ると出した版 (作業コピーの HEAD) を `~/.local/share/quartetto/deployed.json` に書きます (`tools/record-deployed`)。Conductor の通知の「未デプロイ」はこの記録と origin/main を比べるので、Conductor 以外が Conductor の稼働ホストでデプロイしても記録が残ります。mod はデプロイのコマンドが通った続きで、手元の記録と Hub のデプロイの記録（`POST /v1/deploys`）を突き合わせて同期し、デプロイ待ちのタスクを完了にします（docs/design/task-state.md 2.3）。Conductor 以外がデプロイした分も、見回りの同期が手元の記録から拾います。終わったら `qt_event_add` で `hub.deployed` を記録します。
-
-### デプロイ後のスモーク
-
-デプロイしたら、本番の Console が読めるかをその場で確かめます (2026-11-30 に snapshot が D1 の「too many SQL variables」で 400 になり、Console が読めなくなった事故の対策)。
-
-```sh
+./quartetto deploy --dry-run
+./quartetto deploy
 pnpm smoke:console
 ```
 
-- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは Conductor の稼働ホストと、Windows ホストです。
-- 確かめるのは `/api/snapshot` が 200 で返ること、その中身の会話 (conversation) と判断待ち (agenda) が配列で届くこと、タスクの詳細 (1件) が 200 で読めることです。
-- 全部 200 なら `SMOKE RESULT: OK` で終わります。落ちたら失敗した URL と応答の先頭200字を `SMOKE FAIL` の行に出して exit 1 になります。
-- Conductor の mod は、デプロイのコマンドが通って `deployed.json` を書いた続きで自動でこのスモークを走らせます。落ちたら失敗した URL と応答の先頭200字を載せて Conductor を起こすので、その場合はまずその URL の応答を見てください。
+Hub だけを配信する場合は `./quartetto deploy hub` を実行する。
+Hub のデプロイ時に未適用の D1 マイグレーションがあれば先に適用する。
+Console の配信には Access の設定が必要になる。
+
+### デプロイ後のスモーク
+
+`pnpm smoke:console` は試験用の Access 署名鍵でローカルに Console を起動し、管理端末の設定にあるリモートの Hub に接続する。
+スナップショットの会話と確認事項が配列で届くことを確認し、タスクがあれば詳細画面のデータも取得する。
+成功時には `SMOKE RESULT: OK` が表示される。
+実際の Access のログインはブラウザで別途確認する。
 
 ## Conductor を起こした回数
 
@@ -48,12 +44,21 @@ snapshot 1回の読み取り行数の上限は `apps/hub/test/read-cost.test.ts`
 
 ## Hub を直接呼ぶ
 
-`qt_*` に無い読み取りには、その端末の Hub 用の鍵を使います。[共通設定](design/connections.md) で登録した標準の保存先を使う例です。
+管理端末では [接続設定](design/connections.md) から Hub の URL と端末鍵を取得する。
+次の例は Quartetto の作業コピーのルートで実行する。
 
 ```sh
-qt-connection check hub
-printf 'Authorization: Bearer %s\n' "$(cat "$HOME/.config/quartetto/keys/hub")" |
-  curl -fsS -H @- https://quartetto-hub.example.workers.dev/v1/console/conversation
+./quartetto connection check hub
+node --import tsx --input-type=module <<'JS'
+import {connection} from "./tools/connection/src/files.ts";
+const hub = connection("hub");
+const response = await fetch(`${hub.hubUrl}/v1/console/conversation`, {
+  headers: { Authorization: `Bearer ${hub.token()}` },
+  redirect: "error"
+});
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+console.log(await response.json());
+JS
 ```
 
 ## Hub への登録
@@ -62,11 +67,8 @@ Hub は動きを変える値を補わない。登録の項目と、エージェ�
 
 main に直接コミットするリポジトリは `config.branch_policy` を `{"mode": "direct", "base": "main"}` に、PR で入れるリポジトリは `{"mode": "pr", "base": "<既定のブランチ>"}` にして登録する。
 
-```sh
-curl -s -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  "$HUB/v1/projects/quartetto" -d '{"name":"Quartetto","repo":"sample-team/quartetto","status":"active",
-  "config":{"branch_policy":{"mode":"direct","base":"main"},"default_requires":[]}}'
-```
+管理端末で `./quartetto setup --project example-team/sample` を実行すると、未登録のリポジトリを `main` 向けの PR 運用で登録できる。
+登録済みのプロジェクトの運用はコンソールか `PUT /v1/projects/:id` で変更する。
 
 ## qt-muse の起動と作り直し
 
@@ -99,7 +101,7 @@ Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書�
 quartetto_admin_request() {
   printf 'Authorization: Bearer %s\n' "$(cat "${QT_ADMIN_TOKEN_FILE:?}")" | curl -fsS -H @- "$@"
 }
-HUB=https://quartetto-hub.example.workers.dev
+HUB=$(node --import tsx --input-type=module -e 'import {requireProfile} from "./tools/connection/src/profile.ts"; console.log(requireProfile(process.env).hub_url)')
 # 発行。name と hosts は必須。応答の key が平文で、ここでしか見られない
 quartetto_admin_request -X POST -H "Content-Type: application/json" \
   "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["host-a","host-b"]}'
@@ -125,8 +127,8 @@ host は中継名で書きます。ホストの `ssh_host` が `ssh://ユーザ�
 ### Muse の VM での使い方
 
 ```sh
-curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" \
-  https://quartetto-hub.example.workers.dev/v1/muse/tool -o ~/qt-muse-ssh.cjs
+printf 'Authorization: Bearer %s\n' "$QT_MUSE_KEY" | curl -fsS -H @- \
+  "${QT_HUB_URL:?}/v1/muse/tool" -o ~/qt-muse-ssh.cjs
 node ~/qt-muse-ssh.cjs ssh <host> hostname
 ```
 
@@ -161,15 +163,9 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 
 ## Console のログインがすぐ切れるとき
 
-確かめた事実 (2026-12-02、curl):
-
-- Access のアプリ quartetto-console の session_duration は 730h (Cloudflare で設定できる最長)。アプリ側の期限は十分に長い。
-- 未ログインで `/` も `/api/snapshot` も、Worker ではなく Cloudflare の edge が `302` でログイン画面 (`example.cloudflareaccess.com/cdn-cgi/access/login/...`) へ飛ばす。Worker の 403 (`access.ts`) に届く前に応答される。
-- 画面の `fetch` はこの 302 を自動で追い、別オリジンのログイン画面で CORS により失敗する。`/api/wait` の待ち受けは 5 秒ごとに失敗を繰り返すだけで、画面は止まったまま。ブラウザがログインを取り直す機会が無く、人間にはログアウトされたように見えていた。
-
-直し: `apps/console/src/session.ts` の `apiFetch` が `redirect: "manual"` で API を呼び、`opaqueredirect` / 401 / 403 を期限切れとみなしてページを読み直す。IdP のセッションが生きていれば静かにログインが済み、切れていれば一度だけログイン画面になる。読み直しは 60 秒に 1 回まで (ログインが済まないときの無限ループ防止)。
-
-確かめられなかったもの: 組織のセッション設定 (`/accounts/{id}/access/organizations` の global session timeout)。Runner の Mac に Cloudflare のトークンが無く、Conductor の稼働ホストのトークンも組織設定の読み取り権限が無かった。人間がダッシュボードの Zero Trust → Settings → Authentication → Global session timeout で、「No timeout」か最長になっているかを見る。設定は変えていない。
+Cloudflare Access が別のオリジンのログイン画面に転送すると、画面からの API 呼び出しが止まることがある。
+`apps/console/src/session.ts` の `apiFetch` は `redirect: "manual"` で応答を受け取り、`opaqueredirect`、401、403 を検出したときに画面を読み直す。
+ログイン要求が続く場合は、対象アプリと組織のセッション期限、ID プロバイダーのログイン状態を確認する。
 
 ## Conductor を起動し直す
 
@@ -218,7 +214,7 @@ claude を新しいパスから初めて動かす当て（Conductor や Worker �
 - 終了：`POST /v1/console/conductor/power` に `{"action":"stop"}`（Console の終了ボタンと同じ）。Hub は `conductor_state.stopped_by_human_at` に時刻を付けてから、中継エージェントに頼みます。中継エージェントは見張り 2 つ（`-watch`・`-claude-watch`）を先に、本体を最後に `launchctl bootout` します。動いている Worker はそのまま動きます。
 - 起動：同じ口に `{"action":"start"}`（Console の起動ボタン）。Hub は終了中の印を外し、中継エージェントは下りている本体・見張り 2 つを `launchctl bootstrap` で読み込み直します。本体が読み込まれたまま止まっていたら `kickstart -k` で起動し直します。
 - 発言での起こし直し：人間が Console に書いたとき、heartbeat が 5 分以上止まっていて、人間が終了していなければ、Hub が中継エージェントに起こし直しを頼みます（使用量の上限で止まっている間と、頼んでから 10 分の間は頼みません）。
-- どちらも nix-config を当てている最中（`io.quartetto.qt-apply-nix` が動いている間）は何もしません。結果は Console の返事に出ます。中継の口を直接叩くときは `POST /v1/relay/<host>/revive`・`/stop` です。
+- どちらも nix-config を当てている最中（`io.quartetto.apply-nix` が動いている間）は何もしません。結果は Console の返事に出ます。中継の口を直接叩くときは `POST /v1/relay/<host>/revive`・`/stop` です。
 - 終了の後に Conductor が動き出したら（人間が手で起こしたときなど）、終了の 2 分より後の heartbeat で終了中の印は外れます。
 
 Conductor は自分のエージェント（本体・見張り・中継エージェント）を下ろしません。G-16 は、quartetto のエージェントを下ろす launchctl、本体への kickstart、ラベルを変数で渡す下ろし・kickstart、その中身を持つスクリプトを書くことを止めます。人間に「止めろ」と言われても、指された手出しだけを止めます。終了は人間が Console のボタンで行います。
@@ -323,7 +319,7 @@ Quartetto 自身の改善だけは自律的に始められる。他のプロジ�
 
 ## Linux のホスト (Windows ホスト)
 
-claude-local のエージェントは、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`io.quartetto.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
+claude-local のエージェントは、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`io.quartetto.host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
 antigravity (agy) の Worker は、Mac では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。 Mac の台では、nix-config が Homebrew の本体を写した版の番号を含まない `~/.local/libexec/antigravity-cli/antigravity` を優先して動かす (書類フォルダの許可は実行パスに付くため。写しが無ければ `config.cli_path`)。run.sh は写しからダウンロードの印 (`com.apple.quarantine`) を外し、写しを `--help` で 10 秒だけ起動してみて、終われば写し、止まれば `config.cli_path` で動かす (印が残った写しは GUI のセッションで起動の手前 (`_dyld_start`) に止まり、出力が空のままになる。印を外してもその場所の写しだけが止まり続けた台がある)。止まって本体に落ちたときは gui.log に「写しが起動しないので cli_path で動かす」と残る。Homebrew のラッパーが付ける `AGY_CLI_DISABLE_AUTO_UPDATE=true` は run.sh で付ける。新しい Mac では、最初の Worker が作業フォルダを開くときに画面に出る書類フォルダの許可を 1 度だけ「許可」する。押されるまで agy は git を開くところで止まり、出力が空のままになる。
 
@@ -354,7 +350,7 @@ Windows ホスト (NixOS-WSL) には、引き継ぎ用の Conductor が systemd 
 
 mod は 30 分おきに、使える claude-local の Mac と Linux のホスト (ホストの `config.ssh_host`) を見回る。
 
-- 閉じた lease の Worker の常駐 (`io.quartetto.qt-host-<lease>`) が残っていれば、止めて登録 (Mac は plist、Linux は unit) と設定を消す。
+- 閉じた lease の Worker の常駐 (`io.quartetto.host-<lease>`) が残っていれば、止めて登録 (Mac は plist、Linux は unit) と設定を消す。
 - `gh auth status` でホストごとに GitHub の認証を確かめる。認証切れを検知したらそのホストで `gh auth login` する。
 - 認証の共有は初期設定で無効。自分だけが使う端末同士で明示的に共有するときは [接続設定](design/connections.md) の `operations.github_auth_hosts` で許す。
 
