@@ -7,6 +7,7 @@ import {
   markUnanswered,
 } from "../src/console-reply-guard.js";
 import { state } from "../src/state.js";
+import { inboxPage } from "./inbox-fixture.js";
 
 const REPLY = "mcp__quartetto-conductor__qt_console_reply";
 const MSG = {
@@ -18,6 +19,9 @@ const MSG = {
 
 beforeEach(() => {
   clearUnanswered();
+  state.sessionId = "test";
+  state.inboxAfter = 0;
+  state.inboxUntil = 0;
   state.pendingConsoleReplyTo = null;
 });
 
@@ -76,7 +80,7 @@ describe("人間の発言への返事を先にさせるガード", () => {
     const fetch = async (url: string, init?: { method?: string }) => {
       const method = init?.method ?? "GET";
       const body =
-        method === "GET" && url.includes("/v1/console/messages") ? { items: [MSG] } : { ok: true };
+        method === "POST" && url.includes("/inbox/receive") ? inboxPage([MSG]) : { ok: true };
       return { ok: true, status: 200, headers: {}, text: JSON.stringify(body) };
     };
     const caps = {

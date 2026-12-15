@@ -15,7 +15,7 @@ async function respond(caps: Caps, hubUrl: string, msg: ConsoleMessage) {
   }
   if (msg.action === "stop") {
     const result = await interruptTaskWorkers(caps, hubUrl, target);
-    return { reply: result.reply, note: result.wakeNote };
+    return { reply: result.reply, note: `人間が「止める」を押しました。${result.wakeNote}` };
   }
   return {};
 }

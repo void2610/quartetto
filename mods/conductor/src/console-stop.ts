@@ -2,7 +2,7 @@ import { adapterKindOf } from "@quartetto/core/pure/worker";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
-import { hubGet, hubPost } from "./hub-client.js";
+import { hubGet } from "./hub-client.js";
 import { noteSent } from "./lease-motion.js";
 // 一時停止は会話と lease を残し、Conductor からの続きの指示を待つ。
 import { controlRunner, workerLease } from "./runner-client.js";
@@ -71,10 +71,10 @@ export async function interruptTaskWorkers(
   let wakeNote: string;
   if (!listed) {
     reply = "止められませんでした（Hub から稼働中の作業を引けませんでした）";
-    wakeNote = "mod は止められませんでした（Hub から lease を引けず）";
+    wakeNote = "Hub から担当を取得できず、一時停止に失敗しました";
   } else if ((listed.items ?? []).length === 0) {
     reply = "止める作業がありません（このタスクに稼働中の Worker はいません）";
-    wakeNote = "mod が止める lease はありませんでした";
+    wakeNote = "一時停止できる担当がいませんでした";
   } else {
     const results = [];
     for (const row of listed.items ?? []) results.push(await interruptLease(caps, hubUrl, row));
@@ -88,21 +88,7 @@ export async function interruptTaskWorkers(
         : `Worker を止められませんでした。\n${lines.join("\n")}`;
     wakeNote = pending
       ? `Runner が一時停止を確認中です。${lines.join(" / ")}`
-      : `mod が Worker を止めました（lease は active のまま）：${lines.join(" / ")}`;
+      : `${anyOk ? "Worker を一時停止しました" : "Worker を一時停止できませんでした"}。${lines.join(" / ")}`;
   }
   return { reply, wakeNote };
-}
-
-export async function stopTaskWorkers(
-  caps: Caps,
-  hubUrl: string,
-  msg: { id: string; ref: string },
-) {
-  const result = await interruptTaskWorkers(caps, hubUrl, msg);
-  await hubPost(caps.fetch, hubUrl, "/v1/console/replies", {
-    text: result.reply,
-    in_reply_to: msg.id,
-    finalized: true,
-  }).catch(() => undefined);
-  return result;
 }

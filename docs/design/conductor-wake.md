@@ -147,11 +147,11 @@ GitHub の API は1時間5000回の上限があり、使い切ると `gh auth st
 - **報告の確かめ** (EX-05、verify.ts): GitHub の読み取りが上限なら、`needs_input` (見つかりません・確認できませんでした) にせず `working` を返して確かめを延ばし、戻る時刻を `state.ghRateLimitUntil` に控える。控えが残る間は GitHub を叩かず、戻ってから次の status で確かめ直す。本当に無いコミット・PR は今までどおり needs_input。
 - **報告の受け取りの CI 関門** (EX-05 の続き、report-ci.ts): CI verify を使うプロジェクトで済みの報告にコミットがあるときは、`qt_exec_status` と見回りの status が `finished` を返す前に、push の関門と同じ `runCiVerify` でそのコミット（報告のブランチの先頭が報告のコミットを含むならその先頭）の CI を始め、Hub の記録を見る。pending は `working`（note に待っている sha）、failed は落ちた job の名前と出力の末尾（`gh run view --log-failed` から job ごとに30行まで）つきの `needs_input`、passed は今までどおり `finished` である。同じ sha は1回だけ始め、結果は sha ごとに覚える。始められない・読めないときは受け取りを止めず、`finished` に「CI を確かめられなかった：理由」を添える。差し戻しは Conductor が決め、mod は Worker に自動で送らない（docs/design/ci-verify.md）。
 - **知らせ**: 見回りか報告の確かめが上限に当たったら、戻る時刻を添えて1件だけお知らせにする (`gh-rate-limit:戻る時刻`。起こさず次の起こしに添える)。同じ戻る時刻では二度出さない。
-- **qt-muse の時間切れ**: Conductor の send・status・close を含む qt-muse の1回の呼び出しは、ロック待ちの上限 (lock.ts の120秒) と1回分の上限 (90秒、実測71〜80秒) の和 (210秒) まで待つ (`QT_MUSE_TIMEOUT_MS`)。見回りは重ねず (`skipWhileRunning`)、休んでいる Muse も引かないので、Conductor の呼び出しが待つ相手は多くても見回りの1本分になる。ロックに優先順位は付けない。
+- **qt-muse の時間切れ**: Conductor の send・status・close を含む qt-muse の1回の呼び出しは、ロック待ちの上限 (lock.ts の120秒) と1回分の上限 (90秒、実測71〜80秒) の和 (210秒) まで待つ (`QT_MUSE_TIMEOUT_MS`)。見回りは監視プロセスが順に実行し、休んでいる Muse も引かないので、Conductor の呼び出しが待つ相手は多くても見回りの1本分になる。ロックに優先順位は付けない。
 
 ## 見回りの構成
 
-`wake.ts` の monitors が見回りの順序を決める。各監視は WakeContext の同じ時刻と通知先を使う。enabled が偽のときは間隔の起点を進めない。複数の監視が同じ問い合わせを使う場合は対象ごとの期限を due で調べ、結果を共有する。Hub の出来事、PR、タスク、Worker、未処理の発言、台の状態、使用量の順に読み、最後にまとめて通知する。
+`wake.ts` の monitors が見回りの順序を決める。起動位置は Hub で管理し、セッションの開始時にカーソルを進めない。見回りから会話へ直接通知する経路は持たない。各監視は WakeContext の同じ時刻と通知先を使う。enabled が偽のときは間隔の起点を進めない。複数の監視が同じ問い合わせを使う場合は対象ごとの期限を due で調べ、結果を共有する。Hub の出来事、PR、タスク、Worker、未処理の発言、台の状態、使用量の順に読み、最後にまとめて通知する。
 
 Worker の観測は wake-workers、停滞は wake-stall、成果物の検収は wake-reports、前回との差分と通知は wake-worker-state が担当する。セッション開始時の復元は wake-resume が同じ検収と差分判定を使う。
 

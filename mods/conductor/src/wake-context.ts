@@ -71,7 +71,6 @@ export interface WakeDeps {
 
 export interface WakeTickResult {
   appended: number;
-  woke: boolean;
   notified: boolean;
   resent: number;
 }

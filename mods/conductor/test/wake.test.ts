@@ -14,6 +14,7 @@ import {
   stillAction,
   watchSignalPayload,
 } from "../src/lease-motion.js";
+import { receiveInbox } from "../src/session-inbox.js";
 import { state } from "../src/state.js";
 import {
   ATTENTION_GATHER_MS,
@@ -31,20 +32,19 @@ import {
   MUSE_ERROR_WAKE_COUNT,
   NO_DELIVERABLE_MESSAGE,
   REPORT_RETRY_LIMIT,
-  initEventCursor,
   memoryIndexLines,
   orphanPrs,
   prsMissingCi,
   wakeTick as rawWakeTick,
   reportPublishedArtifacts,
   restartedSince,
-  skipWhileRunning,
   unstartedLabel,
   unstartedTasks,
   wakeOnSessionStart,
   workerStateDetail,
 } from "../src/wake.js";
 import { AGENT_CONFIG } from "./fixtures.js";
+import { inboxPage } from "./inbox-fixture.js";
 
 /** 見回りの後、要対応の集め時間 (30 秒) が明けた時点の送り出しまでを1回として回す */
 async function wakeTick(
@@ -52,10 +52,10 @@ async function wakeTick(
   hubUrl: string,
   deps: Parameters<typeof rawWakeTick>[2] = {},
   now: Date = new Date(),
-): ReturnType<typeof rawWakeTick> {
+) {
   const r = await rawWakeTick(caps, hubUrl, deps, now);
   const flushed = await flushWake(caps, hubUrl, { now: now.getTime() + ATTENTION_GATHER_MS });
-  return { ...r, woke: r.woke || flushed.sent };
+  return { ...r, woke: flushed.sent };
 }
 
 interface Route {
@@ -167,52 +167,7 @@ const emptyRoutes: Route[] = [
 
 beforeEach(resetState);
 
-describe("見回りを重ねない", () => {
-  it("前の回が終わるまでは次の回を始めず、終われば次の回を始める", async () => {
-    let calls = 0;
-    let finish: () => void = () => undefined;
-    const tick = skipWhileRunning(() => {
-      calls += 1;
-      return new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    });
-    tick();
-    tick();
-    expect(calls).toBe(1);
-    finish();
-    await new Promise((r) => setTimeout(r, 0));
-    tick();
-    expect(calls).toBe(2);
-  });
-
-  it("前の回が失敗しても次の回を始める", async () => {
-    let calls = 0;
-    const tick = skipWhileRunning(async () => {
-      calls += 1;
-      throw new Error("qt-muse の時間切れ");
-    });
-    tick();
-    await new Promise((r) => setTimeout(r, 0));
-    tick();
-    expect(calls).toBe(2);
-  });
-});
-
-describe("起床ループ (7.7)", () => {
-  it("cursor は最新の seq に初期化される (WK-02)", async () => {
-    const { caps } = fakeCaps([
-      {
-        match: (u, m) => u.includes("/v1/events") && m === "GET",
-        respond: () => ({
-          items: [{ seq: 41, type: "x", task_id: null, lease_id: null, payload: {} }],
-        }),
-      },
-    ]);
-    await initEventCursor(caps, "https://hub.example");
-    expect(state.eventCursor).toBe("41");
-  });
-
+describe("監視した出来事を会話へ届ける", () => {
   it("Worker が needs_input になったら [qt-wake] で起こし、2回目は起こさない (WK-04, WK-05)", async () => {
     const event = {
       seq: 5,
@@ -1009,48 +964,36 @@ describe("起床ループ (7.7)", () => {
     expect(item?.text).toContain("9.0GB");
   });
 
-  it("CN-08: Console の伝言を pick して [qt-wake] で起こし、pick 済みは起こさない", async () => {
+  it("CN-08: 監視の見回りは会話への配信を行わず、会話側で通知の重複を防ぐ", async () => {
+    const now = new Date("2026-11-29T00:00:00Z");
     const msg = {
       id: "con_0123456789abcdef",
       action: "answer",
       ref: "agd_0123456789abcdef",
       text: "A案で",
-      picked_at: null,
     };
-    let picked = false;
     const { caps, submitted, posted } = fakeCaps([
-      emptyRoutes[0] as Route,
       {
-        match: (u, m) => u.includes("/v1/console/messages") && m === "GET",
-        respond: () => ({ items: picked ? [] : [msg] }),
+        match: (u, m) => u.includes("/inbox/receive") && m === "POST",
+        respond: () => inboxPage([msg], 0, +now),
       },
-      {
-        match: (u, m) => u.includes("/pick") && m === "POST",
-        respond: () => {
-          picked = true;
-          return { ...msg, picked_at: "2026-11-29T00:00:00.000Z" };
-        },
-      },
-      ...emptyRoutes.slice(1),
+      ...emptyRoutes,
     ]);
-    const now = new Date("2026-11-29T00:00:00.000Z");
-    const first = await wakeTick(caps, "https://hub.example", {}, now);
+    state.sessionId = "test";
+    state.inboxAfter = 0;
+    state.inboxUntil = 0;
+    await rawWakeTick(caps, "https://hub.example", {}, now);
+    expect(posted.some((p) => p.url.includes("/inbox/receive"))).toBe(false);
+    expect(submitted).toEqual([]);
+    expect(await receiveInbox(caps, "https://hub.example")).toEqual([msg.id]);
+    expect(await receiveInbox(caps, "https://hub.example")).toEqual([]);
+    expect(state.wakeQueue.items.filter((e) => e.category === "human")).toHaveLength(1);
+    const first = await wakeTick(caps, "https://hub.example", {}, new Date(+now + 6000));
     expect(first.woke).toBe(true);
     expect(submitted[0]).toContain("[qt-wake]");
     expect(submitted[0]).toContain(
       "■ 人間\n- (con_0123456789abcdef) answer agd_0123456789abcdef A案で",
     );
-    const picks = posted.filter(
-      (p) => p.url.includes("/v1/console/messages/") && p.url.includes("/pick"),
-    );
-    expect(picks).toHaveLength(1);
-    const second = await wakeTick(
-      caps,
-      "https://hub.example",
-      {},
-      new Date(now.getTime() + 10 * 60_000),
-    );
-    expect(second.woke).toBe(false);
     expect(submitted).toHaveLength(1);
   });
 
@@ -1314,7 +1257,7 @@ describe("起床ループ (7.7)", () => {
         expect(submitted[1]).not.toContain(cardA);
       });
 
-      it("まだ届いていない控えのカードは、新しいカードの本文に置き換わる", async () => {
+      it("監視で承認カードが差し替わっても、会話側が送信するときに最新の本文だけを渡す", async () => {
         const { caps, submitted } = fakeCaps(routes);
         let current: { state: string } = { state: "working" };
         const deps = { getExecStatus: async () => current };
@@ -1327,6 +1270,8 @@ describe("起床ループ (7.7)", () => {
         );
         current = cardStatus(cardB);
         await rawWakeTick(caps, "https://hub.example", deps, new Date(base + 4 * min));
+        expect(submitted).toHaveLength(0);
+        await flushWake(caps, "https://hub.example", { now: base + 4 * min });
         expect(submitted).toHaveLength(1);
         expect(submitted[0]).toContain(cardB);
         expect(submitted[0]).not.toContain(cardA);
@@ -2638,14 +2583,7 @@ describe("起床ループ (7.7)", () => {
   });
 
   it("CN-08: 未読の伝言が無ければ起こさない", async () => {
-    const empty = fakeCaps([
-      emptyRoutes[0] as Route,
-      {
-        match: (u, m) => u.includes("/v1/console/messages") && m === "GET",
-        respond: () => ({ items: [] }),
-      },
-      ...emptyRoutes.slice(1),
-    ]);
+    const empty = fakeCaps(emptyRoutes);
     const result = await wakeTick(empty.caps, "https://hub.example", {}, new Date());
     expect(result.woke).toBe(false);
     expect(empty.submitted).toHaveLength(0);

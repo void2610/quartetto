@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
-import { pickConsoleMessages } from "../src/console-wait.js";
 import { state } from "../src/state.js";
 import { consoleUtterance } from "../src/utterances.js";
 import { emptyWakeQueue, resetFlushTimer } from "../src/wake-queue.js";
+import { deliverFromMonitor } from "./inbox-fixture.js";
 
 interface Call {
   url: string;
@@ -55,7 +55,7 @@ describe("Console の発言を utterances に入れる", () => {
       ref: null,
       text: "Worker を勝手に閉じるな",
     };
-    await pickConsoleMessages(caps, "https://hub", [msg]);
+    await deliverFromMonitor(caps, "https://hub", [msg]);
     await settle();
     await settle();
     const posted = calls.filter((c) => c.method === "POST" && c.url.endsWith("/v1/utterances"));
@@ -79,7 +79,7 @@ describe("Console の発言を utterances に入れる", () => {
   it("Hub が既にある発言 (duplicate) と返したら分類しない", async () => {
     const { caps, prompts } = harness(() => ({ id: "utt_0000000000000001", duplicate: true }));
     const msg = { id: "con_0000000000000001", action: "note", ref: null, text: "同じ発言" };
-    await pickConsoleMessages(caps, "https://hub", [msg]);
+    await deliverFromMonitor(caps, "https://hub", [msg]);
     await settle();
     await settle();
     expect(prompts).toHaveLength(0);

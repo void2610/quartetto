@@ -4,7 +4,6 @@ import type { Caps, HubFetch } from "../src/caps.js";
 import { deliverPendingConsoleMessages, withToolContext } from "../src/console-deliver.js";
 import { checkUnansweredConsole, clearUnanswered } from "../src/console-reply-guard.js";
 import { STALE_NOTICE_MS, noticeStaleHumans } from "../src/console-stale.js";
-import { consoleWaitOnce } from "../src/console-wait.js";
 import { receiveInbox } from "../src/session-inbox.js";
 import { state } from "../src/state.js";
 import {
@@ -29,6 +28,7 @@ import {
   restoreWakeQueue,
   wakeMarker,
 } from "../src/wake-queue.js";
+import { inboxPage } from "./inbox-fixture.js";
 
 const HUB = "http://hub.test";
 const T0 = Date.parse("2026-12-02T03:00:00Z");
@@ -51,7 +51,6 @@ function world(options: { recent?: boolean; openLeases?: string[] } = {}): World
   const posted: { url: string; body: Record<string, unknown> }[] = [];
   const runs: string[][] = [];
   const files: Record<string, string> = {};
-  const picked = new Set<string>();
   const pending: World["pending"] = [];
   let recent: { role: string; text: string }[] = [];
   let drop: string | null = null;
@@ -61,15 +60,10 @@ function world(options: { recent?: boolean; openLeases?: string[] } = {}): World
       posted.push({ url, body: JSON.parse(init?.body ?? "{}") as Record<string, unknown> });
     }
     let body: unknown = {};
-    if (method === "GET" && url.includes("/v1/console/messages")) {
-      body = { items: pending.filter((m) => !picked.has(m.id)) };
+    if (method === "POST" && url.includes("/inbox/receive")) {
+      body = inboxPage(pending, JSON.parse(init?.body ?? "{}").after);
     } else if (method === "GET" && url.includes("/v1/leases") && options.openLeases) {
       body = { items: options.openLeases.map((id) => ({ id })) };
-    } else if (method === "POST" && url.includes("/pick")) {
-      const id = url.split("/v1/console/messages/")[1]?.split("/")[0] ?? "";
-      if (picked.has(id)) return { ok: false, status: 409, text: "{}" };
-      picked.add(id);
-      body = { ok: true };
     }
     return { ok: true, status: 200, text: JSON.stringify(body) };
   }) as unknown as HubFetch;
@@ -137,6 +131,9 @@ function workerFinished(lease: string, at: number): void {
 }
 
 beforeEach(() => {
+  state.sessionId = "test";
+  state.inboxAfter = 0;
+  state.inboxUntil = 0;
   state.wakeQueue = emptyWakeQueue();
   state.wakeQueue.fullBriefNext = false;
   state.execStatusCache = {};
@@ -234,18 +231,8 @@ describe("発言の連打を1回にまとめる", () => {
     for (const n of [1, 2, 3]) {
       w.pending.push({ id: `con_${n}`, action: "note", ref: null, text: `発言${n}` });
     }
-    const caps = {
-      ...w.caps,
-      fetch: (async (url: string, init?: { method?: string; body?: string }) =>
-        url.includes("pending=1")
-          ? { ok: true, status: 200, text: JSON.stringify({ items: w.pending }) }
-          : (w.caps.fetch as unknown as (u: string, i?: unknown) => Promise<unknown>)(
-              url,
-              init,
-            )) as unknown as HubFetch,
-    } as Caps;
-    const got = await consoleWaitOnce(caps, HUB);
-    expect(got).toEqual({ received: 3, picked: 3 });
+    const caps = w.caps;
+    expect(await receiveInbox(caps, HUB)).toHaveLength(3);
     expect(w.submitted).toEqual([]);
     const now = Date.now() + HUMAN_GATHER_MS;
     const r = await flushWake(caps, HUB, { now });
@@ -372,7 +359,9 @@ describe("ターンの途中に起こしをためない", () => {
     seeMarker(w, second.appended[0] ?? "");
     const third = await deliverPendingConsoleMessages(w.caps, HUB);
     expect(third.appended).toEqual([]);
-    expect(w.posted.some((p) => p.url.endsWith("/v1/console/messages/con_1/delivered"))).toBe(true);
+    expect(w.posted.find((p) => p.url.endsWith("/inbox/ack"))?.body.receipts).toEqual([
+      { seq: 1, outcome: "delivered" },
+    ]);
     expect(state.wakeQueue.items.map((e) => e.key)).toEqual(["worker:lse_a:finished"]);
     expect(w.submitted).toEqual([]);
   });
@@ -385,7 +374,9 @@ describe("ターンの途中に起こしをためない", () => {
     await deliverPendingConsoleMessages(w.caps, HUB);
     expect(await confirmByReply(w.caps, HUB, ["con_1"])).toBe(1);
     expect(state.wakeQueue.items).toEqual([]);
-    expect(w.posted.some((p) => p.url.endsWith("/con_1/delivered"))).toBe(true);
+    expect(w.posted.find((p) => p.url.endsWith("/inbox/ack"))?.body.receipts).toEqual([
+      { seq: 1, outcome: "delivered" },
+    ]);
   });
 });
 
@@ -401,7 +392,7 @@ describe("ターンが長引いても人間の発言を届ける", () => {
     expect(denied.deny).toContain("(con_1) 止めて");
     const again = await deliverPendingConsoleMessages(w.caps, HUB);
     expect(again.picked).toEqual([]);
-    expect(w.posted.filter((p) => p.url.endsWith("/con_1/pick"))).toHaveLength(1);
+    expect(w.posted.filter((p) => p.url.endsWith("/inbox/receive")).at(-1)?.body.after).toBe(1);
   });
 
   it("5分届かないままなら、作業中の間だけ Console に1回出す", async () => {
@@ -409,7 +400,7 @@ describe("ターンが長引いても人間の発言を届ける", () => {
     state.conductorWorking = true;
     state.lastToolCallAt = T0;
     w.pending.push({ id: "con_1", action: "note", ref: null, text: "x" });
-    await consoleWaitOnce(w.caps, HUB);
+    await receiveInbox(w.caps, HUB);
     const replies = () => w.posted.filter((p) => p.url.endsWith("/v1/conductor/session/output"));
     expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS - 1000)).toBe(false);
     expect(replies()).toHaveLength(0);
@@ -422,7 +413,7 @@ describe("ターンが長引いても人間の発言を届ける", () => {
   it("Conductor が待機中なら出さない", async () => {
     const w = world();
     w.pending.push({ id: "con_1", action: "note", ref: null, text: "x" });
-    await consoleWaitOnce(w.caps, HUB);
+    await receiveInbox(w.caps, HUB);
     state.conductorWorking = false;
     expect(await noticeStaleHumans(w.caps, HUB, Date.now() + STALE_NOTICE_MS + 1000)).toBe(false);
   });
