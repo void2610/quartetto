@@ -6,6 +6,7 @@ import type {
   ConsoleTaskItem,
   ConsoleTaskStart,
 } from "./console-types.js";
+import { threadUrl } from "./worker-target.js";
 
 export function leaseOwner(
   snapshot: Pick<ConsoleSnapshot, "agents" | "providers">,
@@ -21,6 +22,18 @@ export function leaseOwner(
       : "";
   const short = suffix.match(/^(?:（(.+)）|\((.+)\))$/u);
   return { agent, name: short?.[1] ?? short?.[2] ?? provider.name };
+}
+
+export function leaseThreadLink(
+  snapshot: Pick<ConsoleSnapshot, "agents" | "providers">,
+  lease?: ConsoleLeaseItem | null,
+) {
+  if (lease?.status !== "active") return null;
+  const def = agentDefinition(leaseOwner(snapshot, lease).agent?.kind ?? "");
+  const thread = def?.profile?.thread;
+  if (!def || !thread) return null;
+  const url = threadUrl(thread, lease.external_ref);
+  return url ? { url, label: `${def.label} で開く` } : null;
 }
 
 /** CN-19: 最後の変化から30分以上変化が無いものを「停止中」とする */

@@ -6,6 +6,7 @@ import type { ConsoleAgentItem, ConsoleSnapshot } from "@quartetto/core/pure/con
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { taskMenuItems } from "../src/action-menus.js";
 import { agentFromSnapshot, hostFromSnapshot } from "../src/snapshot-details.js";
 import {
   AgentDetailView,
@@ -2510,6 +2511,23 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     agent_id,
     host_id,
   });
+  it("会話リンクは検証済みの担当と URL の組み合わせだけに表示する", () => {
+    const labels = (kind: string, url: string) => {
+      const current = lease("lse_link", kind, "mac-b", "ue5", "tsk_link", 55, "working");
+      const snapshot = {
+        ...detailSnapshot,
+        leases: [{ ...current, external_ref: { task_url: url } }],
+      };
+      return taskMenuItems(snapshot, task("tsk_link", "ue5", "リンク"), false).map(
+        (item) => item.label,
+      );
+    };
+    const url = "https://muse.ai/thread/valid-id";
+    expect(labels("muse", url)).toContain("Muse で開く");
+    expect(labels("muse", "https://other.example/")).not.toContain("Muse で開く");
+    expect(labels("claude", url)).not.toContain("Muse で開く");
+  });
+
   it("取得済みの一覧からエージェントとホストの経過を補うときは、該当する作業だけを新しい順に出す", () => {
     const data = {
       ...detailSnapshot,
