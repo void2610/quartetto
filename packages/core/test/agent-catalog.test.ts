@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 import {
+  AGENT_EXECUTABLES,
   AGENT_KINDS,
   agentDefinition,
   limitHandoffOf,
+  localAgentDefaults,
   usesApiProvider,
 } from "../src/pure/agent-catalog.js";
 import {
@@ -69,4 +71,20 @@ it("提供元のモデルと引き継ぎ先は働き方で決まり、未知の�
   expect(limitHandoffOf("antigravity")).toBe("muse");
   expect(agentDefinition("toString")).toBeUndefined();
   expect(workerOperations("unknown", {})).toBeNull();
+});
+
+it("ホストで検出する CLI とローカル登録の依存条件が一致する", () => {
+  const tools = new Set<string>();
+  for (const kind of AGENT_KINDS) {
+    const agent = localAgentDefaults(kind);
+    if (!agent) continue;
+    const cli = agentDefinition(kind)?.executable;
+    expect(agent.needs).toEqual([`tool:${cli}`]);
+    if (cli) tools.add(cli);
+  }
+  expect(AGENT_EXECUTABLES).toEqual([...tools]);
+  expect(localAgentDefaults("claude")?.config).toEqual({});
+  expect(localAgentDefaults("codex")?.config).toEqual({ cli_path: "codex", model: null });
+  expect(localAgentDefaults("claude-api")?.config).toEqual({ cli_path: "claude" });
+  expect(localAgentDefaults("constructor")).toBeNull();
 });
