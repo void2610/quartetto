@@ -25,6 +25,7 @@ function workerChip(status: string | null): { tone: string; icon: React.ReactNod
       };
     case "failed":
       return { tone: "chip-red", icon: <CircleX size={12} />, label: workerStatusLabel(status) };
+    case "held":
     case "usage_limited":
       return {
         tone: "chip-amber",

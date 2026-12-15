@@ -1111,6 +1111,22 @@ describe("タスクがいま何を待っているか", () => {
         null,
       ),
     ).toBe("要対応: win-a で claude にログインする");
+    for (const [state, message] of [
+      ["usage_limited", "利用上限に達しました"],
+      ["needs_input", "返事を待っています"],
+      ["held", "作業を保留しています"],
+      ["failed", "作業が失敗しました"],
+      ["finished", "作業を終えました"],
+    ] as const) {
+      expect(
+        taskNowLine(
+          { status: "in_progress", data: {} },
+          [{ status: "active", latest_worker_status: state }],
+          [],
+          "担当",
+        ),
+      ).toContain(message);
+    }
     expect(
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "active" }], [], "Muse"),
     ).toBe("Muse が作業しています");
