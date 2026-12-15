@@ -79,7 +79,9 @@ async function checkGhAuth(
     s.rateLimitedUntil === undefined ? [] : [s.rateLimitedUntil],
   );
   const rateLimitedUntil = limits.length > 0 ? Math.max(...limits) : null;
-  const plan = planGhRepair(states);
+  // Hub へのホスト登録だけで GitHub の権限を受け取れないよう、送信元と送信先の両方を端末で指定する。
+  const trusted = new Set(state.operations?.github_auth_hosts);
+  const plan = planGhRepair(states.filter((s) => trusted.has(s.host)));
   if (!plan) {
     return {
       repaired: [],
@@ -88,7 +90,9 @@ async function checkGhAuth(
     };
   }
   const repaired: string[] = [];
-  const broken: string[] = [];
+  const broken = states
+    .filter((s) => !trusted.has(s.host) && !s.ok && s.rateLimitedUntil === undefined)
+    .map((s) => s.host);
   for (const dst of plan.dst) {
     await caps.processRun(["/bin/sh", "-c", ghRepairCommand(plan.src, dst)]).catch(() => null);
     const after = await read(dst.host);

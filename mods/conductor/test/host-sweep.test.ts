@@ -171,7 +171,13 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
     expect(cmd).toContain("--with-token --insecure-storage");
   });
 
-  it("見回りで切れている Mac を見つけたら入れ直し、直ったかを確かめ直す", async () => {
+  it.each([
+    { hosts: undefined, repair: false },
+    { hosts: ["mac-a"], repair: false },
+    { hosts: ["mac-b"], repair: false },
+    { hosts: ["mac-a", "mac-b"], repair: true },
+  ])("GitHub の認証共有は送受信の両方を指定したときだけ行う $hosts", async ({ hosts, repair }) => {
+    state.operations = { repository: "sample-team/quartetto", github_auth_hosts: hosts };
     let macBFixed = false;
     const runs: string[] = [];
     const fetch = (async (url: string) => {
@@ -213,9 +219,10 @@ describe("各 Mac の GitHub の認証を確かめて入れ直す", () => {
       },
     } as unknown as Caps;
     const out = await sweepStaleHosts(caps, "https://hub", 5_000_000);
-    expect(out.ghRepaired).toEqual(["mac-b"]);
-    expect(out.ghBroken).toEqual([]);
-    expect(runs.filter((r) => r.includes("--with-token"))).toHaveLength(1);
+    expect(out.ghRepaired).toEqual(repair ? ["mac-b"] : []);
+    expect(out.ghBroken).toEqual(repair ? [] : ["mac-b"]);
+    expect(runs.filter((r) => r.includes("--with-token"))).toHaveLength(repair ? 1 : 0);
+    expect(runs.filter((r) => r.includes("gh auth token"))).toHaveLength(repair ? 1 : 0);
   });
 });
 

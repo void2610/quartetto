@@ -1,6 +1,7 @@
 export interface Operations {
   repository: string;
   runner_owners?: string[];
+  github_auth_hosts?: string[];
   organizer_environment_id?: string;
 }
 
@@ -41,12 +42,15 @@ export function parseOperations(value: unknown): Operations {
     !obj ||
     typeof obj !== "object" ||
     Object.keys(obj).some(
-      (key) => !["repository", "runner_owners", "organizer_environment_id"].includes(key),
+      (key) =>
+        !["repository", "runner_owners", "organizer_environment_id", "github_auth_hosts"].includes(
+          key,
+        ),
     ) ||
     typeof obj.repository !== "string"
   )
     throw new Error(
-      "operations には repository、runner_owners、organizer_environment_id を指定できます",
+      "operations には repository、runner_owners、organizer_environment_id、github_auth_hosts を指定できます",
     );
   const owners = obj.runner_owners;
   if (
@@ -54,6 +58,13 @@ export function parseOperations(value: unknown): Operations {
     (!Array.isArray(owners) || owners.some((o) => typeof o !== "string" || !ownerPattern.test(o)))
   )
     throw new Error("runner_owners には GitHub のユーザー名または組織名の配列を指定してください");
+  const trustedHosts = obj.github_auth_hosts;
+  if (
+    trustedHosts !== undefined &&
+    (!Array.isArray(trustedHosts) ||
+      trustedHosts.some((host) => typeof host !== "string" || !/^[a-z0-9][a-z0-9.-]*$/i.test(host)))
+  )
+    throw new Error("github_auth_hosts は信頼する SSH ホスト名の配列です");
   const environment = obj.organizer_environment_id;
   if (
     environment !== undefined &&
@@ -62,6 +73,7 @@ export function parseOperations(value: unknown): Operations {
     throw new Error("organizer_environment_id が不正です");
   return {
     repository: repositoryName(obj.repository),
+    ...(trustedHosts ? { github_auth_hosts: [...new Set(trustedHosts)] } : {}),
     ...(owners
       ? { runner_owners: [...new Set(owners.map((owner: string) => owner.toLowerCase()))] }
       : {}),

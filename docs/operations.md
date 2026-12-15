@@ -355,8 +355,8 @@ Windows ホスト (NixOS-WSL) には、引き継ぎ用の Conductor が systemd 
 mod は 30 分おきに、使える claude-local の Mac と Linux のホスト (ホストの `config.ssh_host`) を見回る。
 
 - 閉じた lease の Worker の常駐 (`io.quartetto.qt-host-<lease>`) が残っていれば、止めて登録 (Mac は plist、Linux は unit) と設定を消す。
-- `gh auth status` で GitHub の認証を確かめる。切れている Mac があれば、認証の生きている Mac (Conductor の稼働ホストを優先) の `gh auth token` を `gh auth login --with-token --insecure-storage` へパイプで渡して入れ直す。ssh の非対話のシェルはキーチェーンを開けないことがあるため、受け側は hosts.yml に書く。トークンは出力に出ない。
-- 入れ直せなかった (生きている Mac が無い) ときだけ Conductor を起こす。そのときは Conductor の稼働ホストで `gh auth login` をやり直す必要がある。
+- `gh auth status` でホストごとに GitHub の認証を確かめる。認証切れを検知したらそのホストで `gh auth login` する。
+- 認証の共有は初期設定で無効。自分だけが使う端末同士で明示的に共有するときは [接続設定](design/connections.md) の `operations.github_auth_hosts` で許す。
 
 ## Mac で署名を伴うビルド
 
