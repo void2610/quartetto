@@ -29,3 +29,9 @@
 `./quartetto deploy --dry-run` はバンドルとバインディングを確かめる。D1 の作成、マイグレーション、秘密の送信、配信の記録は行わない。`./quartetto deploy` は Hub と、Access の設定がある場合は Console を配信する。`deploy hub` または `deploy console` で片方だけ配信できる。
 
 新しい環境では同名の Worker や D1 があれば停止する。D1 の ID を記録してからマイグレーションを実行し、初回の Hub 配信にだけ管理鍵と Runner のホスト名を含める。既存の環境と再配信時には Cloudflare の秘密を維持する。配信に使うのは [Wrangler の JSON 形式の秘密ファイル](https://developers.cloudflare.com/workers/configuration/secrets/) で、処理を終えたら削除する。公開先を確認できるまで新しい Hub に管理鍵を使って接続しない。
+
+## 端末の登録
+
+管理端末の `./quartetto setup` は初期状態でホスト、Claude の契約、Conductor、Claude、Quartetto プロジェクトを登録する。自己運用リポジトリに対する作業は既定で PR を作る。`--agents claude,codex,antigravity` のようにローカルで使う種類を選べる。`--project owner/name` を指定すると、そのプロジェクトを登録する。作業コピーは `repo_root` の直下にリポジトリ名で置く。
+
+登録は不足分だけ行い、登録済みの優先順位や無効化は維持する。`--agents` の指定から外しても削除しない。`hub` と `relay` の端末鍵を発行し、Hub の `START_RUNNER_HOST` とホスト ID が一致する場合は `runner` と `request` も発行する。管理鍵は初期登録のみに使い、通常の起動では端末鍵を使う。登録後に CLI を追加した場合は Relay がホスト情報を報告した時点で割り当て候補に反映する。
