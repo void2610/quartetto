@@ -95,3 +95,7 @@ export async function runArgvOnHost(
       : await caps.processRun(cmd, { timeoutMs });
   return { result, local };
 }
+
+// 送り先のホストにある設定を使うため、シェルで展開する
+export const connectionFileShell =
+  "${QT_CONNECTION_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/quartetto/connection.json}";

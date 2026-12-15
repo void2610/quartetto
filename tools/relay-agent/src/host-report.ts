@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 // ホスト情報の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
 import { findExecutable, isExecutable } from "@quartetto/connection/executable";
+import { configPath } from "@quartetto/connection/profile";
 import { AGENT_EXECUTABLES } from "@quartetto/core/pure/agent-catalog";
 import { providerKeyName } from "@quartetto/core/pure/agents-hosts";
 
@@ -90,11 +91,16 @@ function hasAnthropicKey(deps: HostProbeDeps): boolean {
 }
 
 function keyLabels(deps: HostProbeDeps): string[] {
+  const base = dirname(resolve(configPath({ ...deps.env, HOME: deps.home })));
   const names = ["providers", "keys"].flatMap((dir) =>
-    deps.listFiles(join(deps.home, ".config/quartetto", dir)).filter(providerKeyName),
+    deps.listFiles(join(base, dir)).filter(providerKeyName),
   );
   const labels = [...new Set(names)].sort().map((name) => `key:${name}`);
-  if (hasAnthropicKey(deps) && !labels.includes("key:anthropic-api")) {
+  if (
+    base === join(deps.home, ".config/quartetto") &&
+    hasAnthropicKey(deps) &&
+    !labels.includes("key:anthropic-api")
+  ) {
     labels.push("key:anthropic-api");
     labels.sort();
   }

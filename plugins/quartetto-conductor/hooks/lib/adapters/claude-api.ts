@@ -8,7 +8,7 @@ import {
   leaseConfigString,
 } from "../pure/worker.js";
 import type { Caps } from "../caps.js";
-import { shellQuote, shellQuoteHomePath } from "../host-shell.js";
+import { connectionFileShell, shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import {
   claudeInput,
   claudeInvocation,
@@ -75,8 +75,7 @@ export const claudeApiSpec: HeadlessCliSpec = {
     const keyName = leaseConfigString(lease, "api_key_file");
     if (!validProviderKeyFile(keyName)) throw new Error("config.api_key_file が不正です");
     const explicit = keyName.includes("/");
-    const keyFileRaw = explicit ? keyName : `~/.config/quartetto/providers/${keyName}`;
-    const keyFile = hostPath(keyFileRaw);
+    const keyFile = explicit ? hostPath(keyName) : `"$qt_config_dir/providers/${keyName}"`;
     const baseUrl = baseUrlOf(lease);
     const authEnv = leaseConfigOptional(lease, "auth_env") ?? "ANTHROPIC_API_KEY";
     if (!API_KEY_SOURCES.has(authEnv)) {
@@ -99,11 +98,11 @@ export const claudeApiSpec: HeadlessCliSpec = {
     // 鍵は台のファイルから実行のたびに読む。claude-sdk-chat の設定は plutil、それ以外は中身そのもの (空白は tr で落とす)
     const raw = (file: string) => `tr -d '[:space:]' < ${file} 2>/dev/null`;
     // 専用の置き場にファイルが無い場合だけ、旧設定の鍵を使う。
-    const readKey = isSdkChatConfig(keyFileRaw)
+    const readKey = isSdkChatConfig(keyName)
       ? `plutil -extract apiKey raw -o - ${keyFile} 2>/dev/null`
       : explicit
         ? raw(keyFile)
-        : `if [ -e ${keyFile} ]; then ${raw(keyFile)}; else ${raw(hostPath(`~/.config/quartetto/keys/${keyName}`))}; fi`;
+        : `qt_config_dir=$(dirname "${connectionFileShell}") && if [ -e ${keyFile} ]; then ${raw(keyFile)}; else ${raw(`"$qt_config_dir/keys/${keyName}"`)}; fi`;
     return [
       `{ ${clearClaudeEnvironment}; KEY=$(${readKey})`,
       `if [ -z "$KEY" ]; then echo "API キーを読めません" >&2; (exit 96)`,
