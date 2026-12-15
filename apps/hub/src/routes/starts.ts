@@ -172,14 +172,19 @@ async function register(env: Env, input: z.infer<typeof request>) {
   return view(await find(db, key));
 }
 
-async function claim(env: Env, host: string, key: string, kinds: readonly string[]) {
+async function claim(
+  env: Env,
+  host: string,
+  key: string,
+  kinds: readonly string[],
+  assigned: boolean,
+) {
   const db = env.DB;
   const row = await find(db, key);
   if (!row) throw notFound("start");
   if (row.status !== "queued") return null;
   const { input, kind } = view(row);
-  if (!isRunnerKind(kind) || !kinds.includes(kind) || (row.host_id && row.host_id !== host))
-    return null;
+  if (!isRunnerKind(kind) || (row.host_id && row.host_id !== host)) return null;
   const reject = async (reason: string) => {
     if (row.lease_id) await abortQueued(env, row, reason);
     else {
@@ -193,6 +198,11 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
     }
     return null;
   };
+  if (!kinds.includes(kind)) {
+    if (assigned && row.lease_id && row.host_id === host)
+      return reject(`Runner（${host}）で ${kind} を使う設定がありません`);
+    return null;
+  }
   if (workerBriefRefusal(input.acceptance)) return reject("brief_conflict");
   if (row.lease_id) {
     if (row.host_id !== host) return null;
@@ -564,19 +574,23 @@ export function startRoutes() {
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
     const kinds = JSON.stringify(supported(c.req.query("kinds")));
+    // 設定を失っても担当済みの作業と未送信の終了報告は同じホストに残る。
+    const assigned = c.req.query("assigned") === "all";
     const owned = await db
       .prepare(
-        `${select} WHERE s.host_id=? AND s.status IN ('starting','running','held') AND ${supportedSql}`,
+        `${select} WHERE s.host_id=? AND s.status IN ('starting','running','held') AND (?=1 OR ${supportedSql})`,
       )
-      .bind(c.req.param("host"), DEFAULT_RUNNER_KIND, kinds)
+      .bind(c.req.param("host"), Number(assigned), DEFAULT_RUNNER_KIND, kinds)
       .all<Row>();
     const queued = await db
       .prepare(
-        `SELECT request_id FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?) AND ${supportedSql} ORDER BY updated_at,request_id LIMIT 8`,
+        `SELECT request_id FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?)
+          AND ((?=1 AND host_id IS NOT NULL) OR ${supportedSql}) ORDER BY updated_at,request_id LIMIT 8`,
       )
-      .bind(c.req.param("host"), DEFAULT_RUNNER_KIND, kinds)
+      .bind(c.req.param("host"), Number(assigned), DEFAULT_RUNNER_KIND, kinds)
       .all<{ request_id: string }>();
     return c.json({
+      ...(assigned ? { all_assigned: true } : {}),
       owned: owned.results.map(view),
       queued: queued.results.map((r) => r.request_id),
     });
@@ -588,6 +602,7 @@ export function startRoutes() {
         c.req.param("host"),
         c.req.param("key"),
         supported(c.req.query("kinds")),
+        c.req.query("assigned") === "all" && c.req.query("kinds") !== undefined,
       ),
     }),
   );

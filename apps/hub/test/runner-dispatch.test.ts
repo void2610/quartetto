@@ -5,6 +5,44 @@ import { expect, it } from "vitest";
 import { taskQueries } from "../src/console-tasks.js";
 import { call, env, fakeMuse, input, runner, withRunner } from "./runner-fixture.js";
 
+it("操作先の設定を失った Runner は未起動の予約を返し、実行中の担当は復旧まで保持する", async () => {
+  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+    const job = { project_id: "quartetto", agent_id: "muse", goal: "調査", acceptance: ["確認"] };
+    const unavailable = await conductor("start", job, "unavailable");
+    const key = `starts/${unavailable.request_id}`;
+    expect((await call(`${runner}poll?kinds=codex`)).body.queued).not.toContain(
+      unavailable.request_id,
+    );
+    expect((await call(key)).body.status).toBe("queued");
+    await poll();
+    expect((await call(key)).body).toMatchObject({
+      status: "failed",
+      reason: expect.stringContaining("muse"),
+    });
+    expect((await call(`leases/${unavailable.lease.id}`)).body.status).toBe("released");
+
+    await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
+    faults.muse = true;
+    const start = await conductor("start", job, "restored");
+    const status = async () => (await call(`starts/${start.request_id}`)).body;
+    await poll();
+    expect((await status()).status).toBe("running");
+    faults.muse = false;
+    await poll();
+    const held = await status();
+    expect(held).toMatchObject({ status: "held", reason: expect.stringContaining("muse") });
+    expect((await call(`leases/${start.lease.id}`)).body.status).toBe("active");
+    await poll();
+    expect((await status()).version).toBe(held.version);
+    faults.muse = true;
+    await poll();
+    expect((await status()).status).toBe("running");
+    expect(await readFile(join(home, "operations"), "utf8")).toBe("submit\nstatus\n");
+    await conductor("cancel", { lease_id: start.lease.id });
+    await poll();
+  });
+}, 30000);
+
 it("一時停止の確認より先に届いた指示は同じ Muse が止まってから渡す", async () => {
   await withRunner(input, async ({ home, conductor, poll, faults }) => {
     await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });

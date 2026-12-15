@@ -106,7 +106,7 @@ Cloudflare のリソースや AI の利用には契約に応じて費用が発�
 - Conductor は [Hub の候補](docs/design/agents-hosts.md)から、必要な操作ができる Worker と実行先を選びます。`lease` がタスクと担当を結び付けます。
 - Worker は[作業の準備と後片付け](docs/design/worker-lifecycle.md)を行い、進捗と結果を記録します。Conductor は `qt_exec_send` で[同じ会話に追加指示](docs/design/worker-instructions.md)を送れます。途中入力に対応していない場合は、ターンの終了後に同じ会話で作業を再開します。
 - **Relay** はホストから Hub に接続して、利用できる CLI や API キーの名前を報告します。
-- **Runner** は `./quartetto request` で登録した[起動依頼](docs/design/worker-starts.md)を受け取ります。依頼元のセッションを閉じても実行を続けられます。Runner が起動するのは明示的に依頼された作業だけです。
+- **Runner** は Conductor または `./quartetto request` からの[起動依頼](docs/design/worker-starts.md)を受け取り、Worker の起動、追加指示、停止、終了報告を担当します。依頼元のセッションを閉じても実行を続けられます。タスクを登録しただけでは起動しません。
 
 ## Conductor との通信
 
