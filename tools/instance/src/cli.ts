@@ -10,7 +10,13 @@ const usage = `Quartetto
     Console を使うときは --access-team チーム名 --access-aud AUD を指定します。
     既存の Hub は --existing --hub URL、配信もする場合は --account ID --database-id UUID を指定します。
     --name で Worker 名の接頭辞を変更できます（既定は quartetto）。
-  ./quartetto setup [--agents claude,codex] [--project owner/name]  端末と AI の初期登録\n  ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信\n  ./quartetto dev [--migrate-only]  ローカルの D1 と Hub\n  ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行\n  設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
+  ./quartetto setup [--agents claude,codex] [--project owner/name]  端末と AI の初期登録
+  ./quartetto connection --help  端末鍵の管理
+  ./quartetto request submit|status  起動依頼の登録と照会
+  ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信
+  ./quartetto dev [--migrate-only]  ローカルの D1 と Hub
+  ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行
+  設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
 
 async function run([action, ...args]: string[]) {
   const env = process.env;
