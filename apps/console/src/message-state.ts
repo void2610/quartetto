@@ -53,7 +53,7 @@ export function canInterruptLease(
   return profile?.interrupt === true;
 }
 
-/** 担当の欄の「止める」「現状確認」。どちらも mod がその場で処理し、押した発言への返事を会話に出す */
+/** 担当の欄の「止める」「現状確認」。監視プロセスが処理し、押した発言への返事を会話に出す */
 export type WorkerAction = "stop" | "check";
 
 /** 「止める」「現状確認」を送った結果 (client.tsx が qt-task-worker-sent で知らせる) */

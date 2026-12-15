@@ -61,7 +61,7 @@ export function organizerChangedText(iso: string): string {
   return `変更 ${time}`;
 }
 
-/** 見直しの列の頭の整理役のカード (OrganizerCard.dc.html)。担当の選択と前回の行と「今すぐ整理」だけを置く */
+/** 見直しの列の頭の整理役のカード (OrganizerCard.dc.html)。担当が未設定の間も見直し候補は手動で探せる */
 export function OrganizerCard({
   organizer,
   onRun,
@@ -84,6 +84,7 @@ export function OrganizerCard({
   }, [propKey]);
   const choices: ConsoleOrganizerChoice[] = organizer?.choices ?? [];
   const selectedKey = organizerChoiceKey(settings);
+  const assigned = settings.agent_id !== null;
   const selectedChoice = choices.find((c) => organizerChoiceKey(c) === selectedKey);
   const waiting = selectedChoice !== undefined && !selectedChoice.available;
   const runFailed = organizer?.run_failed === true;
@@ -165,7 +166,7 @@ export function OrganizerCard({
             disabled={saving}
             onChange={(e) => void save(e.target.value)}
           >
-            <option value={organizerChoiceKey(DEFAULT_SETTINGS)}>既定（クラウド）</option>
+            <option value={organizerChoiceKey(DEFAULT_SETTINGS)}>未設定</option>
             {choices.map((c) => (
               <option key={organizerChoiceKey(c)} value={organizerChoiceKey(c)}>
                 {c.label}
@@ -205,10 +206,12 @@ export function OrganizerCard({
           </p>
         ) : null}
         <p className="mem-organizer-sub">
-          {organizer?.last_run_at && organizer.added_since > 0
-            ? `前回以降の追加 ${organizer.added_since} 件 · `
-            : ""}
-          次回の自動整理 {nextDailyText(now)}
+          {organizer?.last_run_at && organizer.added_since > 0 ? (
+            <span className="mem-organizer-added">
+              前回以降の追加 {organizer.added_since} 件<span aria-hidden="true"> · </span>
+            </span>
+          ) : null}
+          {assigned ? `次回の自動整理 ${nextDailyText(now)}` : "担当を選ぶと自動で整理します"}
         </p>
       </div>
       {waiting && organizer?.waiting_reason ? (
@@ -235,7 +238,7 @@ export function OrganizerCard({
         ) : (
           <Sparkles size={16} strokeWidth={1.8} />
         )}
-        {running ? "洗い出しています" : "今すぐ整理"}
+        {running ? "洗い出しています" : assigned ? "今すぐ整理" : "見直し候補を探す"}
       </button>
     </section>
   );
