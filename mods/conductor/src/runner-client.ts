@@ -44,7 +44,7 @@ export function queuedWorker(lease: Obj) {
 }
 
 type Command =
-  | { action: "cancel" | "close" | "interrupt" }
+  | { action: "cancel" | "close" }
   | { action: "set_branch"; brief_branch: string; brief_pr?: string };
 
 export async function controlRunner(

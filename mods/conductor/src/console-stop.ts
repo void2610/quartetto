@@ -1,11 +1,10 @@
 import { adapterKindOf } from "@quartetto/core/pure/worker";
+import { canInterruptRunner } from "@quartetto/core/pure/worker-target";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
 import { hubGet } from "./hub-client.js";
 import { noteSent } from "./lease-motion.js";
-// 一時停止は会話と lease を残し、Conductor からの続きの指示を待つ。
-import { controlRunner, workerLease } from "./runner-client.js";
 
 interface ActiveLeaseRow {
   id: string;
@@ -15,6 +14,7 @@ interface ActiveLeaseRow {
 }
 
 export interface StopOutcome {
+  interrupt?: { request_id: string; lease_id: string; version: number };
   /** Console の会話に出した返事 */
   reply: string;
   /** Conductor を起こす文に添える1行 */
@@ -26,15 +26,27 @@ async function interruptLease(
   caps: Caps,
   hubUrl: string,
   row: ActiveLeaseRow,
-): Promise<{ ok: boolean; pending?: boolean; line: string }> {
+): Promise<{ ok: boolean; interrupt?: StopOutcome["interrupt"]; line: string }> {
   const label = `${row.id}（${row.agent_id}）`;
+  const request = row.external_ref?.runner_request_id;
+  if (typeof request === "string") {
+    const start = (await hubGet(caps.fetch, hubUrl, `/v1/starts/${request}`)) as {
+      lease_id: string;
+      version: number;
+      kind: string;
+      status: string;
+      control: string | null;
+    };
+    if (start.lease_id !== row.id || !canInterruptRunner(start))
+      return { ok: false, line: `${label}：現在の処理だけを止められません` };
+    // 停止だけが先に届くと、返信の再試行で再開済みの作業を止めてしまう。
+    return {
+      ok: true,
+      interrupt: { request_id: request, lease_id: row.id, version: start.version },
+      line: `${label}：一時停止を依頼しました`,
+    };
+  }
   try {
-    if (row.external_ref?.runner_request_id) {
-      const lease = await workerLease(caps.fetch, hubUrl, row.id);
-      const result = await controlRunner(caps.fetch, hubUrl, lease, { action: "interrupt" });
-      if (!result.pending) return { ok: false, line: `${label}：すでに作業が終了しています` };
-      return { ok: true, pending: true, line: `${label}：一時停止を依頼しました` };
-    }
     const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.id);
     const adapter = createAdapter(caps, adapterKindOf(ctx));
     if (!adapter?.interrupt) {
@@ -61,34 +73,33 @@ export async function interruptTaskWorkers(
   const listed = (await hubGet(caps.fetch, hubUrl, "/v1/leases", {
     status: "active",
     task_id: msg.ref,
-  }).catch(() => null)) as { items?: ActiveLeaseRow[] } | null;
+  })) as { items: ActiveLeaseRow[] };
   // 遅れて届いた停止操作を、同じタスクで交代した別の担当に送らない。
-  if (listed?.items && msg.created_at)
+  if (msg.created_at)
     listed.items = listed.items.filter(
       (row) => !row.acquired_at || Date.parse(row.acquired_at) <= Date.parse(msg.created_at ?? ""),
     );
   let reply: string;
   let wakeNote: string;
-  if (!listed) {
-    reply = "止められませんでした（Hub から稼働中の作業を引けませんでした）";
-    wakeNote = "Hub から担当を取得できず、一時停止に失敗しました";
-  } else if ((listed.items ?? []).length === 0) {
+  let interrupt: StopOutcome["interrupt"];
+  if (listed.items.length === 0) {
     reply = "止める作業がありません（このタスクに稼働中の Worker はいません）";
     wakeNote = "一時停止できる担当がいませんでした";
   } else {
     const results = [];
-    for (const row of listed.items ?? []) results.push(await interruptLease(caps, hubUrl, row));
+    for (const row of listed.items) results.push(await interruptLease(caps, hubUrl, row));
     const lines = results.map((r) => r.line);
     const anyOk = results.some((r) => r.ok);
-    const pending = results.some((r) => r.pending);
-    reply = pending
+    // 同一タスクで稼働できる Runner は 1 件だけ。
+    interrupt = results.find((r) => r.interrupt)?.interrupt;
+    reply = interrupt
       ? `Runner に一時停止を依頼しました。停止を確認してから同じ会話で続けられます。\n${lines.join("\n")}`
       : anyOk
         ? `Worker の今の動きを止めました（作業は閉じていません）。\n${lines.join("\n")}\n何が違うかを書いてください。Conductor が Worker に伝えて続けさせます`
         : `Worker を止められませんでした。\n${lines.join("\n")}`;
-    wakeNote = pending
+    wakeNote = interrupt
       ? `Runner が一時停止を確認中です。${lines.join(" / ")}`
       : `${anyOk ? "Worker を一時停止しました" : "Worker を一時停止できませんでした"}。${lines.join(" / ")}`;
   }
-  return { reply, wakeNote };
+  return { reply, wakeNote, interrupt };
 }

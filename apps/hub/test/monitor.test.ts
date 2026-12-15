@@ -61,17 +61,58 @@ it("Conductor 終了中の Console 操作を監視から Runner に渡し、停�
     const post = messageActions(env.DB).postMessage;
     const check = await post({ action: "check", ref: start.lease.task_id });
     const stop = await post({ action: "stop", ref: start.lease.task_id });
+    const key = `starts/${start.request_id}`;
+    const initial = (await call(key)).body;
+    const owner = { owner: "old-monitor" };
+    const request = {
+      ...owner,
+      note: "一時停止",
+      reply: "依頼しました",
+      interrupt: {
+        request_id: start.request_id,
+        lease_id: start.lease.id,
+        version: initial.version,
+      },
+    };
+    await call("monitor/claim", owner);
+    expect((await call(`monitor/messages/${check.id}`, request)).status).toBe(400);
+    expect(
+      (
+        await call(`monitor/messages/${stop.id}`, {
+          ...request,
+          interrupt: { ...request.interrupt, version: initial.version + 1 },
+        })
+      ).body.accepted,
+    ).toBe(false);
+    expect((await getConsoleMessage(env.DB, stop.id))?.picked_at).toBeNull();
+    expect((await call(key)).body.control).toBeNull();
+    await call("monitor/release", owner);
     await monitor();
     const reply = (id: string) =>
       env.DB.prepare("SELECT text FROM console_replies WHERE in_reply_to=?").bind(id).first("text");
     expect(await reply(check.id)).toContain("作業中");
     expect(await reply(stop.id)).toContain("一時停止を依頼");
-    expect((await call(`starts/${start.request_id}`)).body.control).toBe("interrupt");
+    expect((await call(key)).body).toMatchObject({
+      control: "interrupt",
+      version: initial.version + 1,
+    });
     await poll();
     await writeFile(join(home, "stopped"), "");
     await poll();
     await monitor();
-    expect((await call(`starts/${start.request_id}`)).body.result.interrupted).toBe(true);
+    const stopped = (await call(key)).body;
+    expect(stopped.result.interrupted).toBe(true);
+    await call("monitor/claim", owner);
+    expect(
+      (
+        await call(`monitor/messages/${stop.id}`, {
+          ...request,
+          interrupt: { ...request.interrupt, version: stopped.version },
+        })
+      ).body.accepted,
+    ).toBe(false);
+    await call("monitor/release", owner);
+    expect((await call(key)).body.version).toBe(stopped.version);
     expect((await getConsoleMessage(env.DB, stop.id))?.delivered_at).toBeNull();
     expect((await receive()).filter((row) => row.message?.id === stop.id)).toHaveLength(1);
     expect(
