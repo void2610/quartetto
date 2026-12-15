@@ -22,6 +22,7 @@
   "version": "0.1.0",
   "exports": {
     ".": "./src/files.ts",
+    "./commands": "./src/commands.ts",
     "./devices": "./src/devices.ts",
     "./profile": "./src/profile.ts",
     "./service": "./src/service.ts",

@@ -99,6 +99,12 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
     expect(snapshot.candidates).toContainEqual(
       expect.objectContaining({ agent_id: "codex", host_id: "desk", available: true }),
     );
+    const ticket = join(home, "desk.invite");
+    await run("connection", "invite", "request", "second", ticket);
+    const id = JSON.parse(await readFile(ticket, "utf8")).id;
+    expect(await run("connection", "list")).toContain(id);
+    expect(await run("connection", "revoke", id)).toContain("失効");
+    expect(await run("connection", "check", "hub")).not.toContain("管理用");
   } finally {
     server.close();
     await mf.dispose();
