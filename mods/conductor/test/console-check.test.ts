@@ -9,7 +9,9 @@ import { carryHumanForToolContext, emptyWakeQueue, nextFlushAt } from "../src/wa
 import { askedByHuman, resourceBody } from "./fixtures.js";
 
 let currentStatus: ExecStatus = { state: "working" };
-vi.mock("../src/adapters/registry.js", () => ({
+vi.mock("../src/adapters/registry.js", async (original) => ({
+  ...(await original<typeof import("../src/adapters/registry.js")>()),
+
   createAdapter: () => ({ status: async () => currentStatus }),
 }));
 
