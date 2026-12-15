@@ -17,6 +17,22 @@
 
 使う用途だけ設定する。相対パスは設定ファイルの場所を基準に解決する。`~/` は自分のホームを指す。Hub とホスト ID が同じ場合でも、依頼専用 CLI に管理用の鍵は渡さない。別の利用者に依頼権限だけを渡す場合は、その利用者がほかの用途の鍵を読めない環境を使う。
 
+## 運用するリポジトリ
+
+Conductor と Runner は `connection.json` の `operations` を参照する。リポジトリは GitHub の `owner/name` で指定する。`runner_owners` は自己ホスト型の GitHub Actions ランナーを監視する組織や個人、`organizer_environment_id` はクラウドで記憶の整理をする場合の環境 ID。どちらも省略できる。
+
+```json
+{
+  "hub_url": "https://hub.example.org",
+  "host": "desk",
+  "operations": {
+    "repository": "example/quartetto"
+  }
+}
+```
+
+クラウド上では `QT_REPOSITORY` と必要に応じて `QT_ORGANIZER_ENVIRONMENT_ID` を使う。別のリポジトリを指定したときは元の環境 ID や監視先を引き継がない。`qt-connection export` に運用設定は含めない。
+
 ## 手元で設定する
 
 ```sh

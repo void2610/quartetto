@@ -10,6 +10,8 @@ import {
   tokenVariable,
 } from "@quartetto/core/pure/connection";
 
+import { resolveOperations } from "@quartetto/core/pure/operations";
+
 export function readProfile(env: NodeJS.ProcessEnv): ConnectionProfile | undefined {
   const path = profilePath(env);
   if (!path) return;
@@ -40,7 +42,8 @@ export function connection(
   env: NodeJS.ProcessEnv = process.env,
   read: TokenReader = readText,
 ) {
-  const { hubUrl, host, tokenFile } = resolveConnection(role, env, readProfile(env));
+  const profile = readProfile(env);
+  const { hubUrl, host, tokenFile } = resolveConnection(role, env, profile);
   if (!hubUrl) throw new Error("QT_HUB_URL が設定されていません");
   const variable = tokenVariable(role);
   const direct =
@@ -69,7 +72,13 @@ export function connection(
       );
     return value;
   }
-  return { hubUrl: connectionUrl(hubUrl), host, tokenFile, token };
+  return {
+    hubUrl: connectionUrl(hubUrl),
+    host,
+    tokenFile,
+    token,
+    operations: resolveOperations(env, profile?.operations),
+  };
 }
 
 export function requireHost(host: string | undefined) {
