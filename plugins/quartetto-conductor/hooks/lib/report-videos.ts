@@ -1,7 +1,7 @@
 // 人間は録画を Console のタスクから再生し、Conductor は画像を qt_video_frames で開くので、受け渡しに Conductor の呼び出しを使わない (docs/design/worker-recordings.md)
 import type { LeaseWithContext } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
-import { shellQuote, shellQuoteHomePath } from "./host-shell.js";
+import { isSelfHost, shellQuote, shellQuoteHomePath } from "./host-shell.js";
 import { hubPut } from "./hub-client.js";
 
 const MEDIA_MIMES: Record<string, Record<string, string>> = {
@@ -44,6 +44,7 @@ export function hostPathShell(ref: string): string | null {
 /** ホストの cat を Hub の POST /v1/media へそのまま流す。録画・画像のバイト列を mod の文字列に通さない */
 export function uploadScript(input: {
   sshHost: string | null;
+  tokenFile?: string | null;
   pathShell: string;
   hubUrl: string;
   mime: string;
@@ -58,6 +59,7 @@ export function uploadScript(input: {
   // トークンは引数に出さず、curl の設定として fd 3 から渡す
   return [
     "set -o pipefail",
+    ...(input.tokenFile ? [`QT_HUB_TOKEN_FILE=${shellQuote(input.tokenFile)}`] : []),
     `${source} | curl -sS --fail-with-body -X POST -H ${shellQuote(`Content-Type: ${input.mime}`)} --data-binary @- --config /dev/fd/3 ${shellQuote(url)} 3<<<"$(printf 'header = "Authorization: Bearer %s"' "$(tr -d '[:space:]' < "$QT_HUB_TOKEN_FILE")")"`,
   ].join("\n");
 }
@@ -104,8 +106,13 @@ export async function linkReportedVideos(
     inFlight.add(key);
     try {
       const name = a.ref.split(/[\\/]/).pop() ?? a.ref;
+      const self = await caps.selfHost?.();
       const script = uploadScript({
-        sshHost: typeof sshHost === "string" && sshHost ? sshHost : null,
+        tokenFile: caps.hubTokenFile?.(),
+        sshHost:
+          typeof sshHost === "string" && sshHost && !(self && isSelfHost(sshHost, self))
+            ? sshHost
+            : null,
         pathShell,
         hubUrl,
         mime,

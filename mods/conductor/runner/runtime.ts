@@ -9,7 +9,13 @@ const run: ProcessRun = async ([command, ...args], opts = {}) => {
   if (!command || command === "ssh") throw new Error("Runner は自ホスト上の操作だけを実行できます");
   const env = { ...process.env, ...opts.env };
   for (const name of [
+    "QT_CONNECTION_FILE",
     "QT_REQUEST_TOKEN_FILE",
+    "QT_HUB_TOKEN_FILE",
+    "QT_RELAY_TOKEN_FILE",
+    "RELAY_AGENT_TOKEN",
+    "RELAY_AGENT_TOKENS",
+    "QT_MUSE_KEY",
     "QT_RUNNER_TOKEN_FILE",
     "HUB_TOKEN",
     "QT_HUB_TOKEN",
@@ -46,9 +52,10 @@ const run: ProcessRun = async ([command, ...args], opts = {}) => {
 function unavailable(): never {
   throw new Error("Runner には対話セッションがありません");
 }
-export function localCaps(fetch: HubFetch, host: string): Caps {
+export function localCaps(fetch: HubFetch, host: string, tokenFile?: string): Caps {
   return {
     fetch,
+    hubTokenFile: () => tokenFile ?? null,
     selfHost: async () => ({ relayHost: host, hostname: hostname() }),
     processRun: run,
     fsRead: (path) => readFile(path, "utf8"),

@@ -133,6 +133,9 @@ importers:
 
   mods/conductor:
     dependencies:
+      '@quartetto/connection':
+        specifier: workspace:*
+        version: link:../../tools/connection
       '@quartetto/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -228,6 +231,9 @@ importers:
 
   tools/qt-relay:
     dependencies:
+      '@quartetto/connection':
+        specifier: workspace:*
+        version: link:../connection
       '@quartetto/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -247,6 +253,9 @@ importers:
 
   tools/relay-agent:
     dependencies:
+      '@quartetto/connection':
+        specifier: workspace:*
+        version: link:../connection
       '@quartetto/core':
         specifier: workspace:*
         version: link:../../packages/core
