@@ -12,6 +12,7 @@ import { shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import {
   claudeInput,
   claudeInvocation,
+  clearClaudeEnvironment,
   createHeadlessClaude,
   parseHeadlessClaudeEvents,
 } from "./claude-headless.js";
@@ -82,28 +83,24 @@ export const claudeApiSpec: HeadlessCliSpec = {
     }
     // 提供元の行では継いだ Anthropic の鍵を外し、選んだ変数にだけ提供元の鍵と config.model を渡す
     const providerModel = baseUrl ? providerModelOf(lease) : null;
-    const env = baseUrl
-      ? [
-          "env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN",
-          `ANTHROPIC_BASE_URL=${shellQuote(baseUrl)}`,
-          `${authEnv}="$KEY"`,
-          `ANTHROPIC_MODEL=${shellQuote(providerModel as string)}`,
-          `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(providerModel as string)}`,
-          `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(providerModel as string)}`,
-          `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(providerModel as string)}`,
-          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
-        ]
-      : authEnv === "ANTHROPIC_API_KEY"
-        ? ["env -u CLAUDE_CODE_OAUTH_TOKEN", 'ANTHROPIC_API_KEY="$KEY"']
-        : ["env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY", 'ANTHROPIC_AUTH_TOKEN="$KEY"'];
-    const model = providerModel ?? opts.model;
-    const claude = [...env, claudeInvocation(lease, opts, model)].join(" ");
+    const env = [`${authEnv}="$KEY"`];
+    if (baseUrl && providerModel) {
+      env.push(
+        `ANTHROPIC_BASE_URL=${shellQuote(baseUrl)}`,
+        ...["MODEL", "DEFAULT_OPUS_MODEL", "DEFAULT_SONNET_MODEL", "DEFAULT_HAIKU_MODEL"].map(
+          (name) => `ANTHROPIC_${name}=${shellQuote(providerModel)}`,
+        ),
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+      );
+    }
+    // env コマンドの引数には鍵を載せず、シェルの代入で子プロセスに渡す。
+    const claude = [...env, claudeInvocation(lease, opts, providerModel ?? opts.model)].join(" ");
     // 鍵は台のファイルから実行のたびに読む。claude-sdk-chat の設定は plutil、それ以外は中身そのもの (空白は tr で落とす)
     const readKey = isSdkChatConfig(keyFileRaw)
       ? `plutil -extract apiKey raw -o - ${keyFile} 2>/dev/null`
       : `tr -d '[:space:]' < ${keyFile} 2>/dev/null`;
     return [
-      `{ KEY=$(${readKey})`,
+      `{ ${clearClaudeEnvironment}; KEY=$(${readKey})`,
       `if [ -z "$KEY" ]; then echo "API キーを ${keyFile.replace(/"/g, "")} から読めません" >&2; (exit 96)`,
       `else ${claude}`,
       "fi; }",

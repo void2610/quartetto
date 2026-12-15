@@ -20,6 +20,9 @@ with open(home+"/starts", "a") as f:
     f.write(str(os.getpid())+"\n")
 assert os.environ["ANTHROPIC_AUTH_TOKEN"] == "fake-test-key"
 assert "ANTHROPIC_API_KEY" not in os.environ
+assert "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ
+assert "CLAUDE_CODE_USE_BEDROCK" not in os.environ
+assert "ANTHROPIC_CUSTOM_HEADERS" not in os.environ
 assert "--input-format" in sys.argv and "--replay-user-messages" in sys.argv
 assert "--resume" not in sys.argv
 first = json.loads(sys.stdin.readline())
@@ -138,7 +141,15 @@ function fixture(mode: string) {
     fetch,
     processRun: async (argv: string[], opts?: { stdin?: string }) => {
       const run = spawnSync("/bin/sh", ["-c", argv[2] ?? ""], {
-        env: { HOME: home, PATH: "/usr/bin:/bin", TEST_MODE: mode, ANTHROPIC_API_KEY: "unwanted" },
+        env: {
+          HOME: home,
+          PATH: "/usr/bin:/bin",
+          TEST_MODE: mode,
+          ANTHROPIC_API_KEY: "unwanted",
+          CLAUDE_CODE_OAUTH_TOKEN: "other",
+          CLAUDE_CODE_USE_BEDROCK: "1",
+          ANTHROPIC_CUSTOM_HEADERS: "unwanted",
+        },
         encoding: "utf8",
         input: opts?.stdin,
         timeout: 20_000,
