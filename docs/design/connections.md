@@ -98,6 +98,8 @@ qt-connection join ./request.invite
 qt-connection check request
 ```
 
+`link` で設定した外部管理の鍵から端末鍵へ移行する場合は `qt-connection join ./next.invite --migrate` を使う。外部ファイルを変更せず、`keys/<用途>` に新しい鍵を保存してその用途の参照だけを切り替える。保存先が存在する場合は引き換える前に止まる。旧鍵を失効させる前に `check` で用途とホストを確認し、その鍵を使う常駐プロセスを再起動する。
+
 更新時は管理端末で同じ用途の招待をもう一度発行する。新しい招待を `qt-connection join ./next.invite --replace` で登録し、`check` が返す鍵 ID を確かめてから管理端末で `qt-connection revoke <旧鍵ID>` を実行する。`list` は鍵 ID、端末名、用途、状態、発行時刻を表示する。引き換え中の通信断などで鍵の保存を確認できなければ、管理端末からその ID を失効させて招待を作り直す。
 
 `check` は Hub が認証した用途とホスト設定を照合する。CLI のインストール状態や接続先の Worker の稼働状況は検査しない。`export` は招待の情報も含めない。Nix でビルドした実行ファイルを使わない場合は `qt-connection` を `pnpm -s qt:connection` に読み替える。

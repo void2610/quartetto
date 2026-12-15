@@ -70,7 +70,7 @@ it("鍵を更新すると同じ接続が次のリクエストで読み直す。�
   installKey(env, "relay", secret);
   const config = connection("relay", env);
   expect(config.token()).toBe(secret);
-  installKey(env, "relay", "second", true);
+  installKey(env, "relay", "second", "replace");
   expect(config.token()).toBe("second");
   expect(() => connection("runner", env).token()).toThrow("QT_RUNNER_TOKEN_FILE");
   expect(() => connection("request", { ...env, HUB_TOKEN: secret }).token()).toThrow(
@@ -161,4 +161,21 @@ it("配信用の招待は権限を絞って保存し、同じ場所への上書�
   expect(JSON.parse(hashes).items).toHaveLength(2);
   expect(() => prepare("desk/relay")).toThrow();
   expect(readFileSync(join(dir, "hashes.json"), "utf8")).toBe(hashes);
+});
+
+it("移行では外部ファイルを上書きせず、指定した用途の参照だけを切り替える", () => {
+  const env = home();
+  const path = join(env.HOME, "shared");
+  writeFileSync(path, "legacy");
+  storeProfile(env, { hub_url, host: "desk", token_files: { runner: path, relay: path } });
+  expect(() => installKey(env, "runner", "device", "replace")).toThrow("外部管理");
+  expect(() => installKey(env, "hub", "device", "migrate")).toThrow("外部管理");
+  installKey(env, "runner", "device", "migrate");
+  expect(readFileSync(path, "utf8")).toBe("legacy");
+  expect(connection("runner", env).token()).toBe("device");
+  expect(connection("relay", env).token()).toBe("legacy");
+  expect(() => installKey(env, "runner", "other", "migrate")).toThrow("外部管理");
+  writeFileSync(join(env.HOME, ".config/quartetto/keys/relay"), "other");
+  expect(() => installKey(env, "relay", "device", "migrate")).toThrow("設定済み");
+  expect(connection("relay", env).token()).toBe("legacy");
 });

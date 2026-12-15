@@ -274,7 +274,13 @@ it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、�
     try {
       await cli(initial, ["join", invitation]);
       expect(await cli(initial, ["check", "hub"])).toContain("確認");
-      await cli(initial, ["join", join(dir, "mac-a-relay.invite")]);
+      const legacy = join(root, "legacy");
+      await writeFile(legacy, "old-key");
+      await cli(initial, ["link", "relay", legacy]);
+      const relay = join(dir, "mac-a-relay.invite");
+      expect(await cli(initial, ["join", relay, "--replace"], false)).toContain("外部管理");
+      await cli(initial, ["join", relay, "--migrate"]);
+      expect(await readFile(legacy, "utf8")).toBe("old-key");
       expect(await cli(initial, ["check", "relay"])).toContain("確認");
     } finally {
       env.CONNECTION_INVITES = undefined;
