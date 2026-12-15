@@ -189,6 +189,19 @@ export function localAgentDefaults(kind: string) {
   };
 }
 
+export function initialAgent(kind: string, controlHost: string) {
+  if (!Object.hasOwn(definitions, kind)) return null;
+  const def = definitions[kind as AgentKind];
+  if (def.profile?.session !== "browser") return localAgentDefaults(kind);
+  return {
+    kind: kind as AgentKind,
+    name: def.label,
+    needs: ["reach:ssh"],
+    pool_id: def.usage?.poolId ?? null,
+    config: { control_host: controlHost },
+  };
+}
+
 export function agentDefinition(kind: string): Definition | undefined {
   const agent = publicAgentKind(kind);
   return agent ? definitions[agent] : undefined;
