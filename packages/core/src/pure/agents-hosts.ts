@@ -99,9 +99,13 @@ export function providerConfigProblems(provider: ProviderShape): string[] {
  * 鍵の置き場のファイルは key:<ファイル名> (台の報告と同じ規則)
  */
 export function providerKeyLabel(apiKeyFile: string): string {
-  if (apiKeyFile.includes("claude-sdk-chat")) return "key:anthropic-api";
+  if (isSdkChatConfig(apiKeyFile)) return "key:anthropic-api";
   const name = apiKeyFile.replace(/\/+$/, "").split("/").pop() ?? "";
   return `key:${name}`;
+}
+
+export function isSdkChatConfig(path: string) {
+  return /(^|\/)claude-sdk-chat\/config\.json$/.test(path);
 }
 
 /** 台の config の欠けを鍵の名前で返す */
