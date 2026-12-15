@@ -4,7 +4,7 @@ import { satisfies, satisfiesAll } from "./labels.js";
 import { instructionTiming } from "./worker-instruction.js";
 
 import { AGENT_CATALOG, API_AUTH_ENVS, type AgentKind, type ConfigKey } from "./agent-catalog.js";
-export { AGENT_KINDS, type AgentKind, API_AUTH_ENVS, limitHandoffOf } from "./agent-catalog.js";
+export { AGENT_KINDS, type AgentKind, API_AUTH_ENVS } from "./agent-catalog.js";
 
 /** 台の起こし方。relay は中継の ssh でコマンドを走らせ、container は作業ごとに入れ物を作る */
 export const HOST_STARTS = ["relay", "container"] as const;

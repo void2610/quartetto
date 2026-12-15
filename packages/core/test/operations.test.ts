@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { parseProfile } from "../src/pure/connection.js";
-import { githubRepository, parseOperations, resolveOperations } from "../src/pure/operations.js";
+import {
+  githubRepository,
+  limitHandoffOf,
+  parseOperations,
+  resolveOperations,
+} from "../src/pure/operations.js";
 
 it("GitHub の接続方法が異なっても所有者とリポジトリ名を保つ", () => {
   for (const remote of [
@@ -50,4 +55,21 @@ it("不正な設定と余分な秘密を拒否する", () => {
       parseProfile(JSON.stringify({ hub_url: "https://hub.example", operations })),
     ).toThrow();
   }
+});
+
+it("上限での引き継ぎ先は運用設定に従い、別のリポジトリには適用しない", () => {
+  const repository = "org/repo";
+  const ops = parseOperations({ repository, limit_handoffs: { claude: "codex" } });
+  expect(limitHandoffOf(ops, "claude-cli")).toBe("codex");
+  expect(limitHandoffOf(ops, "antigravity")).toBeNull();
+  expect(
+    limitHandoffOf(resolveOperations({ QT_REPOSITORY: "other/repo" }, ops), "claude"),
+  ).toBeNull();
+  for (const limit_handoffs of [
+    { codex: "codex" },
+    { toString: "muse" },
+    { conductor: "muse" },
+    { codex: "unknown" },
+  ])
+    expect(() => parseOperations({ repository, limit_handoffs })).toThrow("limit_handoffs");
 });

@@ -57,7 +57,6 @@ interface Definition {
   config: Record<string, ConfigKey>;
   legacy: RequiredKeys;
   agentKindLabel?: string;
-  handoff?: string;
   usage?: { poolId: string; measureEveryMs: number; measuredBy: string };
   profile?: WorkerProfile;
   runner?: string;
@@ -147,7 +146,6 @@ export const AGENT_CATALOG = {
     runner: "antigravity",
     logo: "antigravity",
     usage: { measuredBy: "antigravity", poolId: "google-pro", measureEveryMs: 5 * 60_000 },
-    handoff: "muse",
   },
   codex: {
     ...commandLine,
@@ -192,8 +190,8 @@ export function localAgentDefaults(kind: string) {
 }
 
 export function agentDefinition(kind: string): Definition | undefined {
-  const agent = variantOf(kind)?.agent ?? kind;
-  return Object.hasOwn(definitions, agent) ? definitions[agent as AgentKind] : undefined;
+  const agent = publicAgentKind(kind);
+  return agent ? definitions[agent] : undefined;
 }
 
 export function hostAdapter(kind: string, start?: string): string {
@@ -214,9 +212,10 @@ export function agentKindLabel(kind: string): string {
   return variantOf(kind)?.label ?? agentDefinition(kind)?.agentKindLabel ?? kind;
 }
 
-export function limitHandoffOf(kind: string): AgentKind | null {
-  const handoff = agentDefinition(kind)?.handoff;
-  return handoff && Object.hasOwn(definitions, handoff) ? (handoff as AgentKind) : null;
+export function publicAgentKind(kind: string): AgentKind | null {
+  const agent = variantOf(kind)?.agent ?? kind;
+  if (!Object.hasOwn(definitions, agent)) return null;
+  return agent as AgentKind;
 }
 
 // 一つの担当に複数の起動方式がある場合は、方式ごとに実行と旧形式の設定を定義する
