@@ -125,5 +125,6 @@ describe("providers (API 提供先)", () => {
     expect(providerKeyLabel("~/.config/claude-sdk-chat/config.json")).toBe("key:anthropic-api");
     expect(providerKeyLabel("~/.config/quartetto/keys/tokenharbor")).toBe("key:tokenharbor");
     expect(providerKeyLabel("openrouter")).toBe("key:openrouter");
+    expect(providerKeyLabel("example-claude-sdk-chat")).toBe("key:example-claude-sdk-chat");
   });
 });

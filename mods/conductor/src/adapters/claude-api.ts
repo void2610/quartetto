@@ -1,4 +1,8 @@
-import { API_AUTH_ENVS, validProviderKeyFile } from "@quartetto/core/pure/agents-hosts";
+import {
+  API_AUTH_ENVS,
+  isSdkChatConfig,
+  validProviderKeyFile,
+} from "@quartetto/core/pure/agents-hosts";
 // Conductor と同じ契約枠を使わないよう API キーで claude -p を裏に走らせる。config.base_url のある行は Anthropic 互換の提供元につなぐ
 import {
   type AgentAdapter,
@@ -20,11 +24,6 @@ import type { CliEvents, HeadlessCliSpec } from "./cli-common.js";
 
 /** 鍵で動いたことを示す init の apiKeySource (config.auth_env の 2 つ)。ほかの値は契約のログイン */
 const API_KEY_SOURCES = new Set<string>(API_AUTH_ENVS);
-
-/** claude-sdk-chat の設定かどうか。そうでなければ、ファイルの中身そのものが鍵 */
-function isSdkChatConfig(path: string): boolean {
-  return /(^|\/)claude-sdk-chat\/config\.json$/.test(path);
-}
 
 /** 提供元の接続先 (config.base_url)。無ければ Anthropic */
 function baseUrlOf(lease: LeaseWithContext): string | null {
