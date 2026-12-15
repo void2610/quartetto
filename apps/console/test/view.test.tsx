@@ -904,12 +904,12 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
     expect(indexHtml).not.toContain("<h1");
     expect(/<body>\s*<div id="app">/.test(indexHtml)).toBe(true);
     expect(indexHtml).toContain('src="/src/client.tsx"');
-    // deploy:console は Vite のビルドを含む (CN-09)
+    // 配信先の選択を一箇所に集める (CN-09)
     const pkg = JSON.parse(
       await readFile(join(dirname(fileURLToPath(import.meta.url)), "../package.json"), "utf8"),
     ) as { scripts: Record<string, string> };
     expect(pkg.scripts.build).toBe("vite build");
-    expect(pkg.scripts["deploy:console"]).toContain("pnpm build");
+    expect(pkg.scripts["deploy:console"]).toBe("../../quartetto deploy console");
   });
   it("1024px以上で3列、未満で右のパネルが畳まれ、768px未満で左右とも畳まれる (CSS)", async () => {
     const css = await readFile(
