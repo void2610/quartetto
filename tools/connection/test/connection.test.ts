@@ -1,0 +1,127 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseProfile, profilePath, resolveConnection } from "@quartetto/core/pure/connection";
+import { afterEach, expect, it } from "vitest";
+import { connection, readProfile } from "../src/files.js";
+import { installKey, storeProfile } from "../src/profile.js";
+const homes: string[] = [];
+function home() {
+  const dir = mkdtempSync(join(tmpdir(), "qt-connection-"));
+  homes.push(dir);
+  return { HOME: dir };
+}
+afterEach(() => {
+  for (const dir of homes.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+const hub_url = "https://hub.example.org";
+const secret = "unit-test-only-no-output";
+const run = (env: NodeJS.ProcessEnv, args: string[], input = "") =>
+  execFileSync(process.execPath, ["--import", "tsx", "tools/connection/src/cli.ts", ...args], {
+    cwd: resolve("../.."),
+    env,
+    input,
+    stdio: "pipe",
+    encoding: "utf8",
+  });
+
+it("端末の移行では接続先だけを渡し、古いホスト名や鍵のパスを引き継がない", () => {
+  const a = home();
+  const b = home();
+  run(a, ["init", hub_url, "mac-a"]);
+  expect(run(a, ["put", "request"], secret)).not.toContain(secret);
+  run(a, ["link", "hub", "/run/secrets/sops"]);
+  const file = connection("request", a).tokenFile ?? "";
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  expect(connection("request", a).token()).toBe(secret);
+  const printed = run(a, ["export"]);
+  expect(JSON.parse(printed)).toEqual({ hub_url });
+  expect(readFileSync(profilePath(a) ?? "", "utf8")).not.toContain(secret);
+  run(b, ["import", "mac-b"], printed);
+  expect(readProfile(b)).toEqual({ hub_url, host: "mac-b" });
+  expect(() => connection("request", b).token()).toThrow("QT_REQUEST_TOKEN_FILE");
+  expect(() => run(a, ["init", "https://other.test"])).toThrow();
+  expect(() => run(a, ["put", "request"], "other")).toThrow();
+  expect(connection("request", a).token()).toBe(secret);
+});
+
+it("鍵を更新すると同じ接続が次のリクエストで読み直す。異なる用途には流用しない", () => {
+  const env = home();
+  storeProfile(env, { hub_url, host: "mac-a" });
+  installKey(env, "relay", secret);
+  const config = connection("relay", env);
+  expect(config.token()).toBe(secret);
+  installKey(env, "relay", "second", true);
+  expect(config.token()).toBe("second");
+  expect(() => connection("runner", env).token()).toThrow("QT_RUNNER_TOKEN_FILE");
+  expect(() => connection("request", { ...env, HUB_TOKEN: secret }).token()).toThrow(
+    "QT_REQUEST_TOKEN_FILE",
+  );
+  expect(() => connection("hub", env).token()).toThrow("QT_HUB_TOKEN_FILE");
+});
+
+it("URL とホストの変更で別の鍵を送らず、明示した既存の環境変数を優先する", () => {
+  const env = { ...home(), QT_HUB_URL: "https://other.example.org", QT_RELAY_HOST: "mac-b" };
+  storeProfile(env, {
+    hub_url,
+    host: "mac-a",
+    token_files: { hub: "keys/hub", relay: "keys/relay" },
+  });
+  expect(() => connection("relay", env)).toThrow("QT_HUB_URL");
+  expect(() => connection("relay", { ...env, QT_HUB_URL: hub_url })).toThrow("QT_RELAY_HOST");
+  expect(
+    connection("relay", { ...env, QT_RELAY_TOKEN_FILE: "/external" }, (path) =>
+      path === "/external" ? "external" : undefined,
+    ).token(),
+  ).toBe("external");
+  expect(connection("hub", { ...env, HUB_TOKEN: "external" }).token()).toBe("external");
+  expect(() =>
+    connection(
+      "hub",
+      { ...env, HUB_TOKEN: "external", QT_HUB_TOKEN_FILE: "/missing" },
+      () => undefined,
+    ).token(),
+  ).toThrow("読めません");
+});
+
+it("設定や鍵が壊れても平文を診断に含めない", () => {
+  const env = home();
+  for (const hub_url of [
+    "http://example.org",
+    `https://user:${secret}@example.org`,
+    `https://example.org/?key=${secret}`,
+    `https://example.org/${secret}`,
+  ])
+    expect(() => storeProfile(env, { hub_url })).toThrow(/HTTPS/);
+  expect(() => parseProfile(`{"hub_url":"https://hub.example.org","token":"${secret}"}`)).toThrow(
+    /token_files/,
+  );
+  const bad = join(env.HOME, "bad");
+  writeFileSync(bad, secret);
+  expect(() => readProfile({ ...env, QT_CONNECTION_FILE: bad })).toThrow("JSON");
+  const read = () => {
+    throw new Error(secret);
+  };
+  expect(() =>
+    connection("hub", { ...env, QT_HUB_URL: hub_url, QT_HUB_TOKEN_FILE: bad }, read).token(),
+  ).toThrow(/^QT_HUB_TOKEN_FILE .*を読めませんでした$/);
+  expect(() =>
+    connection(
+      "hub",
+      { ...env, QT_HUB_URL: hub_url, QT_HUB_TOKEN_FILE: bad },
+      () => `${secret} header`,
+    ).token(),
+  ).toThrow(/有効なトークン/);
+});
+
+it("接続設定と鍵の相対パスは作業ディレクトリに依存しない", () => {
+  const env = { ...home(), QT_CONNECTION_FILE: "~/settings/hub.json" };
+  const data = { hub_url, token_files: { hub: "~/keys/hub", request: "keys/request" } };
+  storeProfile(env, data);
+  expect(resolveConnection("hub", env, data).tokenFile).toBe(join(env.HOME, "keys/hub"));
+  expect(connection("request", env).tokenFile).toBe(join(env.HOME, "settings/keys/request"));
+  expect(() =>
+    parseProfile(JSON.stringify({ ...data, token_files: { hub: "../outside" } })),
+  ).toThrow("token_files");
+});

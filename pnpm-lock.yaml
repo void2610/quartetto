@@ -170,6 +170,25 @@ importers:
         specifier: ^3.2.0
         version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.4)(jiti@1.21.7)(jsdom@31.0.1)(lightningcss@1.33.0)(tsx@4.23.15)
 
+  tools/connection:
+    dependencies:
+      '@quartetto/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.4
+      esbuild:
+        specifier: ^0.25.0
+        version: 0.25.12
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.4)(jiti@1.21.7)(jsdom@31.0.1)(lightningcss@1.33.0)(tsx@4.23.15)
+
   tools/qt-gui-run:
     devDependencies:
       '@types/node':

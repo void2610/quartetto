@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "baseUrl": ".",
+    "noEmit": true,
+    "paths": {
+      "@quartetto/core": ["../../packages/core/src/index.ts"],
+      "@quartetto/core/pure/*": ["../../packages/core/src/pure/*"]
+    },
+    "types": ["node"]
+  },
+  "extends": "../../tsconfig.base.json",
+  "include": ["src", "test"]
+}
