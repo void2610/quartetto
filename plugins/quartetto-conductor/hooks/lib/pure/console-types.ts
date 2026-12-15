@@ -302,8 +302,15 @@ export interface ConsoleArtifactItem {
   updated_at: string;
 }
 
+export interface ConsoleTaskStart {
+  kind: string;
+  status: "queued" | "starting" | "failed";
+  reason: string | null;
+}
+
 /** task(id) の中身 (CN-23)。タスク本体と lease・artifact・直近のイベント */
 export interface ConsoleTaskDetail {
+  start?: ConsoleTaskStart;
   instructions?: WorkerInstruction[];
   task: ConsoleTaskItem;
   leases: ConsoleLeaseItem[];

@@ -1,8 +1,10 @@
+import { agentDefinition } from "./agent-catalog.js";
 import type {
   ConsoleArtifactItem,
   ConsoleLeaseItem,
   ConsoleSnapshot,
   ConsoleTaskItem,
+  ConsoleTaskStart,
 } from "./console-types.js";
 
 export function leaseOwner(
@@ -110,6 +112,31 @@ function prNumberOf(ref: string): string | null {
   return ref.match(/#(\d+)$/)?.[1] ?? null;
 }
 
+function startLine(start: ConsoleTaskStart, name: string) {
+  if (start.status === "starting") return `${name} を起動しています`;
+  if (start.status === "failed") return `${name} の作業に失敗しました`;
+  switch (start.reason) {
+    case "project_busy":
+      return "同じプロジェクトの作業が終わるのを待っています";
+    case "capacity_exceeded":
+      return `${name} で次の作業を始められるまで待っています`;
+    case "pool_paused":
+    case "agent_disabled":
+    case "provider_disabled":
+      return `${name} は利用を停止しています`;
+    case "usage_exhausted":
+      return `${name} の利用上限が解除されるのを待っています`;
+    case "project_archived":
+      return "プロジェクトが保管されているため開始できません";
+    case "task_changed":
+      return "依頼時とタスクの状態が異なるため開始できません";
+    case "requirements_unmet":
+      return `${name} の実行条件を満たすホストがありません`;
+    default:
+      return `${name} の起動を待っています`;
+  }
+}
+
 /**
  * タスクがいま何を待っているかの1行。状態のラベル (レビュー・待ち) だけでは誰の何を待つのか分からないため、
  * 担当の Worker と PR から言葉にする。workerName は動いている lease のエージェントの名前
@@ -120,9 +147,17 @@ export function taskNowLine(
     Partial<Pick<ConsoleLeaseItem, "latest_worker_status">>)[],
   artifacts: readonly Pick<ConsoleArtifactItem, "kind" | "ref" | "state">[],
   workerName: string | null,
+  start?: ConsoleTaskStart,
 ): string {
   const active = leases.filter((l) => l.status === "active");
   const working = active.length > 0;
+  if (
+    start &&
+    ["open", "in_progress", "interrupted"].includes(task.status) &&
+    (start.status === "starting" || !working)
+  ) {
+    return startLine(start, workerName ?? agentDefinition(start.kind)?.label ?? "Worker");
+  }
   const openPrs = artifacts
     .filter((a) => a.kind === "pr" && a.state !== "merged" && a.state !== "closed")
     .map((a) => prNumberOf(a.ref))
