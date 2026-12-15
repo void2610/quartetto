@@ -196,6 +196,24 @@ describe("起こす文に添えるいまの状態 (FIX-68)", () => {
     });
   });
 
+  it("別の環境では標準のデプロイ記録を混ぜない", async () => {
+    const { caps, written } = fakeCaps(
+      { "/home/t/.local/share/quartetto/deployed.json": JSON.stringify({ hub: "other" }) },
+      {},
+    );
+    const prev = state.runtimeDir;
+    try {
+      state.runtimeDir = "/home/t/testing/runtime";
+      await recordDeployed(caps, "/repo", ["console"]);
+      expect(JSON.parse(written["/home/t/testing/runtime/deployed.json"] ?? "{}")).toEqual({
+        console: "headsha",
+      });
+      expect(written["/home/t/.local/share/quartetto/deployed.json"]).toBeUndefined();
+    } finally {
+      state.runtimeDir = prev;
+    }
+  });
+
   it("無視すると決めた workflow だけが落ちている PR は、対応の要る PR に出さない", async () => {
     const { caps } = fakeCaps({}, {});
     const base = caps.fetch;

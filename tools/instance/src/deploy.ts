@@ -1,6 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writePrivate } from "@quartetto/connection/profile";
+import { runtimeDirectory } from "@quartetto/core/pure/connection";
 import { z } from "zod";
 import {
   type Env,
@@ -91,6 +94,18 @@ export function deployTargets(config: Instance, selected?: string): Surface[] {
   return targets;
 }
 
+export function recordDeployment(env: Env, target: Surface, head: string) {
+  const runtime = runtimeDirectory({ ...env, QT_CONNECTION_FILE: paths(env).file });
+  if (!runtime) throw new Error("デプロイの記録先を確認してください");
+  const file = join(runtime, "deployed.json");
+  const current = existsSync(file)
+    ? z
+        .object({ hub: z.string().optional(), console: z.string().optional() })
+        .parse(JSON.parse(readFileSync(file, "utf8")))
+    : {};
+  writePrivate(file, JSON.stringify({ ...current, [target]: head }), true);
+}
+
 export async function deploy(env: Env, args: string[]) {
   const config = readInstance(env);
   const dry = args.includes("--dry-run");
@@ -141,11 +156,18 @@ export async function deploy(env: Env, args: string[]) {
       cloud.deployed = [...(cloud.deployed ?? []), target];
       saveInstance(env, config, true);
     }
-    execFileSync(process.execPath, ["tools/record-deployed/record.mjs", target], {
-      cwd: root,
-      env: { ...env, CLOUDFLARE_API_TOKEN: undefined },
-      stdio: "inherit",
-    });
+    try {
+      const head = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+      recordDeployment(env, target, head);
+    } catch {
+      throw new Error(
+        `${target} の配信は完了しましたが、版を記録できません。Git の作業コピーと deployed.json を確認してください`,
+      );
+    }
   }
   if (!cloud.access)
     console.log("Console を使う場合は init --access-team と --access-aud を設定してください。");
