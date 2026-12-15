@@ -1,12 +1,8 @@
-// antigravity アダプター。Antigravity CLI (agy) のヘッドレスモードを使う。
-// 公開ドキュメント (https://antigravity.google/docs/cli/headless/) 準拠:
-// - `agy -p <prompt> --output-format stream-json` は NDJSON (init / step_update / result)
-// - result.status は SUCCESS / ERROR / CANCELED / INTERRUPTED / INVALID / WAITING / RUNNING
-// - 続きは `--conversation <conversation_id>`
-// - 無人では承認を得られないため --dangerously-skip-permissions で事前に全て許可する
+// agy は ACP で同じセッションに送り、従来の印刷モードは会話 ID を指定して再開する。
 import type { AgentAdapter } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
+import { antigravityInput } from "./antigravity-rpc.js";
 import {
   type CliEvents,
   type HeadlessCliSpec,
@@ -54,6 +50,7 @@ export function parseAntigravityEvents(text: string): CliEvents {
 
 export const antigravitySpec: HeadlessCliSpec = {
   kind: "antigravity",
+  input: antigravityInput,
   label: "Antigravity",
   extraRules: [
     "- 権限は事前に全て許可済み。確認を求める文を出しても返事は来ないので、そのまま進める",
