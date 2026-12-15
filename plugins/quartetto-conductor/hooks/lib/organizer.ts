@@ -1,5 +1,6 @@
-// 記憶の整理役 (docs/design/memory-review.md)。設定が無ければクラウドのセッション、あれば lease で1回ずつ走らせる
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
+// 記憶の整理役 (docs/design/memory-review.md)。設定が無ければクラウドのセッション、あれば lease で1回ずつ走らせる
+import { organizerTokenMode, organizerUnavailable } from "./pure/worker-profile.js";
 import { asRecord, callRemoteTool, normalizeBucket } from "./adapters/claude-cloud.js";
 import type { Caps } from "./caps.js";
 import { execCancelLease, execCloseLease } from "./exec-close.js";
@@ -571,15 +572,8 @@ async function candidateCheck(
       (c.host_id ?? null) === agent.host_id,
   );
   if (!candidate) return { waiting: "選んだ整理役の組が候補に出ていません", kind: null };
-  if (candidate.kind !== "claude-api" && candidate.kind !== "codex" && candidate.kind !== "muse") {
-    return {
-      waiting: `選んだ整理役の種類 (${String(candidate.kind ?? "不明")}) はまだ lease で起こせません`,
-      kind: null,
-    };
-  }
-  // Muse は台なしで動く。台のフォルダで動く種類だけ台が要る
-  if (candidate.kind !== "muse" && !agent.host_id)
-    return { waiting: "選んだ整理役の組に台がありません", kind: null };
+  const unsupported = organizerUnavailable(String(candidate.kind), agent.host_id);
+  if (unsupported) return { waiting: unsupported, kind: null };
   if (candidate.available !== true) {
     return {
       waiting: `選んだ整理役の組はいま起こせません (${String(candidate.reason ?? "空きがありません")})`,
@@ -605,7 +599,7 @@ async function startLeaseRun(
     result.waiting = waiting;
     return;
   }
-  const muse = kind === "muse";
+  const redeem = organizerTokenMode(kind) === "redeem";
   const runTrigger = organizerRunTrigger(trigger, dreamingRef);
   const carried = org.failures?.trigger === trigger ? org.failures.count : 0;
   const acceptance = [
@@ -636,7 +630,7 @@ async function startLeaseRun(
     hubUrl,
     jst.date,
     runTrigger,
-    muse
+    redeem
       ? { agent, tokenRedeem: true }
       : { agent, tokenFile: true, tokenFilePath: organizerTokenFileBrief(taskId, kind) },
   );
