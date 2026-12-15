@@ -1,6 +1,11 @@
 // API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
 import { z } from "zod";
-import { AGENT_KINDS, HOST_STARTS, PROVIDER_AUTH_ENVS } from "./pure/agents-hosts.js";
+import {
+  AGENT_KINDS,
+  HOST_STARTS,
+  PROVIDER_AUTH_ENVS,
+  validProviderKeyFile,
+} from "./pure/agents-hosts.js";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 
@@ -107,7 +112,7 @@ export const providerPutSchema = z.object({
   base_url: z.string().min(1).nullable(),
   auth_env: z.enum(PROVIDER_AUTH_ENVS),
   /** 鍵のファイルの名前 (値は持たない) */
-  api_key_file: z.string().min(1),
+  api_key_file: z.string().refine(validProviderKeyFile),
   /** base_url がある行では必須。null は work_kind の別名で決まる */
   model: z.string().min(1).nullable(),
   max_concurrency: z.number().int().min(1).nullable(),

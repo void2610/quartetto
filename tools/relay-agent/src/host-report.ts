@@ -1,8 +1,9 @@
-// ホスト情報の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+// ホスト情報の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
+import { providerKeyName } from "@quartetto/core/pure/agents-hosts";
 
 export interface HostReport {
   labels: string[];
@@ -103,17 +104,11 @@ function hasAnthropicKey(deps: HostProbeDeps): boolean {
   }
 }
 
-// 提供元の鍵の置き場。ファイルごとに key:<ファイル名> を付ける。見るのは有無だけで、値は報告に載せない
-const KEYS_DIR = ".config/quartetto/keys";
-// ラベルの形 (LABEL_RE) に合う名前だけを出す。合わない名前を出すと報告全体が断られる
-const KEY_NAME_RE = /^[a-z0-9][a-z0-9._-]*$/;
-
 function keyLabels(deps: HostProbeDeps): string[] {
-  const names = deps
-    .listFiles(join(deps.home, KEYS_DIR))
-    .filter((name) => KEY_NAME_RE.test(name))
-    .sort();
-  const labels = names.map((name) => `key:${name}`);
+  const names = ["providers", "keys"].flatMap((dir) =>
+    deps.listFiles(join(deps.home, ".config/quartetto", dir)).filter(providerKeyName),
+  );
+  const labels = [...new Set(names)].sort().map((name) => `key:${name}`);
   if (hasAnthropicKey(deps) && !labels.includes("key:anthropic-api")) {
     labels.push("key:anthropic-api");
     labels.sort();

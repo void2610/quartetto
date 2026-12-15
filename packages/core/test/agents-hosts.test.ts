@@ -94,6 +94,20 @@ describe("providers (API 提供先)", () => {
       model: "example/model",
     };
     expect(providerConfigProblems(base)).toEqual([]);
+    for (const file of [
+      "hub",
+      "relay",
+      "runner",
+      "request",
+      "admin",
+      "~/.config/quartetto/keys/hub",
+      "/etc/quartetto/private/admin",
+      "../key",
+      "keys/../key",
+      "~/k/HUB",
+    ]) {
+      expect(providerConfigProblems({ ...base, api_key_file: file })).toContain("api_key_file");
+    }
     expect(providerConfigProblems({ ...base, model: null })).toEqual(["model"]);
     expect(providerConfigProblems({ ...base, base_url: "not-a-url" })).toEqual(["base_url"]);
     expect(providerConfigProblems({ ...base, auth_env: "SOME_KEY" })).toEqual(["auth_env"]);

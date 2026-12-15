@@ -88,11 +88,13 @@ Claude API エージェントは 1 つだけ置き、Anthropic 本体・Token Ha
 | Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`）。Unity Hub で置き場所を変えた Editor は、Hub の設定（`AppData/Roaming/UnityHub/secondaryInstallPath.json`）の置き場所の下を探す |
 | `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
 
-見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いているホストには `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがあるホストには `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
+見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いているホストには `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがあるホストには `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/providers/` と互換用の `keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
 
 提供先を 1 つ足すのは、鍵のファイルと提供先の行だけにする。
 
-1. ホストの `~/.config/quartetto/keys/<名前>` に、提供元の鍵そのものを書いたファイルを置く（次のホスト情報の報告で `key:<名前>` が付く）。
+端末鍵の用途名（`hub`、`relay`、`runner`、`request`）、管理鍵の `admin` と設定ファイル名は、提供先の鍵として登録・報告・使用できない。名前だけを指定したときは `providers/` を優先し、ファイルがない場合だけ `keys/` を参照する。明示したパスはそのまま使う。
+
+1. ホストの `~/.config/quartetto/providers/<名前>` に、提供元の鍵そのものを書いたファイルを置く（次のホスト情報の報告で `key:<名前>` が付く）。
 2. `PUT /v1/providers/:id` で提供先の行を 1 つ足す。`api_key_file`（鍵のファイル）・`model`（提供元のモデル）・`base_url`（提供元の接続先）と、要れば `auth_env`・`pool_id`・`max_concurrency` を書く。
 
 `base_url` のある提供先の Worker は、継いだ Anthropic の鍵を外し、`ANTHROPIC_BASE_URL` と `auth_env` で選んだ変数の鍵、`ANTHROPIC_MODEL`・`ANTHROPIC_DEFAULT_OPUS_MODEL`・`ANTHROPIC_DEFAULT_SONNET_MODEL`・`ANTHROPIC_DEFAULT_HAIKU_MODEL` のすべてに提供先の `model`、`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` を渡して起こす（サブエージェントも同じ提供元のモデルで動く）。鍵の読み方は、`api_key_file` が claude-sdk-chat の設定なら plutil で `apiKey` を抜き、それ以外はファイルの中身を前後の空白を除いてそのまま鍵とする。提供元が 429（回数・枠の上限）を返して止まったら、今の Claude の上限と同じく `usage_limited` として起こしに出す。

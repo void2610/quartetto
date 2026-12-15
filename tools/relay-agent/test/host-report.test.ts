@@ -40,8 +40,20 @@ describe("台の報告", () => {
       deps({
         listFiles: (dir) =>
           dir === "/home/u/.config/quartetto/keys"
-            ? ["provider-b", "provider-a", ".DS_Store", "Bad Name"]
-            : [],
+            ? [
+                "provider-b",
+                "provider-a",
+                ".DS_Store",
+                "Bad Name",
+                "runner",
+                "relay",
+                "request",
+                "hub",
+                "admin",
+              ]
+            : dir.endsWith("/providers")
+              ? ["provider-a", "provider-c"]
+              : [],
         readText: (p) => {
           read.push(p);
           return p.includes("/keys/") ? "sk-test-value" : null;
@@ -50,7 +62,13 @@ describe("台の報告", () => {
     );
     // 鍵のファイルの中身は読まない (有無だけを見る)
     expect(read.filter((p) => p.includes("/keys/"))).toEqual([]);
-    expect(report.labels).toEqual(["os:macos", "key:provider-a", "key:provider-b", "reach:ssh"]);
+    expect(report.labels).toEqual([
+      "os:macos",
+      "key:provider-a",
+      "key:provider-b",
+      "key:provider-c",
+      "reach:ssh",
+    ]);
     expect(JSON.stringify(report)).not.toContain("sk-test-value");
     // claude-sdk-chat の鍵と同名のファイルがあっても、ラベルは 1 つだけ
     const both = await probeHost(
