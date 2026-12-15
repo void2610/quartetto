@@ -2,7 +2,7 @@
 
 常駐の Conductor (Conductor の稼働ホスト) が、Hub と Console を出し、道具を保つための手順です。
 状態 (タスク・lease・判断待ち) は Hub が正本なので、ここには書きません。
-ホスト名は Hub のホスト ID（qt_candidates や起動通知に表示される名前）で書き、この文書では「Conductor の稼働ホスト」「もう1台の Mac」「Windows ホスト」と呼ぶ。
+ホスト名は Hub のホスト ID（qt_candidates や起動通知に表示される名前）で書き、この文書では「Conductor の稼働ホスト」「Runner の Mac」「Windows ホスト」と呼ぶ。
 
 ## デプロイ
 
@@ -26,7 +26,7 @@ pnpm smoke:console       # デプロイ後のスモーク (下記)
 pnpm smoke:console
 ```
 
-- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは Conductor の稼働ホストと、控えの Windows ホストです。
+- `tools/console-shot` と同じ仕組みで、試験用の Access の鍵を作り、Console を `wrangler dev` で立てて Hub は本番に remote でつなぎます。Cloudflare のトークンは `/run/secrets/cloudflare_api_token` から読むため、実行できるのは Conductor の稼働ホストと、Windows ホストです。
 - 確かめるのは `/api/snapshot` が 200 で返ること、その中身の会話 (conversation) と判断待ち (agenda) が配列で届くこと、タスクの詳細 (1件) が 200 で読めることです。
 - 全部 200 なら `SMOKE RESULT: OK` で終わります。落ちたら失敗した URL と応答の先頭200字を `SMOKE FAIL` の行に出して exit 1 になります。
 - Conductor の mod は、デプロイのコマンドが通って `deployed.json` を書いた続きで自動でこのスモークを走らせます。落ちたら失敗した URL と応答の先頭200字を載せて Conductor を起こすので、その場合はまずその URL の応答を見てください。
@@ -48,11 +48,12 @@ snapshot 1回の読み取り行数の上限は `apps/hub/test/read-cost.test.ts`
 
 ## Hub を直接呼ぶ
 
-`qt_*` に無い読み取りは、Conductor の稼働ホストの中継のトークンで Hub を呼びます。
+`qt_*` に無い読み取りには、その端末の Hub 用の鍵を使います。[共通設定](design/connections.md) で登録した標準の保存先を使う例です。
 
 ```sh
-curl -s -H "Authorization: Bearer $(cat /run/secrets/quartetto_relay_token_<Mac の名前>)" \
-  https://quartetto-hub.example.workers.dev/v1/console/conversation
+qt-connection check hub
+printf 'Authorization: Bearer %s\n' "$(cat "$HOME/.config/quartetto/keys/hub")" |
+  curl -fsS -H @- https://quartetto-hub.example.workers.dev/v1/console/conversation
 ```
 
 ## Hub への登録
@@ -80,7 +81,7 @@ ln -sfn "$PWD/tools/qt-muse/bin/qt-muse.mjs" ~/.local/bin/qt-muse
 
 ## Muse を Mac に入れる鍵
 
-Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書と Hub の中継で Conductor の稼働ホスト・もう1台の Mac に入ります。
+Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書と Hub の中継で Conductor の稼働ホスト・Runner の Mac に入ります。
 使うのは Muse 専用の鍵 (範囲つきトークン) だけです。D1 にはハッシュだけを置き、平文は発行の応答に1度だけ出ます。
 
 この鍵で通るのは次だけで、ほかの `/v1` はすべて 403 です。
@@ -92,21 +93,23 @@ Muse の VM は、Conductor と同じく Hub が出す1時間の SSH 証明書�
 
 ### 発行と取り消し
 
-Hub のトークン (Conductor の稼働ホストでは中継のトークン) で呼びます。
+管理用の `HUB_TOKEN` を保存した本人だけが読めるファイルを `QT_ADMIN_TOKEN_FILE` に指定し、管理端末で呼びます。端末の `hub` 鍵には発行や失効の権限がありません。
 
 ```sh
-TOKEN="$(cat /run/secrets/quartetto_relay_token_<Mac の名前>)"
+quartetto_admin_request() {
+  printf 'Authorization: Bearer %s\n' "$(cat "${QT_ADMIN_TOKEN_FILE:?}")" | curl -fsS -H @- "$@"
+}
 HUB=https://quartetto-hub.example.workers.dev
 # 発行。name と hosts は必須。応答の key が平文で、ここでしか見られない
-curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+quartetto_admin_request -X POST -H "Content-Type: application/json" \
   "$HUB/v1/muse-keys" -d '{"name":"muse","hosts":["host-a","host-b"]}'
 # 一覧 (平文とハッシュは出ない)
-curl -s -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys"
+quartetto_admin_request "$HUB/v1/muse-keys"
 # 入れる host の置き換え。鍵の平文は変わらないので、Muse の秘密の設定は貼り替えない
-curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+quartetto_admin_request -X POST -H "Content-Type: application/json" \
   "$HUB/v1/muse-keys/<id>/hosts" -d '{"hosts":["<Mac の名前>","<Windows のホスト ID>"]}'
 # 取り消し。以後その鍵は 401
-curl -s -X POST -H "Authorization: Bearer $TOKEN" "$HUB/v1/muse-keys/<id>/revoke"
+quartetto_admin_request -X POST "$HUB/v1/muse-keys/<id>/revoke"
 ```
 
 host は中継名で書きます。ホストの `ssh_host` が `ssh://ユーザー@ホスト:ポート` の形なら、そのホストの部分です。
@@ -115,9 +118,9 @@ host は中継名で書きます。ホストの `ssh_host` が `ssh://ユーザ�
 
 鍵を Muse の会話の文に書かないため、人間が1回だけ Muse の秘密を入れる設定に貼ります。
 
-1. Conductor が発行した鍵 (`qtm_` で始まる文字列) を受け取る。
+1. 管理端末で発行した鍵 (`qtm_` で始まる文字列) を受け取る。
 2. Muse の秘密 (環境変数) の設定を開き、名前を `QT_MUSE_KEY`、値をその鍵にして保存する。
-3. muse のエージェントの `config.mac_access` に、入ってよい範囲 (例: `Conductor の稼働ホスト・もう1台の Mac に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
+3. muse のエージェントの `config.mac_access` に、入ってよい範囲 (例: `Conductor の稼働ホスト・Runner の Mac に入って Unity を使う`) を書く。許さないときは `null` を書く (鍵は必須)。Conductor の指示書に、道具の取り方と入り方が自動で入る。
 
 ### Muse の VM での使い方
 
@@ -166,7 +169,7 @@ tools/console-shot/run.sh <画像を置くフォルダ>
 
 直し: `apps/console/src/session.ts` の `apiFetch` が `redirect: "manual"` で API を呼び、`opaqueredirect` / 401 / 403 を期限切れとみなしてページを読み直す。IdP のセッションが生きていれば静かにログインが済み、切れていれば一度だけログイン画面になる。読み直しは 60 秒に 1 回まで (ログインが済まないときの無限ループ防止)。
 
-確かめられなかったもの: 組織のセッション設定 (`/accounts/{id}/access/organizations` の global session timeout)。もう1台の Mac に Cloudflare のトークンが無く、Conductor の稼働ホストのトークンも組織設定の読み取り権限が無かった。人間がダッシュボードの Zero Trust → Settings → Authentication → Global session timeout で、「No timeout」か最長になっているかを見る。設定は変えていない。
+確かめられなかったもの: 組織のセッション設定 (`/accounts/{id}/access/organizations` の global session timeout)。Runner の Mac に Cloudflare のトークンが無く、Conductor の稼働ホストのトークンも組織設定の読み取り権限が無かった。人間がダッシュボードの Zero Trust → Settings → Authentication → Global session timeout で、「No timeout」か最長になっているかを見る。設定は変えていない。
 
 ## Conductor を起動し直す
 
@@ -263,10 +266,10 @@ Hub の道具も、返す量を必要な分に絞ります。`qt_lease_list` は
 
 ## 人間の発言への返事を先にさせるガード
 
-Conductor がターンの途中にいるとき、mod は Console の人間の発言をツールの結果の context に載せて渡し、その発言を未返事として控えます。
+Conductor がターンの途中にいるとき、mod は Console の人間の発言をツールの結果の context に載せて渡し、その発言を返信待ちとして記録します。
 
 - 未返事の発言があるあいだ、Conductor のメインのループの `qt_console_reply` 以外のツールの呼び出しは、渡してから1回目は通し、2回目から止めます。渡した時点で並べて出していた呼び出しまで止めないためです。止めた理由の文には「人間の発言に先に返事をすること」と、未返事の発言の id と本文の頭を出します。
-- `qt_console_reply` を呼ぶと控えは消えます。ターンが終わったときも、終わりの文が返事として記録されるので控えを消します。
+- `qt_console_reply` を呼ぶと返信待ちの記録は消えます。ターンが終わったときも、終わりの文が返事として記録されるので返信待ちの記録を消します。
 - ターンの文は step ごとに返事として Console に出ます。`qt_console_reply` で送った内容をターンの文で書き直すと、Console に同じ返事が2つ並びます。
 - サブエージェント (`agentId` のある呼び出し) は止めません。
 - 新しい発言を渡すと、そこから数え直します。
@@ -276,7 +279,7 @@ Conductor がターンの途中にいるとき、mod は Console の人間の発
 Conductor の1つのターンが長引いても、Console の人間の発言が止まらないようにします（2026-12-02 に約40分、push のたびに G-11 の verify が落ちて発言が1件も届かなかった事故の対策）。
 
 - メインのループのどのツールの呼び出しでも、終わるたびに未着の発言を pick して結果に添えます。ガードに拒否された呼び出し（G-11 の verify の失敗、未返事のガードなど）は結果に context が無いので、拒否の理由の文の末尾に発言を足します。pick は Hub で1回だけ効くので、渡した発言は二重には渡りません。会話に目印が出るか返事を書くまでは、次の結果にも載せ直します。
-- 1つのツールの呼び出し（verify は最長10分）が続いているあいだは結果を返せないので、発言は控えに入ったまま待ちます。待ち受けの接続の生存確認（30秒ごと）が、Conductor が作業中で、人間の発言が控えに入ってから5分たっても届いていなければ、Console の会話に「Conductor が作業中で、いただいた発言がまだ届いていません」を発言ごとに1回出します（`console-stale.ts`）。
+- 1つのツールの呼び出し（verify は最長10分）が続いているあいだは結果を返せないので、発言は待ち行列に残ります。待ち受けの接続の生存確認（30秒ごと）が、Conductor が作業中で、人間の発言が待ち行列に入ってから5分たっても届いていなければ、Console の会話に「Conductor が作業中で、いただいた発言がまだ届いていません」を発言ごとに1回出します（`console-stale.ts`）。
 - 待機中の Conductor には2秒後の送り出しで届くので、この通知は出しません。
 
 ## Claude の使用量
@@ -315,26 +318,26 @@ Quartetto 自身の改善だけは自律的に始められる。他のプロジ�
 - claude-local の `start` は、起動ログ（`spawn-<lease>.log` と `.err`）に次のどちらかが出たら、LaunchAgent を外して30秒あけ、最大5回まで起動し直す。やり直しの間も lease は返さず、作業フォルダと LaunchAgent の戻しは最後の失敗のときだけ行う。それ以外の失敗は今までどおりすぐ `start_failed` になる。
   - `This folder is already served by a terminal \`claude remote-control\` on this device. Stop it first.` — Worker を閉じた直後に同じフォルダで次を立てると出る。ロックはローカルに無く（`~/.claude` にも `pgrep` にも出ない）、サーバー側の登録が切れるまで続く。
   - `You must be logged in to use Remote Control.` — Conductor を起動し直した直後に出る。
-- 「already served」のロックは、閉じてから約2分続く（もう1台の Mac で測った）。30秒×3回（約97秒）では越えられないので、回数（`START_RETRIES`）を5にしている。
+- 「already served」のロックは、閉じてから約2分続く（Runner の Mac で測った）。30秒×3回（約97秒）では越えられないので、回数（`START_RETRIES`）を5にしている。
 - 立ったあとの `external_ref` と lease は、1回で立ったときと同じ形。5回とも失敗したときは、最後の起動ログの末尾を理由に `start_failed` にする。
 
 ## Linux のホスト (Windows ホスト)
 
 claude-local のエージェントは、`config.platform` が `linux` なら Worker の常駐を systemd --user の unit (`io.quartetto.qt-host-<lease>.service`) で立て、`systemctl --user stop` で止める。`darwin` なら launchd (qt-gui-run) を使い、claude は nix-config の `claude-code-fixed-path.nix` が版の番号を含まない `~/.local/libexec/claude-code/claude` へ写したものを動かす (書類フォルダの許可は実行パスに付き、版ごとのパスだと更新のたびに聞き直されるため)。写しが無い Mac では `/opt/homebrew/bin/claude` で動かす。作業フォルダは `<config.repo_root>/<repo>` になる。platform と repo_root は登録で必須 (下の「Hub への登録」)。
 
-antigravity (agy) の Worker は、Mac の台では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。 Mac の台では、nix-config が Homebrew の本体を写した版の番号を含まない `~/.local/libexec/antigravity-cli/antigravity` を優先して動かす (書類フォルダの許可は実行パスに付くため。写しが無ければ `config.cli_path`)。run.sh は写しからダウンロードの印 (`com.apple.quarantine`) を外し、写しを `--help` で 10 秒だけ起動してみて、終われば写し、止まれば `config.cli_path` で動かす (印が残った写しは GUI のセッションで起動の手前 (`_dyld_start`) に止まり、出力が空のままになる。印を外してもその場所の写しだけが止まり続けた台がある)。止まって本体に落ちたときは gui.log に「写しが起動しないので cli_path で動かす」と残る。Homebrew のラッパーが付ける `AGY_CLI_DISABLE_AUTO_UPDATE=true` は run.sh で付ける。新しい Mac では、最初の Worker が作業フォルダを開くときに画面に出る書類フォルダの許可を 1 度だけ「許可」する。押されるまで agy は git を開くところで止まり、出力が空のままになる。
+antigravity (agy) の Worker は、Mac では run.sh を qt-gui-run (ラベル `org.quartetto.antigravity-<lease>`) で GUI のセッションに入れて動かし、取り消しでその LaunchAgent も外す。agy は ssh のセッションからだとログインキーチェーンにある Google のサインインが見えず「authentication required」で止まるため。Linux の台では run.sh をそのまま nohup で動かす。 Mac の台では、nix-config が Homebrew の本体を写した版の番号を含まない `~/.local/libexec/antigravity-cli/antigravity` を優先して動かす (書類フォルダの許可は実行パスに付くため。写しが無ければ `config.cli_path`)。run.sh は写しからダウンロードの印 (`com.apple.quarantine`) を外し、写しを `--help` で 10 秒だけ起動してみて、終われば写し、止まれば `config.cli_path` で動かす (印が残った写しは GUI のセッションで起動の手前 (`_dyld_start`) に止まり、出力が空のままになる。印を外してもその場所の写しだけが止まり続けた台がある)。止まって本体に落ちたときは gui.log に「写しが起動しないので cli_path で動かす」と残る。Homebrew のラッパーが付ける `AGY_CLI_DISABLE_AUTO_UPDATE=true` は run.sh で付ける。新しい Mac では、最初の Worker が作業フォルダを開くときに画面に出る書類フォルダの許可を 1 度だけ「許可」する。押されるまで agy は git を開くところで止まり、出力が空のままになる。
 
 Windows ホストの config は `{"ssh_host": "ssh://<user>@<host>:2222", "platform": "linux", "repo_root": "/mnt/c/Users/<user>/Documents/GitHub", "one_lease_per_project": true}` (one_lease_per_project は運用に合わせて書く)。WSL の sshd は 2222 番で待つので、ssh_host は番号を含む URI で書く (Conductor の稼働ホストの ~/.ssh/config は sops が管理しているため Host を足さない)。作業フォルダを Windows 側に置くのは、Windows で常駐する Unity が同じフォルダを開いているため。Windows ホストの Unity は Windows 側にあり WSL の ps から見えないので、Unity の枠の確認 (`workload-budget`) は当てない。
 
 Windows ホストに要るもの: `claude` へのログイン (人間が1回)、`python3` (Worker の設定を書く)、systemd の linger (ssh が切れても unit を残す)。
 
-## Windows ホストの控えの Conductor
+## Windows ホストへの Conductor の引き継ぎ
 
-Windows ホスト (NixOS-WSL) には、Conductor の稼働ホストの Conductor の控えが systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
+Windows ホスト (NixOS-WSL) には、引き継ぎ用の Conductor が systemd --user の `quartetto-conductor.service` として置いてある。設定は nix-config の枝 `feat/windows-wsl-host` の `nixos/modules/quartetto-conductor.nix`。
 
 - 普段は止めておく。Conductor の稼働ホストと同時に動くと、Conductor が2つになって起こしと Console の返事を取り合う。
 - `quartetto-conductor-takeover.timer` が1分おきに Conductor の稼働ホストの Tailscale の名前 (`<Mac の名前>server`) の 22 番へ TCP でつなぐ。10回続けて届かなければ、`~/.local/state/quartetto/took-over` に印を書いて Conductor を start する。印がある間は、Conductor の稼働ホストが戻っても Windows ホストを止めない。
-- Hub の鍵は Conductor の稼働ホストと同じもの (sops の `quartetto_relay_token_<Mac の名前>`) を使う。`QT_RELAY_HOST=<Windows のホスト ID>` なので、起動し直しの知らせに「この Conductor は Windows ホストで動いています」と出る。
+- Windows ホスト専用の `hub` と `relay` の鍵を [共通設定](design/connections.md) に登録する。`QT_RELAY_HOST=<Windows のホスト ID>` なので、起動し直しの知らせに「この Conductor は Windows ホストで動いています」と出る。
 - Conductor が使う quartetto の clone は WSL の側の `~/Documents/GitHub/quartetto`。Windows 側の `/mnt/c/.../quartetto` は Windows ホストの Worker の作業場で、Conductor は使わない。
 - 手で切り替えるときは、Conductor の稼働ホストで `launchctl bootout gui/501/org.nixos.quartetto-conductor` して止めてから、Windows ホストで `touch ~/.local/state/quartetto/took-over && systemctl --user start quartetto-conductor` する。
 
@@ -384,7 +387,7 @@ Unity のエディターは 1 つで数GB を使い、膨らむと数十GB に�
 ### 根拠
 
 - Conductor の稼働ホストの JetsamEvent (2026-12-02 16:14。依頼書の数値。ログは Conductor の稼働ホストにあり、この作業では ssh の追加認証 (Tailscale SSH の check) で入れず読んでいない): Unity が 10 個で計約 63GB。1 つは 40.7GB で、14:16 の記録からすでにその大きさだった。重なっていたのは Conductor の稼働ホストの Actions ランナー (`<Mac の名前>server`〜`<Mac の名前>server-4` の最大 4 つ。PlayMode の CI) と Quartetto の Worker の Unity。
-- 同じ 12/2 の 17:19 に、もう1台の Mac (32GB、hostName Macintosh) でも JetsamEvent が出た。Unity が 12 プロセスで計約 90.6GB、うち 1 つ (pid 75455、color-journal を uloop から開いたエディター、起動から 4 日) が 88.7GB だった。このプロセスは読んだ時点でも生きており、`ps` の RSS は約 0.8GB なのに `footprint` は約 89GB (大半が圧縮・スワップ) で、スワップは 50GB / 51GB を使い切っていた。
+- 同じ 12/2 の 17:19 に、Runner の Mac (32GB、hostName Macintosh) でも JetsamEvent が出た。Unity が 12 プロセスで計約 90.6GB、うち 1 つ (pid 75455、color-journal を uloop から開いたエディター、起動から 4 日) が 88.7GB だった。このプロセスは読んだ時点でも生きており、`ps` の RSS は約 0.8GB なのに `footprint` は約 89GB (大半が圧縮・スワップ) で、スワップは 50GB / 51GB を使い切っていた。
 - つまり落ちる原因は「エディターの数」より「1 つが際限なく膨らむこと」と「膨らんだ分が ps に出ないこと」にある。数の枠は、膨らむ前の通常の使い方を守る上限、膨張の検知は、膨らんだ後の見張りとして別に持つ。
 
 ### 枠
@@ -392,7 +395,7 @@ Unity のエディターは 1 つで数GB を使い、膨らむと数十GB に�
 `unitySlotsFor` (`unity-budget.ts`) が Mac のメモリ (`sysctl hw.memsize`) から決める。
 
 - 枠 = floor((メモリ − 6GB) ÷ 4GB)、最低 1。6GB は OS・常駐・Worker の claude などの分、4GB は PlayMode のテストを回すエディター 1 つの見積り。
-- **Conductor の稼働ホスト (16GB) は 2**。もう1台の Mac (32GB) は 6。メモリが読めなければ 2。
+- **Conductor の稼働ホスト (16GB) は 2**。Runner の Mac (32GB) は 6。メモリが読めなければ 2。
 - 数えるのはエディター本体だけで、子の AssetImportWorker (`-adb2`) は数えない。Actions ランナーの Unity も `ps` から同じように数える。
 
 ### 始める前の確認 (`qt_exec_start`)
