@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
 // qt-gui-run: Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)。
 // 使い方:
 //   qt-gui-run [--label <label>] [--workdir <dir>] [--stdout <path>]
@@ -11,7 +7,9 @@ import { homedir } from "node:os";
 // 終了コードはコマンドのものをそのまま返す。使い方の誤りは 2、
 // 二重起動や bootstrap の失敗は 1。
 import { pathToFileURL } from "node:url";
-import { type GuiRunDeps, GuiRunError, type GuiRunOptions, runGuiCommand } from "./run.js";
+import { GuiRunError, type GuiRunOptions, runGuiCommand } from "./run.js";
+
+import { realDeps } from "./system.js";
 
 export interface ParsedArgs {
   options: GuiRunOptions;
@@ -68,42 +66,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (Object.keys(env).length > 0) options.env = env;
   if (options.command.length === 0) throw new Error("コマンドが指定されていません (-- の後に書く)");
   return { options };
-}
-
-function realDeps(): GuiRunDeps {
-  return {
-    exec: (argv) =>
-      new Promise((resolve) => {
-        const [bin, ...rest] = argv as [string, ...string[]];
-        execFile(bin, rest, { encoding: "utf8" }, (err, stdout, stderr) => {
-          const code =
-            err && typeof (err as { code?: unknown }).code === "number"
-              ? ((err as { code: number }).code as number)
-              : err
-                ? 1
-                : 0;
-          resolve({ exitCode: code, stdout: String(stdout), stderr: String(stderr) });
-        });
-      }),
-    writeFile: (path, content) => writeFile(path, content, "utf8"),
-    readFile: (path) => readFile(path, "utf8"),
-    exists: async (path) => {
-      try {
-        await access(path);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    remove: (path) => rm(path, { force: true }),
-    mkdirp: async (path) => {
-      await mkdir(path, { recursive: true });
-    },
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-    uid: async () => process.getuid?.() ?? 0,
-    home: homedir(),
-    randomSuffix: () => randomBytes(3).toString("hex"),
-  };
 }
 
 async function main(): Promise<number> {

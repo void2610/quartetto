@@ -28,6 +28,10 @@ qt-gui-run [--label <label>] [--workdir <dir>] [--stdout <path>]
 qt-gui-run -- xcodebuild -version
 ```
 
+診断などで出力を保存しない場合は `@quartetto/qt-gui-run/system` の `captureGuiCommand` を使う。
+一時ディレクトリで起動し、終了コードが 0 の場合だけ標準出力を返す。
+失敗した場合も一時ファイルを削除する。
+
 ## 配布
 
 作業コピーでは `pnpm install --frozen-lockfile` を実行した後、`tools/instance/bin/qt-gui-run` を使う。

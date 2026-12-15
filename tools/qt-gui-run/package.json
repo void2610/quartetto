@@ -1,5 +1,5 @@
 {
-  "exports": { "./plist": "./src/run.ts" },
+  "exports": { "./plist": "./src/run.ts", "./system": "./src/system.ts" },
   "bin": { "qt-gui-run": "./bin/qt-gui-run" },
   "devDependencies": {
     "@types/node": "^24.0.0",
