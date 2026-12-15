@@ -65,6 +65,7 @@ import {
   shapeOfBody,
 } from "./record.js";
 import { replyLanded } from "./reply-landed.js";
+import { permissionMismatch } from "./runner.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
   combineSentAts,
@@ -2135,14 +2136,14 @@ export class MuseDriver {
   }
 
   /** 手動の approve でも表を引くため、候補は押す直前のカード本文で決める */
-  async approve(taskUrl: string, leaseId?: string): Promise<ApproveResult> {
+  async approve(taskUrl: string, leaseId?: string, card?: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       SELECTORS.approvalNameParts,
       "approve",
       "承認",
       SELECTORS.approvalExactNames,
-      approveBlockedReason,
+      (text) => permissionMismatch(card, text) ?? approveBlockedReason(text),
       manualApproveCandidates,
       true,
       leaseId,
@@ -2185,8 +2186,15 @@ export class MuseDriver {
   }
 
   /** 許可のカードで「許可しない」を押す */
-  async deny(taskUrl: string): Promise<{ ok: true; chat_title?: string }> {
-    return this.pressPermissionButton(taskUrl, SELECTORS.denyNameParts, "deny", "許可しない");
+  async deny(taskUrl: string, card?: string): Promise<{ ok: true; chat_title?: string }> {
+    return this.pressPermissionButton(
+      taskUrl,
+      SELECTORS.denyNameParts,
+      "deny",
+      "許可しない",
+      [],
+      (text) => permissionMismatch(card, text),
+    );
   }
 
   /** 読み直した会話に送った文が残っているか。VM 接続と履歴の描画に時間がかかることがあるので

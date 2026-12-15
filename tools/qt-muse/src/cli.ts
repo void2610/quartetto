@@ -16,7 +16,7 @@ import {
 } from "./driver.js";
 import { type LockHandle, LockTimeoutError, acquireLock } from "./lock.js";
 import type { PanelSnapshot } from "./panel.js";
-import { runMuseRequest } from "./runner.js";
+import { runMuseDecision, runMuseRequest } from "./runner.js";
 import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
 
@@ -33,10 +33,10 @@ export interface DriverLike {
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
   panel(taskUrl: string, limit: number): Promise<PanelSnapshot>;
   reply(taskUrl: string, text: string): Promise<{ ok: true; queued?: true }>;
-  approve(taskUrl: string, leaseId?: string): Promise<ApproveResult>;
+  approve(taskUrl: string, leaseId?: string, card?: string): Promise<ApproveResult>;
   approveSite(taskUrl: string, domain: string, leaseId?: string): Promise<ApproveResult>;
   approveAuto(taskUrl: string, leaseId?: string): Promise<ApproveResult>;
-  deny(taskUrl: string): Promise<{ ok: true; chat_title?: string }>;
+  deny(taskUrl: string, card?: string): Promise<{ ok: true; chat_title?: string }>;
   cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
@@ -67,6 +67,7 @@ const COMMANDS = [
   "panel",
   "reply",
   "approve",
+  "decision",
   "deny",
   "cancel",
   "archive",
@@ -82,7 +83,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (!command || !(COMMANDS as readonly string[]).includes(command)) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--identity-token <text> ...] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|decision|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--identity-token <text> ...] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
     );
   }
   const options: Record<string, string> = {};
@@ -206,6 +207,8 @@ export async function runCommand(
       if (!text) throw new UsageError("reply には --text が要ります");
       return driver.reply(taskUrl(parsed.options), text);
     }
+    case "decision":
+      return runMuseDecision(driver, parsed.options, join(dirname(PROFILE_DIR), "runner"));
     case "approve":
       // --auto-approve true は、自動で押してよい表に合う承認だけを
       // 「このサイトで常に許可」で押す (見張りが Conductor を起こさずに使う)

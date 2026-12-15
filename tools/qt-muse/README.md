@@ -44,7 +44,7 @@ qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホ�
 
 `qt-muse runner` は標準入力の JSON で `lease_id`、`task_id`、`args` を受け取る。指示書と両方の ID が一致する作業だけを起動する。ブラウザのプロファイルと同じ親フォルダにある `runner/<lease ID>.json` に送信前の記録と指示書のハッシュを保存し、送信に成功したらサイドチャットの URL を記録する。指示書の本文とログイン情報は記録に含めない。
 
-同じ依頼を再送しても重複して起動しない。`lookup` で起動結果を取得し、同じスレッドに限って `status`、`reply`、`history`、`cancel`、`archive` を実行できる。送信の成否が分からないときは再送を保留する。権限の承認は Conductor が判断する。
+同じ依頼を再送しても重複して起動しない。`lookup` で起動結果を取得し、同じスレッドに限って `status`、`reply`、`history`、`cancel`、`archive` を実行できる。送信の成否が分からないときは再送を保留する。承認と拒否は Conductor の `decision` コマンドで扱う。操作ホストの起動記録と照合し、ボタンを押す直前にもカードの内容が判断時と一致するかを確かめる。
 
 ## Conductor の台での準備
 
