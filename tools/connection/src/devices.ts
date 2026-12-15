@@ -8,6 +8,7 @@ import {
 import { isSlug } from "@quartetto/core/pure/ids";
 import { connection, readProfile, requireHost } from "./files.js";
 import {
+  type InstallMode,
   configPath,
   installKey,
   keyDestination,
@@ -100,7 +101,7 @@ export async function invite(env: Env, role: ConnectionRole, device: string, fil
   return `${item.id} の招待を保存しました。有効期限は ${item.invitation_expires_at} です`;
 }
 
-export async function joinDevice(env: Env, file: string, replace: boolean) {
+export async function joinDevice(env: Env, file: string, mode: InstallMode) {
   let value: Json;
   try {
     value = object(JSON.parse(readFileSync(file, "utf8")));
@@ -128,7 +129,7 @@ export async function joinDevice(env: Env, file: string, replace: boolean) {
   if (Date.parse(invitation_expires_at) <= Date.now())
     throw new Error("招待が期限切れです。再発行してください");
   const next = { ...profile, hub_url, host: bound ? device : profile?.host };
-  keyDestination(env, next, role, replace);
+  keyDestination(env, next, role, mode);
   const issued = await api(hub_url, invitation, "redeem", {});
   if (
     issued.role !== role ||
@@ -140,7 +141,7 @@ export async function joinDevice(env: Env, file: string, replace: boolean) {
     invalid();
   try {
     if (!profile || profile.host !== next.host) storeProfile(env, next, !!profile);
-    installKey(env, role, issued.token, replace);
+    installKey(env, role, issued.token, mode);
   } catch {
     throw new Error(
       `鍵を保存できませんでした。管理端末で ${id} を失効させ、招待を再発行してください`,

@@ -56,17 +56,26 @@ export function setKeyFile(env: NodeJS.ProcessEnv, role: ConnectionRole, path: s
   storeProfile(env, { ...profile, token_files: { ...profile.token_files, [role]: path } }, true);
 }
 
+export type InstallMode = "create" | "replace" | "migrate";
 export function keyDestination(
   env: NodeJS.ProcessEnv,
   profile: ConnectionProfile,
   role: ConnectionRole,
-  replace: boolean,
+  mode: InstallMode,
 ) {
   const ref = `keys/${role}`;
   const current = profile.token_files?.[role];
-  if (current && current !== ref) throw new Error("外部管理の鍵は元の管理先で更新してください");
+  if (mode === "migrate" && (!current || current === ref))
+    throw new Error("--migrate は外部管理の鍵からの移行に使います");
+  if (current && current !== ref && mode !== "migrate")
+    throw new Error(
+      "外部管理の鍵は元の管理先で更新してください。端末鍵に移行するには join に --migrate を指定してください",
+    );
   const path = join(dirname(configPath(env)), ref);
-  if (!replace && (current || lstatSync(path, { throwIfNoEntry: false })))
+  if (
+    (mode === "create" && current) ||
+    (mode !== "replace" && lstatSync(path, { throwIfNoEntry: false }))
+  )
     throw new Error("この用途の鍵は設定済みです。更新する場合は --replace を指定してください");
   return { ref, path };
 }
@@ -75,12 +84,12 @@ export function installKey(
   env: NodeJS.ProcessEnv,
   role: ConnectionRole,
   text: string,
-  replace = false,
+  mode: InstallMode = "create",
 ) {
   const profile = requireProfile(env);
   const token = parseHubTokenText(text);
   if (!token) throw new Error("標準入力に有効な鍵がありません");
-  const { ref, path } = keyDestination(env, profile, role, replace);
-  writePrivate(path, `${token}\n`, replace);
-  if (!profile.token_files?.[role]) setKeyFile(env, role, ref);
+  const { ref, path } = keyDestination(env, profile, role, mode);
+  writePrivate(path, `${token}\n`, mode === "replace");
+  if (profile.token_files?.[role] !== ref) setKeyFile(env, role, ref);
 }
