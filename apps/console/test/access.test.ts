@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessError, type AccessJwk, verifyAccessJwt } from "../src/access.js";
 import { type ConsoleEnv, handleConsoleRequest } from "../src/index.js";
+import { localRequest } from "../src/local.js";
 
 const TEAM = "https://example-team.cloudflareaccess.com";
 const AUD = "test-aud-tag";
@@ -583,4 +584,46 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect((await post("restart")).status).toBe(400);
     expect(rpcCalls.slice(before)).toEqual([{ power: "stop" }, { power: "start" }]);
   });
+});
+
+it("ローカル用のログインは起動したオリジン、署名、送信元を照合し、本番の入口では使わない", async () => {
+  const origin = `http://qt-${"1".repeat(24)}.localhost:8788`;
+  const env = {
+    LOCAL_ORIGIN: origin,
+    ACCESS_JWKS_JSON: JSON.stringify(jwks),
+    ACCESS_TEAM_DOMAIN: TEAM,
+    ACCESS_AUD: AUD,
+    HUB: { snapshot: async () => ({ ok: true }) } as unknown as ConsoleEnv["HUB"],
+  };
+  const login = (token: string) =>
+    localRequest(
+      new Request(`${origin}/__local/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ login: token }).toString(),
+      }),
+      env,
+    );
+  expect((await login("bad")).status).toBe(403);
+  expect((await login(await sign({ ...validPayload, exp: 0 }))).status).toBe(403);
+  const token = await sign(validPayload);
+  const session = await login(token);
+  expect(session.status).toBe(303);
+  expect(session.headers.get("Set-Cookie")).toContain("HttpOnly");
+  expect(session.headers.get("Set-Cookie")).toContain("SameSite=Strict");
+  const cookie = session.headers.get("Set-Cookie")?.split(";")[0] ?? "";
+  const request = (url = origin, source = origin) =>
+    new Request(`${url}/api/snapshot`, { headers: { cookie, origin: source } });
+  expect((await localRequest(request(), env)).status).toBe(200);
+  expect((await localRequest(request("https://console.example.org"), env)).status).toBe(403);
+  expect((await localRequest(request(origin, "https://other.example.org"), env)).status).toBe(403);
+  expect(
+    (
+      await localRequest(
+        new Request(`${origin}/api/snapshot`, { headers: { "Cf-Access-Jwt-Assertion": token } }),
+        env,
+      )
+    ).status,
+  ).toBe(403);
+  expect((await handleConsoleRequest(request(), env)).status).toBe(403);
 });
