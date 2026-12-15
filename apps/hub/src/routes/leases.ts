@@ -689,43 +689,77 @@ export function leaseRoutes() {
         taskOut(task),
         await openSymptoms(db, task.id),
       );
-      if (
-        await db
-          .prepare(
-            "SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held')",
-          )
-          .bind(input.task_id)
-          .first()
-      )
-        throw new ApiError("stale_base", "担当できるタスクが変わっています");
     }
     const mergedRef = {
       ...parseJson<Record<string, unknown>>(lease.external_ref, {}),
       ...(input.external_ref_patch ?? {}),
     };
-    // activity_text / last_activity_at は指定されたときだけ更新する (1文・値2つだけなので D1 の上限に影響しない)
-    const changedTask = input.task_id !== undefined && input.task_id !== lease.task_id;
-    const patch = await db
+    const taskId = input.task_id === undefined ? lease.task_id : input.task_id;
+    const changedTask = taskId !== lease.task_id;
+    const ts = now();
+    const guard = `id=? AND status='active' AND task_id IS ?${
+      changedTask
+        ? `
+      AND instruction_pending=0 AND instruction_closed=0
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM tasks t WHERE t.id=? AND t.project_id=leases.project_id AND t.status NOT IN ('done','cancelled')
+      AND NOT EXISTS(SELECT 1 FROM worker_starts s WHERE s.task_id=t.id AND s.status IN ('queued','starting','running','held'))))`
+        : ""
+    }`;
+    const params = [lease.id, lease.task_id, ...(changedTask ? [taskId, taskId] : [])];
+    const update = db
       .prepare(
-        `UPDATE leases SET external_ref = ?, task_id = ?, activity_text = ?, last_activity_at = ?, updated_at = ? WHERE id = ? AND status='active' AND task_id IS ? AND (?=0 OR (instruction_pending=0 AND instruction_closed=0))`,
+        `UPDATE leases SET external_ref=?,task_id=?,activity_text=?,last_activity_at=?,updated_at=? WHERE ${guard}`,
       )
       .bind(
         stringifyJson(mergedRef),
-        input.task_id !== undefined ? input.task_id : lease.task_id,
+        taskId,
         input.activity_text !== undefined
           ? activityLine(input.activity_text)
-          : (lease.activity_text ?? null),
+          : changedTask
+            ? null
+            : (lease.activity_text ?? null),
         input.last_activity_at !== undefined
           ? input.last_activity_at
-          : (lease.last_activity_at ?? null),
-        now(),
-        lease.id,
-        lease.task_id,
-        changedTask ? 1 : 0,
-      )
-      .run();
-    if (!patch.meta.changes)
+          : changedTask
+            ? null
+            : (lease.last_activity_at ?? null),
+        ts,
+        ...params,
+      );
+    // タスクの状態は取得と返却の履歴から決まるため、付け替えと両方の履歴に同じ条件をかける。
+    const event = (task: string, type: string, payload: Record<string, unknown>) =>
+      db
+        .prepare(
+          `INSERT INTO events(task_id,lease_id,type,payload,created_at)
+       SELECT ?,id,?,?,? FROM leases WHERE ${guard}`,
+        )
+        .bind(task, type, JSON.stringify(payload), ts, ...params);
+    const patch = changedTask
+      ? (
+          await db.batch([
+            ...(lease.task_id
+              ? [event(lease.task_id, "lease.released", { reason: "stopped" })]
+              : []),
+            ...(taskId
+              ? [
+                  event(taskId, "lease.acquired", {
+                    agent_id: lease.agent_id,
+                    host_id: lease.host_id,
+                    provider_id: lease.provider_id,
+                    project_id: lease.project_id,
+                  }),
+                ]
+              : []),
+            update,
+          ])
+        ).at(-1)
+      : await update.run();
+    if (!patch?.meta.changes)
       throw new ApiError("stale_base", "作業中のタスクか追加指示を確認してください");
+    if (changedTask) {
+      await recomputeTaskState(c.env, lease.task_id);
+      await recomputeTaskState(c.env, taskId);
+    }
     const updated = await getLease(db, lease.id);
     if (
       updated.activity_text !== lease.activity_text ||

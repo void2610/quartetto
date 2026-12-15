@@ -192,8 +192,8 @@ export function taskQueries(db: D1Database) {
     if (ids.length === 0) return map;
     const { results } = await db
       .prepare(
-        `SELECT lease_id, payload, created_at FROM events WHERE seq IN (
-           SELECT (SELECT MAX(seq) FROM events WHERE lease_id = l.value AND type = 'worker.status')
+        `SELECT lease_id, payload, created_at FROM events WHERE type='worker.status' AND seq IN (
+           SELECT (SELECT MAX(seq) FROM events WHERE lease_id = l.value AND type IN ('worker.status','lease.acquired'))
            FROM json_each(?) l)`,
       )
       .bind(JSON.stringify(ids))
