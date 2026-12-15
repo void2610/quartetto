@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { MUSE_TOOL_OUT_REL, buildMuseTool } from "./build-muse-tool.js";
 
 // mods/* のソースを生成物へコピーする (MR-01, MR-02)。
@@ -163,7 +164,7 @@ export async function buildAllMods(outRoot: string = ROOT): Promise<string[]> {
 
 export const GENERATED_DIRS = [...TARGETS.map((t) => t.outRel), MUSE_TOOL_OUT_REL];
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const built = await buildAllMods();
   console.log(built.length ? `built: ${built.join(", ")}` : "no mods to build");
 }

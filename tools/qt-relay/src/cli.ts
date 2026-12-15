@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 // qt-relay (6.13, RL-03)。Conductor のコンテナで ssh の ProxyCommand として使う。
 // 使い方: qt-relay connect <host>
 // 共通設定と QT_HUB_TOKEN_FILE (FIX-32)、QT_HUB_TOKEN、HUB_TOKEN を扱う。
@@ -86,7 +87,7 @@ async function main(): Promise<number> {
 }
 
 // シンボリックリンク経由の起動でも一致するよう、実パスで比べる
-const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
+const entryUrl = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : "";
 if (import.meta.url === entryUrl) {
   main().then((code) => process.exit(code));
 }

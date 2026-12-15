@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
-// MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
+// qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
+// MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
+import { pathToFileURL } from "node:url";
 import type { QtReportOwner } from "@quartetto/core/pure/report";
 import { parseApiBody } from "./api.js";
 import {
@@ -319,5 +320,5 @@ export function runCli(argv: string[]): void {
 }
 
 // シンボリックリンク経由の起動でも一致するよう、実パスで比べる
-const entryUrl = process.argv[1] ? `file://${realpathSync(process.argv[1])}` : "";
+const entryUrl = process.argv[1] ? pathToFileURL(realpathSync(process.argv[1])).href : "";
 if (import.meta.url === entryUrl) runCli(process.argv.slice(2));
