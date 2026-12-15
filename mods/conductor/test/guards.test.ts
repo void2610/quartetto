@@ -368,6 +368,10 @@ describe("G-09 / G-11", () => {
   });
   it("package.json のデプロイの script と、前置きの付いた wrangler も verify を通す", async () => {
     const commands = [
+      "./quartetto deploy",
+      "pnpm quartetto deploy console",
+      "./quartetto wrangler hub deploy",
+      "cd apps/hub && ../../quartetto wrangler hub d1 migrations apply DB --remote",
       "pnpm run deploy:console",
       "pnpm deploy:console",
       "pnpm run deploy:hub",
@@ -384,6 +388,8 @@ describe("G-09 / G-11", () => {
       expect((await checkG11(bash(command), ctx()))?.action, command).toBe("deny");
     }
     for (const command of [
+      "./quartetto deploy --dry-run",
+      "./quartetto wrangler console deploy --dry-run",
       "pnpm run deploy-notes",
       "pnpm vitest run test/deploy.test.ts",
       "pnpm --filter @quartetto/console run build",
@@ -443,6 +449,8 @@ describe("G-10 / G-12", () => {
     expect(checkG12(bash("wrangler secret put X"))?.action).toBe("deny");
     expect(checkG12(bash("wrangler secret delete X"))?.action).toBe("deny");
     expect(checkG12(bash("wrangler secret bulk"))?.action).toBe("deny");
+    expect(checkG12(bash("cd . && ./quartetto wrangler hub secret put KEY"))?.action).toBe("deny");
+    expect(checkG12(bash("pnpm exec wrangler deploy --secrets-file file"))?.action).toBe("deny");
     expect(checkToolCallSync(bash("wrangler secret put X"), ctx()).action).toBe("deny");
   });
   it("wrangler secret list は G-12 の対象外", () => {

@@ -8,6 +8,7 @@ import {
   bashCommand,
   commandWords,
   deny,
+  deploymentArgs,
   inputString,
   joinDir,
   splitCommandSegments,
@@ -378,21 +379,14 @@ const DEPLOY_PATTERNS: RegExp[] = [
   /^wrangler\s+rollback(\s|$)/,
 ];
 
-const PNPM_VALUE_FLAGS = new Set(["--filter", "-F", "-C", "--dir"]);
-
-/** npx・pnpm・npm (--filter などのフラグと exec・dlx を含む) の前置きを外した、実際に動くコマンドの語 */
-function deployWords(segment: string): string {
-  const words = commandWords(segment);
-  let i = 0;
-  if (words[0] === "npx") i = 1;
-  else if (words[0] === "pnpm" || words[0] === "npm") {
-    i = 1;
-    while (i < words.length && words[i]?.startsWith("-")) {
-      i += PNPM_VALUE_FLAGS.has(words[i] ?? "") ? 2 : 1;
-    }
-    if (words[i] === "exec" || words[i] === "dlx") i += 1;
-  }
-  return words.slice(i).join(" ");
+function deployWords(segment: string) {
+  const args = deploymentArgs(segment);
+  if (
+    args.includes("--dry-run") &&
+    (args[0]?.startsWith("deploy") || (args[0] === "wrangler" && args[1] === "deploy"))
+  )
+    return "";
+  return args.join(" ");
 }
 
 function isDeploySegment(segment: string): boolean {

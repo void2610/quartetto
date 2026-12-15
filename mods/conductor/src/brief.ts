@@ -2,6 +2,7 @@
 import { DEPLOY_SURFACES } from "@quartetto/core/pure/deploy";
 import type { Caps } from "./caps.js";
 import { deployWaitingText, fetchDeployWaiting, syncDeployments } from "./deploy-gate.js";
+import { deploymentArgs, splitCommandSegments } from "./guard-context.js";
 import { hubGet } from "./hub-client.js";
 import { state } from "./state.js";
 import type { SummaryShape } from "./ui.js";
@@ -18,7 +19,12 @@ interface ActiveLease {
 
 /** コマンドに含まれるデプロイの対象 (hub / console) */
 export function deployTargetsOf(command: string): string[] {
-  return DEPLOY_SURFACES.filter((t) => t.commandRe.test(command)).map((t) => t.name);
+  const commands = splitCommandSegments(command)
+    .map(deploymentArgs)
+    .filter((args) => !args.includes("--dry-run"));
+  return DEPLOY_SURFACES.filter((t) =>
+    commands.some(([cmd]) => cmd !== undefined && t.commandRe.test(cmd)),
+  ).map((t) => t.name);
 }
 
 async function home(caps: Caps): Promise<string> {

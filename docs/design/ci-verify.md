@@ -2,6 +2,8 @@
 
 G-11 は main への push とデプロイの前に `pnpm verify`（型検査・biome・テスト・生成物の確かめ）を通すことを確かめるガードである。実行は GitHub の hosted ランナーで行い、結果は Hub の記録から読む。
 
+`./quartetto deploy` と `./quartetto wrangler hub|console deploy` も同じ検証を受ける。`--dry-run` は配信の記録を更新しない。対象を省略した一括配信では、CLI が実際に配信した側だけを記録する。
+
 ## 選んだ形（この実装）
 
 1. G-11 は push とデプロイの前に、送るコミットの結果を Hub の読み口で1回だけ見る。送るコミットは、push なら refspec の送り元（`git push origin <sha>:main` の `<sha>`。refspec が無ければ HEAD）、デプロイなら HEAD である。確かめは呼び出しの前に走るので、コミットなど HEAD を動かす git の操作（commit・merge・rebase・cherry-pick・revert・reset・pull・am・checkout・switch）と push・デプロイが同じ呼び出しにあれば、verify を見ずに deny する。デプロイとみなすのは、package.json の `deploy`・`deploy:hub`・`deploy:console`（`run`・`--filter` の有無を問わない）、`wrangler deploy`、`wrangler d1 migrations apply --remote`、`wrangler rollback` で、`npx`・`pnpm exec` の前置きがあっても同じに扱う。デプロイは誰が push した sha でも HEAD を確かめるので、Muse が main へ直接 push したコミットも、取り込んでデプロイするときにここで verify を通る。記録が無ければ、そのコミットを一時ブランチ `verify/<sha>` へ push して始め、待たずに deny する（`mods/conductor/src/verify-ci.ts` の `runCiVerify`）。deny の本文には、読み口が passed になってから同じコマンドをやり直すことを書く。
