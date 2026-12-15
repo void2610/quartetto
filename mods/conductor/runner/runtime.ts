@@ -1,16 +1,22 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
-import { basename, dirname } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { profilePath } from "@quartetto/core/pure/connection";
 import type { Caps, HubFetch, ProcessRun } from "../src/caps.js";
 import { museControl } from "./muse.js";
 
 const execute: ProcessRun = async ([command, ...args], opts = {}) => {
   if (!command) throw new Error("実行するコマンドがありません");
   const env = { ...process.env, ...opts.env };
+  // 作業ディレクトリを移った後も、同名の API キーを別の環境から拾わない。
+  const profile = profilePath(process.env);
+  env.QT_CONNECTION_FILE = profile ? resolve(profile) : undefined;
   for (const name of [
-    "QT_CONNECTION_FILE",
+    "QT_ADMIN_TOKEN_FILE",
+    "CLOUDFLARE_API_TOKEN",
+    "QT_PRIVATE_WORDS",
     "QT_REQUEST_TOKEN_FILE",
     "QT_HUB_TOKEN_FILE",
     "QT_RELAY_TOKEN_FILE",

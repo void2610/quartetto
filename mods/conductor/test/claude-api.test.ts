@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { workerConfigProblems } from "@quartetto/core/pure/worker";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { localCaps } from "../runner/runtime.js";
 import { createClaudeApiAdapter, parseClaudeStreamEvents } from "../src/adapters/claude-api.js";
 import { parseHeadlessClaudeEvents } from "../src/adapters/claude-headless.js";
 import type { Caps } from "../src/caps.js";
@@ -256,7 +257,18 @@ describe("claude-api アダプター", () => {
       expect(read()).toBe("legacy");
       writeFileSync(join(base, "providers/provider-a"), "correct");
       expect(read()).toBe("correct");
+      vi.stubEnv("QT_CONNECTION_FILE", join(base, "connection.json"));
+      vi.stubEnv("HOME", home);
+      vi.stubEnv("QT_ADMIN_TOKEN_FILE", "admin");
+      vi.stubEnv("QT_RUNNER_TOKEN_FILE", "runner");
+      vi.stubEnv("CLOUDFLARE_API_TOKEN", "deploy");
+      const runner = localCaps(vi.fn(), "desk");
+      const command = `test -z "$QT_ADMIN_TOKEN_FILE$QT_RUNNER_TOKEN_FILE$CLOUDFLARE_API_TOKEN" || exit 1; ${shell}`;
+      const out = await runner.processRun(["/bin/sh", "-c", command], { cwd: home });
+      expect(out.exitCode).toBe(0);
+      expect(out.stdout).toBe("correct");
     } finally {
+      vi.unstubAllEnvs();
       rmSync(home, { recursive: true, force: true });
     }
   });
