@@ -2,11 +2,29 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { parseProfile, profilePath, resolveConnection } from "@quartetto/core/pure/connection";
+import {
+  connectionKeyState,
+  parseProfile,
+  profilePath,
+  resolveConnection,
+} from "@quartetto/core/pure/connection";
 import { afterEach, expect, it } from "vitest";
 import { connection, readProfile } from "../src/files.js";
 import { installKey, storeProfile } from "../src/profile.js";
 const homes: string[] = [];
+it("招待期限は引き換えるまでだけ有効で、失効は引き換え済みの鍵にも優先する", () => {
+  const time = "2026-12-01T00:00:00Z";
+  const expires = Date.parse(time);
+  const key = { invitation_expires_at: time };
+  expect(connectionKeyState(key, expires - 1)).toBe("招待中");
+  expect(connectionKeyState(key, expires)).toBe("期限切れ");
+  expect(connectionKeyState({ ...key, redeemed_at: time }, expires + 1)).toBe("有効");
+  expect(connectionKeyState({ ...key, redeemed_at: time, revoked_at: time }, expires + 1)).toBe(
+    "失効",
+  );
+  expect(connectionKeyState({ ...key, revoked_at: time }, expires - 1)).toBe("失効");
+});
+
 function home() {
   const dir = mkdtempSync(join(tmpdir(), "qt-connection-"));
   homes.push(dir);

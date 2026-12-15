@@ -1,5 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { type ConnectionRole, connectionUrl, tokenVariable } from "@quartetto/core/pure/connection";
+import {
+  type ConnectionRole,
+  connectionKeyState,
+  connectionUrl,
+  tokenVariable,
+} from "@quartetto/core/pure/connection";
 import { isSlug } from "@quartetto/core/pure/ids";
 import { connection, readProfile, requireHost } from "./files.js";
 import {
@@ -167,13 +172,7 @@ export async function list(env: Env) {
       .map((item) => {
         const value = object(item);
         const { device, role, id } = identity(value);
-        const state = value.revoked_at
-          ? "失効"
-          : value.redeemed_at
-            ? "有効"
-            : Date.parse(String(value.invitation_expires_at)) <= Date.now()
-              ? "期限切れ"
-              : "招待中";
+        const state = connectionKeyState(value);
         const created = new Date(String(value.created_at)).toISOString();
         return `${id}\t${device}\t${role}\t${state}\t${created}`;
       })

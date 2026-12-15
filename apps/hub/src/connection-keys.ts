@@ -1,4 +1,4 @@
-import type { ConnectionRole } from "@quartetto/core/pure/connection";
+import type { ConnectionKeyInfo, ConnectionRole } from "@quartetto/core/pure/connection";
 import { sha256Hex } from "./auth.js";
 import { now } from "./db/helpers.js";
 import type { Env } from "./env.js";
@@ -9,15 +9,6 @@ export interface ConnectionKey {
   id: string;
   device: string;
   role: ConnectionRole;
-}
-interface KeyRecord {
-  id: string;
-  device: string;
-  role: ConnectionRole;
-  created_at: string;
-  redeemed_at: string | null;
-  revoked_at: string | null;
-  invitation_expires_at: string;
 }
 
 const META = "id,device,role,created_at,redeemed_at,revoked_at,invitation_expires_at";
@@ -62,7 +53,7 @@ export async function redeemDevice(db: D1Database, authorization: string | undef
     WHERE invitation_hash=? AND revoked_at IS NULL AND redeemed_at IS NULL AND invitation_expires_at>?
     RETURNING id,role,device`)
     .bind(await sha256Hex(token), ts, await sha256Hex(code), ts)
-    .first<Pick<KeyRecord, "id" | "role" | "device">>();
+    .first<Pick<ConnectionKeyInfo, "id" | "role" | "device">>();
   if (!row) throw invalid();
   return { ...row, token };
 }
@@ -71,14 +62,14 @@ export async function findDevice(db: D1Database, hash: string): Promise<Connecti
   const row = await db
     .prepare("SELECT id,device,role FROM connection_keys WHERE key_hash=? AND revoked_at IS NULL")
     .bind(hash)
-    .first<Pick<KeyRecord, "id" | "role" | "device">>();
+    .first<Pick<ConnectionKeyInfo, "id" | "role" | "device">>();
   return row ? { kind: "connection_key", ...row } : null;
 }
 
 export async function listDevices(db: D1Database) {
   const { results } = await db
     .prepare(`SELECT ${META} FROM connection_keys ORDER BY created_at DESC,id`)
-    .all<KeyRecord>();
+    .all<ConnectionKeyInfo>();
   return results;
 }
 
@@ -87,7 +78,7 @@ export async function revokeDevice(env: Env, id: string) {
     `UPDATE connection_keys SET revoked_at=COALESCE(revoked_at,?),invitation_hash=NULL,key_hash=NULL WHERE id=? RETURNING ${META}`,
   )
     .bind(now(), id)
-    .first<KeyRecord>();
+    .first<ConnectionKeyInfo>();
   if (!row) throw notFound("connection");
   if (row.role === "relay" && row.redeemed_at && env.RELAY_HUB) {
     const response = await env.RELAY_HUB.getByName(row.device).fetch(
