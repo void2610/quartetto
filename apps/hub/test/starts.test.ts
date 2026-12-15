@@ -198,6 +198,7 @@ it("発行元と起動直後の Runner を終了しても、同じ Codex を引�
   let interrupt: ChildProcess | undefined;
   let interruptAt = "running";
   let failContext = false;
+  let loseDelivery = true;
   const server = createServer(async (req, res) => {
     let data = "";
     for await (const chunk of req) data += chunk;
@@ -225,6 +226,11 @@ it("発行元と起動直後の Runner を終了しても、同じ Codex を引�
       },
       env,
     );
+    if (loseDelivery && req.url?.endsWith("/instructions/result") && response.ok) {
+      loseDelivery = false;
+      res.destroy();
+      return;
+    }
     res.writeHead(response.status);
     res.end(await response.text());
   });
@@ -245,14 +251,23 @@ it("発行元と起動直後の Runner を終了しても、同じ Codex を引�
     await writeFile(
       join(home, ".local/bin/qt-test-codex"),
       `#!/bin/sh
-echo start >> "$HOME/starts"
-cat > "$HOME/brief"
-i=0
-while [ ! -e "$HOME/done" ] && [ "$i" -lt 300 ]; do i=$((i+1)); sleep 0.1; done
+echo '{"type":"thread.started","thread_id":"same-session"}'
+if [ "$2" = resume ]; then
+  [ "$3" = same-session ] || exit 82
+  echo resume >> "$HOME/turns"
+  summary=$(cat)
+else
+  echo start >> "$HOME/starts"
+  cat > "$HOME/brief"
+  summary="最初の報告"
+  echo '{"type":"item.completed","item":{"type":"agent_message","text":"集計しています"}}'
+  i=0
+  while [ ! -e "$HOME/done" ] && [ "$i" -lt 300 ]; do i=$((i+1)); sleep 0.1; done
+fi
 lease=$(sed -n '1s/^QT-LEASE: //p' "$HOME/brief")
 task=$(sed -n '2s/^QT-TASK: //p' "$HOME/brief")
 while [ "$1" != "-o" ] && [ "$#" -gt 0 ]; do shift; done
-printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"確認完了","questions":[],"artifacts":[]}\\n' "$lease" "$task" > "$2"
+printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%s","questions":[],"artifacts":[]}\\n' "$lease" "$task" "$summary" > "$2"
 `,
       { mode: 0o700 },
     );
@@ -305,13 +320,32 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"�
       status: "running",
       external_ref: { runner_request_id: "cli" },
     });
+    const progress = await status();
+    expect(progress).toMatchObject({
+      activity_text: "集計しています",
+      last_activity_at: expect.any(String),
+    });
+    const route = `leases/${claimed.lease_id}/instructions`;
+    const message = { task_id: claimed.task_id, request_id: "cli-1", text: "追加の条件を反映" };
+    expect((await call(route, message)).body.state).toBe("queued");
+    expect((await call(route, message)).body.state).toBe("queued");
+    await poll();
+    expect((await status()).version).toBe(progress.version);
+    expect((await call(route)).body.items).toMatchObject([{ state: "queued" }]);
     await writeFile(join(home, "done"), "");
+    await poll();
+    expect((await call(route)).body.items).toMatchObject([{ state: "delivered" }]);
+    expect(loseDelivery).toBe(false);
+    expect((await status()).lease_id).toBe(claimed.lease_id);
+    expect((await call(route, message)).body.state).toBe("delivered");
     interruptAt = "finished";
     await poll(true);
     expect((await status()).status).toBe("running");
     await rm(join(home, ".local/share/quartetto/codex", claimed.lease_id), { recursive: true });
     await poll();
-    expect(await status()).toMatchObject({ status: "finished", result: { summary: "確認完了" } });
+    expect(await status()).toMatchObject({ status: "finished", result: { summary: message.text } });
+    expect(await readFile(join(home, "turns"), "utf8")).toBe("resume\n");
+    expect((await call(route, { ...message, request_id: "closed" })).status).toBe(409);
     expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
     expect((await call(`leases/${claimed.lease_id}`)).body.status).toBe("released");
     await call("starts", { ...input, request_id: "before-start" }, "dot");

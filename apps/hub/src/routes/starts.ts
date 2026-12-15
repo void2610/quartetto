@@ -1,6 +1,7 @@
 import { generateId, leasePatchSchema } from "@quartetto/core";
 import { activityLine } from "@quartetto/core/pure/console";
 import { SELF_STARTABLE_PROJECTS } from "@quartetto/core/pure/human-origin";
+import { RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { z } from "zod";
 import { now } from "../db/helpers.js";
@@ -165,10 +166,10 @@ async function claim(env: Env, host: string, key: string) {
   if (!project || project.status === "archived") return wait("project_archived");
   const requires = projectDefaultRequires(row.project_id, project.config);
   const candidates = (await computeCandidates(db, requires, row.project_id)).filter(
-    (c) => c.kind === "codex" && c.host_id === host,
+    (c) => c.kind === RUNNER_KIND && c.host_id === host,
   );
   const candidate = candidates.find((c) => c.available);
-  if (!candidate) return wait(candidates[0]?.reason ?? "no_codex_candidate");
+  if (!candidate) return wait(candidates[0]?.reason ?? `no_${RUNNER_KIND}_candidate`);
   const leaseId = generateId("lease");
   const placement = { agentId: candidate.agent_id, providerId: null, hostId: host };
   const acquired = await tryAcquire(db, leaseId, placement, row.project_id, row.task_id, key);
