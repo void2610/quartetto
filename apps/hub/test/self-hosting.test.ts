@@ -1,0 +1,107 @@
+import { execFile } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { Miniflare } from "miniflare";
+import { expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import type { Env } from "../src/env.js";
+import { applyMigrations } from "./read-cost.js";
+
+it("利用者の空の Hub に CLI で端末を登録し、設定を保ったまま AI を増やせる", async () => {
+  const home = await mkdtemp(join(tmpdir(), "qt empty hub-"));
+  const dir = join(home, ".config/quartetto");
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {}",
+    d1Databases: { DB: "fresh" },
+  });
+  const db = await mf.getD1Database("DB");
+  const env = { DB: db, START_RUNNER_HOST: "desk" } as unknown as Env;
+  const app = createApp();
+  const server = createServer(async (req, res) => {
+    let data = "";
+    for await (const chunk of req) data += chunk;
+    const response = await app.request(
+      `http://${req.headers.host}${req.url}`,
+      {
+        method: req.method,
+        headers: {
+          Authorization: req.headers.authorization ?? "",
+          "Content-Type": "application/json",
+          "If-None-Match": req.headers["if-none-match"] ?? "",
+        },
+        body: data || undefined,
+      },
+      env,
+    );
+    res.writeHead(response.status);
+    res.end(await response.text());
+  });
+  try {
+    await applyMigrations(db);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("テスト用アドレスがありません");
+    const hub = `http://127.0.0.1:${address.port}`;
+    const run = async (...args: string[]) => {
+      const result = await promisify(execFile)(
+        process.execPath,
+        ["--import", "tsx", "tools/instance/src/cli.ts", ...args],
+        { cwd: resolve("../.."), env: { HOME: home, PATH: process.env.PATH } },
+      );
+      const text = result.stdout + result.stderr;
+      expect(text).not.toMatch(/qti_|qtd_|[a-f0-9]{64}/);
+      return text;
+    };
+    await run("init", "--hub", hub, "--repo", "test-team/fork");
+    env.HUB_TOKEN = (await readFile(join(dir, "private/admin"), "utf8")).trim();
+    expect(await run("setup")).toContain("端末鍵 4 件");
+    const keys = async () =>
+      await db.prepare("SELECT id,role FROM connection_keys ORDER BY id").all();
+    const before = await keys();
+    expect(before.results).toHaveLength(4);
+    await db.prepare("UPDATE agents SET sort_order=77,enabled=0 WHERE id='claude'").run();
+    expect(await run("setup", "--agents", "claude,codex")).toContain("新規登録 2 件");
+    expect(await run("setup", "--agents", "claude,codex")).toContain("新規登録 0 件");
+    expect((await keys()).results).toEqual(before.results);
+    expect(
+      await db.prepare("SELECT sort_order,enabled FROM agents WHERE id='claude'").first(),
+    ).toEqual({ sort_order: 77, enabled: 0 });
+    const token = async (role: string) => (await readFile(join(dir, "keys", role), "utf8")).trim();
+    const report = await app.request(
+      "/v1/relay/desk/report",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${await token("relay")}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          labels: ["tool:codex", "reach:ssh"],
+          tools: { codex: ["/usr/bin/codex"] },
+        }),
+      },
+      env,
+    );
+    expect(report.ok).toBe(true);
+    const endpoint = "/v1/candidates?project_id=quartetto";
+    const request = (role: string) =>
+      token(role).then((auth) =>
+        app.request(endpoint, { headers: { Authorization: `Bearer ${auth}` } }, env),
+      );
+    expect((await request("request")).ok).toBe(false);
+    const snapshot = await (await request("hub")).json<{ candidates: unknown[] }>();
+    expect(snapshot.candidates).toContainEqual(
+      expect.objectContaining({ agent_id: "codex", host_id: "desk", available: true }),
+    );
+  } finally {
+    server.close();
+    await mf.dispose();
+    await rm(home, { recursive: true, force: true });
+  }
+}, 30000);

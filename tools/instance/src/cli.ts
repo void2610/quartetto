@@ -1,5 +1,6 @@
 import { init, paths, readInstance } from "./config.js";
 import { deploy } from "./deploy.js";
+import { setup } from "./setup.js";
 import { localHub, withWorker, workerConfig } from "./wrangler.js";
 
 const usage = `Quartetto
@@ -9,7 +10,7 @@ const usage = `Quartetto
     Console を使うときは --access-team チーム名 --access-aud AUD を指定します。
     既存の Hub は --existing --hub URL、配信もする場合は --account ID --database-id UUID を指定します。
     --name で Worker 名の接頭辞を変更できます（既定は quartetto）。
-  ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信\n  ./quartetto dev [--migrate-only]  ローカルの D1 と Hub\n  ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行\n  設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
+  ./quartetto setup [--agents claude,codex] [--project owner/name]  端末と AI の初期登録\n  ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信\n  ./quartetto dev [--migrate-only]  ローカルの D1 と Hub\n  ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行\n  設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
 
 async function run([action, ...args]: string[]) {
   const env = process.env;
@@ -23,6 +24,7 @@ async function run([action, ...args]: string[]) {
   }
   if (action === "dev" && (!args.length || (args.length === 1 && args[0] === "--migrate-only")))
     return localHub(env, args.length === 1);
+  if (action === "setup") return setup(env, args);
   if (action === "deploy") return deploy(env, args);
   const [target, ...rest] = args;
   if (action === "wrangler" && (target === "hub" || target === "console") && rest.length) {
