@@ -31,6 +31,10 @@ API キーや接続鍵は指示に書かず、端末の鍵ファイルに置く�
 
 `./quartetto dev` は設定ディレクトリの `dev-state/` に D1 を用意し、マイグレーションを適用してループバックアドレスだけで待ち受ける。`--migrate-only` は D1 の準備だけを行う。ローカルのサービス名は `connection.json` のパスから決まる。別の環境を並行して起動する場合は、プロファイルの保存先と待ち受けポートを両方分ける。開発用の Hub に管理鍵を渡すファイルはプロセスが終了した時点で消す。
 
+ローカルの Console は開発時専用の入口を使う。
+起動ごとに別の `.localhost` ドメインと署名鍵を使い、最初のログイン時と API 呼び出し時に JWT を検証する。
+本番の Console はローカル専用の Cookie を認証に使わない。
+
 ## 配信の設定
 
 `apps/` 内の `wrangler.toml` はローカル用。`./quartetto wrangler hub …` と `./quartetto wrangler console …` は、配信設定を実行ごとに作り、終了時に消す。D1 の ID と Worker 名は `instance.json` から決める。Console のサービスバインディングは同じインスタンスの Hub だけを指す。Console の配信には Access のチームドメインと AUD が必要。スモークテストはローカルの Console から設定済みの Hub に接続する。
