@@ -3,6 +3,7 @@ import type { CliInputProtocol } from "./cli-channel.js";
 export interface RpcDriver {
   command: string;
   flags?: readonly string[];
+  environment?: Record<string, string>;
   program: string;
   defaultModel?: string;
   deferredReceipt?: boolean;
@@ -86,6 +87,12 @@ export const RPC_CLIENT = String.raw`class RpcClient:
             return "CLI の認証が必要です"
         return method + " に失敗しました"
 
+    def rejected(self, method, key, error):
+        if key is not None:
+            self.ack(key, False)
+        else:
+            self.finish(self.failure(method,error))
+
     def receive(self, msg):
         if "method" in msg:
             if "id" in msg:
@@ -99,10 +106,7 @@ export const RPC_CLIENT = String.raw`class RpcClient:
             return
         method, callback, key = request
         if msg.get("error") is not None:
-            if key is not None:
-                self.ack(key, False)
-            else:
-                self.finish(self.failure(method,msg["error"]))
+            self.rejected(method,key,msg["error"])
         elif "result" in msg:
             callback(msg["result"] or {})
 

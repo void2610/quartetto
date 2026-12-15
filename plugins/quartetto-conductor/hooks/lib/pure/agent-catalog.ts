@@ -30,7 +30,7 @@ const headless = {
   model: "config",
   reuse: true,
   interrupt: false,
-  send: "after_turn",
+  send: "midway",
   approval: false,
   publish: false,
 } as const;
@@ -84,7 +84,7 @@ export const AGENT_CATALOG = {
       api_key_file: api.api_key_file,
       model: cli.model,
     },
-    profile: { ...headless, hostFolder: true, model: "api", send: "midway" },
+    profile: { ...headless, hostFolder: true, model: "api" },
   },
   muse: {
     label: "Muse",
@@ -119,7 +119,7 @@ export const AGENT_CATALOG = {
     label: "Codex",
     logo: "codex",
     usage: { poolId: "chatgpt-subscription", measureEveryMs: 5 * 60_000 },
-    profile: { ...headless, hostFolder: true, send: "midway" },
+    profile: { ...headless, hostFolder: true },
   },
 } as const satisfies Record<string, Definition>;
 

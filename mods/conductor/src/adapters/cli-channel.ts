@@ -30,6 +30,7 @@ export function channelInput(
       ? {
           rpc: {
             argv: [rpc.command, ...(rpc.flags ?? [])],
+            environment: rpc.environment,
             model: model ?? rpc.defaultModel,
             resume,
           },
@@ -61,7 +62,7 @@ async def run():
     argv = [sys.argv[2], *rpc["argv"]] if rpc else sys.argv[2:]
     process = await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-        cwd=workdir, start_new_session=True, limit=64*1024*1024)
+        cwd=workdir, env={**os.environ, **(rpc or {}).get("environment",{})}, start_new_session=True, limit=64*1024*1024)
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, asyncio.current_task().cancel)
