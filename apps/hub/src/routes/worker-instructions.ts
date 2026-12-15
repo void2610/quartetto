@@ -9,6 +9,7 @@ import {
   enqueueInstruction,
   instructionBody,
   instructionsFor,
+  pendingReceiptIds,
   recordDelivery,
   resultBody,
   sealBody,
@@ -62,8 +63,15 @@ export function instructionRoutes() {
     const input = claimBody.parse(await c.req.json().catch(() => null));
     const lease = c.req.param("id");
     await authorizeReceiver(c.env, c.get("principal"), lease, input);
-    const item = await claimInstruction(c.env.DB, lease, input);
+    const observe = c.req.query("receipts");
+    const item = observe === "only" ? null : await claimInstruction(c.env.DB, lease, input);
     if (item) await notifyConsoleView(c.env);
+    // 配送 ID は所有者にだけ渡す。送信済みの本文を再度起動元に渡さない。
+    if (observe === "1" || observe === "only")
+      return c.json({
+        item,
+        receipts: item ? [] : await pendingReceiptIds(c.env.DB, lease, input.task_id),
+      });
     return c.json({ item });
   });
   app.post("/leases/:id/instructions/result", async (c) => {

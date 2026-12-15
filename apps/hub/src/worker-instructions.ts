@@ -28,7 +28,7 @@ export const claimBody = receiver.extend({
 });
 export const resultBody = receiver.extend({
   delivery_id: z.string().uuid(),
-  state: z.enum(["delivered", "failed", "unknown"]),
+  state: z.enum(["sending", "delivered", "failed", "unknown"]),
   detail: z.string().max(300).optional(),
 });
 export const sealBody = receiver.extend({
@@ -108,11 +108,11 @@ export async function claimInstruction(
   const [, claimed] = await db.batch([
     db
       .prepare(`UPDATE worker_instructions SET state='unknown',detail='送信結果を確認できませんでした',updated_at=?
-      WHERE lease_id=? AND task_id=? AND state='sending' AND updated_at<=?`)
+      WHERE lease_id=? AND task_id=? AND state='sending' AND receipt_pending=0 AND updated_at<=?`)
       .bind(ts, leaseId, input.task_id, cutoff),
     db
       .prepare(`UPDATE worker_instructions SET state='sending',delivery_id=?,updated_at=?
-      WHERE seq=(SELECT seq FROM worker_instructions WHERE lease_id=? AND state IN ('queued','sending') ORDER BY seq LIMIT 1)
+      WHERE seq=(SELECT seq FROM worker_instructions WHERE lease_id=? AND state IN ('queued','sending') AND receipt_pending=0 ORDER BY seq LIMIT 1)
       AND state='queued' AND task_id=? AND (timing='midway' OR ?=1) AND (? IS NULL OR request_id=?)
       AND EXISTS (SELECT 1 FROM leases l JOIN tasks t ON l.task_id=t.id WHERE l.id=? AND t.id=?
         AND (? IS NULL OR l.instruction_revision=?) AND ${open}) RETURNING ${fields},delivery_id`)
@@ -133,6 +133,15 @@ export async function claimInstruction(
   return (claimed?.results[0] as unknown as ClaimedInstruction | undefined) ?? null;
 }
 
+export async function pendingReceiptIds(db: D1Database, leaseId: string, taskId: string) {
+  const rows = await db
+    .prepare(`SELECT delivery_id FROM worker_instructions
+    WHERE lease_id=? AND task_id=? AND receipt_pending=1 AND state='sending' ORDER BY seq LIMIT 32`)
+    .bind(leaseId, taskId)
+    .all<{ delivery_id: string }>();
+  return rows.results.map((row) => row.delivery_id);
+}
+
 export async function recordDelivery(
   db: D1Database,
   leaseId: string,
@@ -140,9 +149,9 @@ export async function recordDelivery(
 ) {
   const keys = [leaseId, input.task_id, input.delivery_id];
   const row = await db
-    .prepare(`UPDATE worker_instructions SET state=?,detail=?,updated_at=?
+    .prepare(`UPDATE worker_instructions SET state=?,detail=?,receipt_pending=?,updated_at=?
     WHERE lease_id=? AND task_id=? AND delivery_id=? AND state='sending' RETURNING ${fields}`)
-    .bind(input.state, input.detail ?? null, now(), ...keys)
+    .bind(input.state, input.detail ?? null, input.state === "sending" ? 1 : 0, now(), ...keys)
     .first<WorkerInstruction>();
   if (row) return row;
   const prior = await db
