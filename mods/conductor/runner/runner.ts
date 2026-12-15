@@ -143,12 +143,13 @@ async function runPass(
     const run = await observeRun(caps, hubUrl, ctx, adapter, { running: exit === null, cancelled });
     if (!run) return;
     const { status, instruction } = run;
-    if (instruction?.state === "delivered") {
+    if (instruction?.state === "delivered" || instruction?.state === "sending") {
       const resumed = await inspect(row, caps.processRun);
       return report(row, "running", {
         external_ref: resumed.ref,
         activity: {
-          activity_text: "追加指示を渡しました",
+          activity_text:
+            instruction.state === "sending" ? "追加指示の受領を確認中" : "追加指示を渡しました",
           last_activity_at: new Date().toISOString(),
         },
       });

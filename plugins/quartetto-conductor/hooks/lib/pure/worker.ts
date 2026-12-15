@@ -3,6 +3,7 @@ import { LEGACY_CONFIG } from "./agent-catalog.js";
 import { isAgentConfigKey } from "./agents-hosts.js";
 import type { AutoPermissionApproval } from "./permission-approval.js";
 import type { QtReport } from "./report.js";
+import type { DeliveryResult } from "./worker-instruction.js";
 import {
   WORKER_PROFILES,
   type WorkerKind,
@@ -343,6 +344,14 @@ export interface AgentAdapter {
   ): Promise<{ external_ref: Record<string, unknown> }>;
   status(lease: LeaseWithContext): Promise<ExecStatus>;
   send(lease: LeaseWithContext, text: string): Promise<void>;
+  delivery?: {
+    send(
+      lease: LeaseWithContext,
+      text: string,
+      deliveryId: string,
+    ): Promise<"delivered" | "sending">;
+    receipt(lease: LeaseWithContext, deliveryId: string): Promise<DeliveryResult | "sending">;
+  };
   // 押したカードの種類とボタンを返すのは、Hub の記録に写すため
   approve?(
     lease: LeaseWithContext,

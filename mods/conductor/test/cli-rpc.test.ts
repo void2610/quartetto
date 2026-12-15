@@ -8,6 +8,7 @@ const spec = {
   ...codexSpec,
   input: rpcInput({
     command: "test-rpc",
+    deferredReceipt: true,
     program: String.raw`class Driver(RpcClient):
     def start(self):
         self.call("start",{},lambda result:self.open())
@@ -51,3 +52,27 @@ it.each(["ok", "refused", "lost"])(
   },
   15000,
 );
+
+it("応答前に送信元が離れても同じ配送を二重に渡さず、終了後に結果を照合する", async () => {
+  await withRpc(
+    spec,
+    String.raw`import time
+response(receive())
+msg=receive()
+time.sleep(1.5)
+response(msg)
+emit(method="done")
+`,
+    async (f) => {
+      const id = "cc98db84-9935-47f0-804e-a4f4a94027af";
+      await f.start();
+      expect(await f.delivery?.send(f.ctx, "条件", id)).toBe("sending");
+      expect(await f.delivery?.receipt(f.ctx, id)).toBe("sending");
+      expect(await f.delivery?.send(f.ctx, "条件", id)).toBe("sending");
+      await f.wait();
+      expect(await f.delivery?.receipt(f.ctx, id)).toBe("delivered");
+      expect(f.trace().filter((row) => row.method === "send")).toHaveLength(1);
+      expect(f.read("events.jsonl")).not.toContain(id);
+    },
+  );
+}, 15000);

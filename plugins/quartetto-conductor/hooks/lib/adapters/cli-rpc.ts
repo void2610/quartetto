@@ -5,6 +5,7 @@ export interface RpcDriver {
   flags?: readonly string[];
   program: string;
   defaultModel?: string;
+  deferredReceipt?: boolean;
 }
 
 export function rpcInput(rpc: RpcDriver): CliInputProtocol {

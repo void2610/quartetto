@@ -81,22 +81,51 @@ export async function deliverInstruction(
     lease.instruction_closed === true
   )
     return null;
-  if (
-    status.approval_waiting ||
-    !canDeliverInstruction(
+  const canSend =
+    !status.approval_waiting &&
+    canDeliverInstruction(
       sessionInstructionTiming(WORKER_PROFILES[adapter.kind], lease.external_ref),
       status.state,
-    )
-  )
-    return null;
+    );
+  const tracked = lease.external_ref?.live_input ? adapter.delivery : undefined;
+  if (!canSend && !tracked) return null;
   const base = path(lease);
-  const { item } = (await hubPost(caps.fetch, hubUrl, `${base}/claim`, {
+  const query = tracked ? (canSend ? "?receipts=1" : "?receipts=only") : "";
+  const { item, receipts } = (await hubPost(caps.fetch, hubUrl, `${base}/claim${query}`, {
     ...receiver(lease),
     turn_ended: status.state !== "working",
     request_id: specific,
     revision: specific ? undefined : lease.instruction_revision,
-  })) as { item: ClaimedInstruction | null };
-  if (!item) return null;
+  })) as { item: ClaimedInstruction | null; receipts?: string[] };
+  const record = (delivery_id: string, state: DeliveryResult | "sending", detail?: string) => {
+    // 通信断の再試行は受領結果だけに限り、アダプターへの送信は繰り返さない。
+    const result = () =>
+      hubPost(caps.fetch, hubUrl, `${base}/result`, {
+        ...receiver(lease),
+        delivery_id,
+        state,
+        detail,
+      }) as Promise<WorkerInstruction>;
+    return result().catch(result);
+  };
+  if (!item) {
+    if (!specific && tracked) {
+      for (const id of receipts ?? []) {
+        const state = await tracked.receipt(ctx, id);
+        if (state !== "sending")
+          return record(
+            id,
+            state,
+            state === "unknown"
+              ? "CLI からの受領を確認できません"
+              : state === "failed"
+                ? "CLI が追加指示を拒否しました"
+                : undefined,
+          );
+      }
+    }
+    return null;
+  }
   if (
     item.lease_id !== lease.id ||
     item.task_id !== lease.task_id ||
@@ -105,10 +134,16 @@ export async function deliverInstruction(
   ) {
     throw new HubRequestError(409, "stale_base", "追加指示の宛先が一致しません");
   }
-  let state: DeliveryResult = "delivered";
+  let state: DeliveryResult | "sending" = "delivered";
   let detail: string | undefined;
   try {
-    await adapter.send(ctx, item.text);
+    if (!canSend) throw new InstructionRejected("作業中は追加指示を送れません");
+    if (tracked && receipts) {
+      if ((await tracked.send(ctx, item.text, item.delivery_id)) === "sending") {
+        state = "sending";
+        detail = "CLI の応答を待っています";
+      }
+    } else await adapter.send(ctx, item.text);
   } catch (error) {
     state = error instanceof InstructionRejected ? "failed" : "unknown";
     detail =
@@ -117,15 +152,7 @@ export async function deliverInstruction(
         : "送信結果を確認できません。会話の履歴を確認してください";
   }
   if (state !== "failed") await onDispatch?.(caps.fetch, hubUrl, lease);
-  // 通信断の再試行は受領結果だけに限り、アダプターへの送信は繰り返さない。
-  const result = () =>
-    hubPost(caps.fetch, hubUrl, `${base}/result`, {
-      ...receiver(lease),
-      delivery_id: item.delivery_id,
-      state,
-      detail,
-    }) as Promise<WorkerInstruction>;
-  return result().catch(result);
+  return record(item.delivery_id, state, detail);
 }
 
 export async function enqueueInstruction(
