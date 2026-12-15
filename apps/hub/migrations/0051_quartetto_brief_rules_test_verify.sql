@@ -41,4 +41,4 @@ SET config = json_set(
     )
   ))
 )
-WHERE id = 'quartetto' OR repo = 'sample-team/quartetto';
+WHERE id = 'quartetto';
