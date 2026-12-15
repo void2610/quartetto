@@ -202,6 +202,14 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
   return view(await find(db, key));
 }
 
+function workerState(update: z.infer<typeof report>) {
+  if (update.status === "running") return "working";
+  if (update.status !== "held") return update.status;
+  const state = update.result?.state;
+  // 所有を確認できないプロセスは、入力すれば再開できるとは限らない。
+  return state === "usage_limited" || state === "needs_input" ? state : "held";
+}
+
 async function record(env: Env, host: string, key: string, update: z.infer<typeof report>) {
   const db = env.DB;
   const row = await find(db, key);
@@ -242,6 +250,7 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
     SELECT ?,?,?,?,? WHERE ${condition}`)
       .bind(row.task_id, row.lease_id, type, JSON.stringify(payload), ts, ...params);
   const reason = update.reason ?? null;
+  const state = workerState(update);
   const onlyActivity =
     update.status === "running" &&
     row.status === "running" &&
@@ -274,17 +283,22 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
       ? []
       : [
           event("worker.status", {
-            state:
-              update.status === "running"
-                ? "working"
-                : update.status === "held"
-                  ? "needs_input"
-                  : update.status,
-            reason,
-            report_status: update.result?.status,
+            state,
+            report_status: update.status === "finished" ? update.result?.status : undefined,
           }),
         ]),
-    ...(terminal ? [event("lease.released", { reason })] : []),
+    ...(terminal
+      ? [
+          event("lease.released", {
+            reason:
+              update.status === "finished"
+                ? null
+                : reason === "task_cancelled"
+                  ? "cancelled"
+                  : "failed",
+          }),
+        ]
+      : []),
     db
       .prepare(
         `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+1,updated_at=? WHERE ${guard}`,

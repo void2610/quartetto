@@ -116,11 +116,13 @@ function prNumberOf(ref: string): string | null {
  */
 export function taskNowLine(
   task: Pick<ConsoleTaskItem, "status" | "data">,
-  leases: readonly Pick<ConsoleLeaseItem, "status">[],
+  leases: readonly (Pick<ConsoleLeaseItem, "status"> &
+    Partial<Pick<ConsoleLeaseItem, "latest_worker_status">>)[],
   artifacts: readonly Pick<ConsoleArtifactItem, "kind" | "ref" | "state">[],
   workerName: string | null,
 ): string {
-  const working = leases.some((l) => l.status === "active");
+  const active = leases.filter((l) => l.status === "active");
+  const working = active.length > 0;
   const openPrs = artifacts
     .filter((a) => a.kind === "pr" && a.state !== "merged" && a.state !== "closed")
     .map((a) => prNumberOf(a.ref))
@@ -143,7 +145,21 @@ export function taskNowLine(
     case "interrupted":
       return "Worker が済まずに外れました（Conductor が次を決めます）";
   }
-  if (working) return `${workerName ?? "Worker"} が作業しています`;
+  if (active.length > 1) return "複数の Worker が担当しています";
+  const name = workerName ?? "Worker";
+  switch (active[0]?.latest_worker_status) {
+    case "needs_input":
+      return `${name} が返事を待っています`;
+    case "usage_limited":
+      return `${name} が利用上限に達しました`;
+    case "held":
+      return `${name} の作業を保留しています`;
+    case "failed":
+      return `${name} の作業が失敗しました`;
+    case "finished":
+      return `${name} が作業を終えました`;
+  }
+  if (working) return `${name} が作業しています`;
   if (task.status === "in_progress") return "担当の Worker はいません（閉じています）";
   return "まだ誰も手を付けていません";
 }
@@ -212,6 +228,7 @@ export function taskStatusLabel(status: string): string {
 export const WORKER_STATUS_LABELS: Record<string, string> = {
   working: "作業中",
   needs_input: "入力待ち",
+  held: "保留中",
   usage_limited: "使用量の上限",
   finished: "完了",
   failed: "失敗",

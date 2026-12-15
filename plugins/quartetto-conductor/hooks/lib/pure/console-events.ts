@@ -42,6 +42,7 @@ const payloadString = (payload: Record<string, unknown>, key: string): string | 
  */
 /** lease を返した理由 (exec-tools が書く) を人の言葉にする */
 export function leaseReleaseReasonText(reason: string): string {
+  if (reason === "failed") return "作業に失敗しました";
   if (reason === "closed") return "作業を終えて閉じました";
   if (reason === "stopped") return "済む前に止めて閉じました";
   if (reason === "cancelled") return "取り消しました";
@@ -116,6 +117,8 @@ export function describeRecentEvent(
           title: `${taskName}入力待ち`,
           desc: where,
         };
+      case "held":
+        return { ...base, tone: "amber", icon: "info", title: `${taskName}保留中`, desc: where };
       case "usage_limited":
         return {
           ...base,

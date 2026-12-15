@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
+import { leaseChip } from "./lease-activity.js";
 import { ProjectMark } from "./project-mark.js";
 import { isConductorLeaseOf } from "./resource-status.js";
 import { projectDisplayName, relativeText } from "./view.js";
@@ -128,39 +129,11 @@ export function leaseTaskTitle(snapshot: ConsoleSnapshot, lease: ConsoleLeaseIte
 
 /** 作業中の状態チップ。手本の文言 (要対応) で出す */
 function RdWorkerChip({ lease }: { lease: ConsoleLeaseItem }) {
-  const state = lease.latest_worker_status;
-  if (state === "needs_input")
-    return (
-      <span className="chip chip-amber">
-        <span className="dot" />
-        要対応
-      </span>
-    );
-  if (state === "failed")
-    return (
-      <span className="chip chip-red">
-        <span className="dot" />
-        失敗
-      </span>
-    );
-  if (state === "finished")
-    return (
-      <span className="chip chip-green">
-        <span className="dot" />
-        完了
-      </span>
-    );
-  if (state === "usage_limited")
-    return (
-      <span className="chip chip-amber">
-        <span className="dot" />
-        使用量の上限
-      </span>
-    );
+  const chip = leaseChip(lease);
   return (
-    <span className="chip chip-blue">
+    <span className={`chip ${chip.tone}`}>
       <span className="dot" />
-      作業中
+      {lease.latest_worker_status === "needs_input" ? "要対応" : chip.label}
     </span>
   );
 }
@@ -272,6 +245,8 @@ function resourceEventLine(
         };
       case "failed":
         return { title: `${name} が失敗しました`, icon: <X size={16} />, tone: "red" };
+      case "held":
+        return { title: `${name} の作業を保留しています`, icon: <Moon size={16} />, tone: "amber" };
       case "usage_limited":
         return {
           title: `${name} が使用量の上限で止まっています`,

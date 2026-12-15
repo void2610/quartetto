@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
+import { taskQueries } from "../src/console-tasks.js";
 import type { Env } from "../src/env.js";
 import { projectBody } from "./fixtures.js";
 import { applyMigrations } from "./read-cost.js";
@@ -231,11 +232,30 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
       })
     ).status,
   ).toBe(400);
+  const detail = () => taskQueries(env.DB).task(a.body.task_id);
   expect((await report("held")).status).toBe(200);
+  expect((await detail()).leases[0]?.latest_worker_status).toBe("held");
+  for (const [i, state] of ["usage_limited", "needs_input"].entries()) {
+    const res = await call(`${runner}example/report`, {
+      lease_id,
+      version: version + i + 1,
+      status: "held",
+      reason: "診断専用の内容",
+      result: { state },
+    });
+    expect(res.status).toBe(200);
+    const task = await detail();
+    expect(task.leases[0]?.latest_worker_status).toBe(state);
+    expect(JSON.stringify(task.events)).not.toContain("診断専用の内容");
+  }
   expect((await report("failed")).status).toBe(409);
   expect((await claim()).body.start).toBeNull();
   expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
-  expect((await report("failed", version + 1)).status).toBe(200);
+  expect((await report("failed", version + 3)).status).toBe(200);
+  expect((await detail()).task.status).toBe("waiting");
+  expect((await detail()).events.find((e) => e.type === "lease.released")?.payload).toEqual({
+    reason: "failed",
+  });
   expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
   expect((await call("starts", input, "dot")).body.status).toBe("failed");
   expect((await claim()).body.start).toBeNull();
