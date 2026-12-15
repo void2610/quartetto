@@ -1,4 +1,4 @@
-import { limitHandoffOf } from "./pure/agents-hosts.js";
+import { limitHandoffOf } from "./pure/operations.js";
 import { symptomsDetail } from "./acceptance.js";
 import { hubPost } from "./hub-client.js";
 import { threadContent } from "./lease-motion.js";
@@ -55,9 +55,12 @@ export function workerStateDetail(
     const head = (status.report.summary ?? "").split("\n")[0]?.slice(0, 120) ?? "";
     return `（報告 ${status.report.status ?? ""}${head ? `：${head}` : ""}）`;
   }
-  const handoff = status.state === "usage_limited" && agentKind ? limitHandoffOf(agentKind) : null;
+  const handoff =
+    status.state === "usage_limited" && agentKind
+      ? limitHandoffOf(state.operations, agentKind)
+      : null;
   if (handoff) {
-    return `：枠が戻るのを待たず、qt_exec_cancel で閉じ、進み具合を書き添えて続きを同じホストの ${handoff} に渡す（人間の決まり）`;
+    return `：qt_exec_cancel で閉じ、進み具合を書き添えて同じホストの ${handoff} に引き継いでください`;
   }
   return "";
 }

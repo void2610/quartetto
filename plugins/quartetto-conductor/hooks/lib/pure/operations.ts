@@ -1,4 +1,9 @@
+import { AGENT_CATALOG, type AgentKind, publicAgentKind } from "./agent-catalog.js";
+
+type HandoffMap = Partial<Record<Exclude<AgentKind, "conductor">, Exclude<AgentKind, "conductor">>>;
+
 export interface Operations {
+  limit_handoffs?: HandoffMap;
   repository: string;
   runner_owners?: string[];
   github_auth_hosts?: string[];
@@ -36,6 +41,25 @@ export function githubRepository(remote: string): string | null {
   }
 }
 
+export function limitHandoffOf(operations: Operations | undefined, kind: string) {
+  const source = publicAgentKind(kind);
+  return source && source !== "conductor" ? (operations?.limit_handoffs?.[source] ?? null) : null;
+}
+
+function handoffs(value: unknown): HandoffMap | undefined {
+  if (value === undefined) return;
+  const worker = (name: unknown) =>
+    typeof name === "string" && name !== "conductor" && Object.hasOwn(AGENT_CATALOG, name);
+  if (
+    !value ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.entries(value).some(([from, to]) => !worker(from) || !worker(to) || from === to)
+  )
+    throw new Error("limit_handoffs は別の担当種別への対応表です");
+  return value as HandoffMap;
+}
+
 export function parseOperations(value: unknown): Operations {
   const obj = value as Record<string, unknown> | null;
   if (
@@ -43,15 +67,20 @@ export function parseOperations(value: unknown): Operations {
     typeof obj !== "object" ||
     Object.keys(obj).some(
       (key) =>
-        !["repository", "runner_owners", "organizer_environment_id", "github_auth_hosts"].includes(
-          key,
-        ),
+        ![
+          "repository",
+          "runner_owners",
+          "organizer_environment_id",
+          "github_auth_hosts",
+          "limit_handoffs",
+        ].includes(key),
     ) ||
     typeof obj.repository !== "string"
   )
     throw new Error(
-      "operations には repository、runner_owners、organizer_environment_id、github_auth_hosts を指定できます",
+      "operations には repository、runner_owners、organizer_environment_id、github_auth_hosts、limit_handoffs を指定できます",
     );
+  const limits = handoffs(obj.limit_handoffs);
   const owners = obj.runner_owners;
   if (
     owners !== undefined &&
@@ -73,6 +102,7 @@ export function parseOperations(value: unknown): Operations {
     throw new Error("organizer_environment_id が不正です");
   return {
     repository: repositoryName(obj.repository),
+    ...(limits ? { limit_handoffs: limits } : {}),
     ...(trustedHosts ? { github_auth_hosts: [...new Set(trustedHosts)] } : {}),
     ...(owners
       ? { runner_owners: [...new Set(owners.map((owner: string) => owner.toLowerCase()))] }

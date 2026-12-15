@@ -4,7 +4,6 @@ import {
   AGENT_KINDS,
   agentDefinition,
   agentKindLabel,
-  limitHandoffOf,
   localAgentDefaults,
   usesApiProvider,
 } from "../src/pure/agent-catalog.js";
@@ -72,12 +71,11 @@ it("追加のプラグインと整理役の認証方式は実際の起動方法�
     expect(organizerUnavailable(kind, "mac")).toContain("対応していません");
 });
 
-it("提供元のモデルと引き継ぎ先は働き方で決まり、未知の名前は解釈しない", () => {
+it("提供元のモデルは働き方で決まり、未知の名前は解釈しない", () => {
   expect(
     workerOperations("claude-api", { base_url: "https://example.org", model: "test" }),
   ).toMatchObject({ model_source: "config", model: "test" });
   expect(workerOperations("claude-api", {})?.model_source).toBe("work_kind");
-  expect(limitHandoffOf("antigravity")).toBe("muse");
   expect(agentDefinition("toString")).toBeUndefined();
   expect(workerOperations("unknown", {})).toBeNull();
 });
