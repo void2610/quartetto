@@ -40,8 +40,6 @@ import {
   residentStopShell,
 } from "./host-platform.js";
 import {
-  ACTIVITY_EVENTS_LIMIT,
-  ACTIVITY_FALLBACK_LIMITS,
   FALLBACK_EVENTS_LIMITS,
   PERMISSION_EVENTS_LIMIT,
   RESPONSE_EVENTS_LIMIT,
@@ -49,13 +47,13 @@ import {
   isSessionUnreachable,
   isWaitingOnPermission,
   lastResponseText,
-  latestEventActivity,
   pendingPermissionQuestion,
   publishedArtifacts,
   readEventPage,
   responseAndArtifacts,
   unreachableMessage,
   usageLimitedStatus,
+  workingSessionStatus,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 import {
@@ -469,26 +467,10 @@ export function createClaudeLocalAdapter(caps: Caps): AgentAdapter {
       const session = asRecord(await call("get_session", { session_id: sessionId(lease) }));
       const bucket = normalizeBucket(session.status_bucket ?? session.status);
       switch (bucket) {
-        case "working": {
-          // FIX-68: セッションの updated_at は作業中でもほとんど変わらないので、最新の発言の時刻を「最後の動き」にする
-          // あわせて最新の発言の本文を note (いまの作業の1行の元) として返す
-          const read = (kinds: string[]) => (limit: number) =>
-            call("list_events", { session_id: sessionId(lease), kinds, limit });
-          // 画像などの大きな道具の結果が user に入ると上限を超えて読めないので、最後は assistant だけで引く
-          const rawEvents =
-            (await readEventPage(read(["assistant", "user"]), [
-              ACTIVITY_EVENTS_LIMIT,
-              ...ACTIVITY_FALLBACK_LIMITS,
-            ])) ?? (await readEventPage(read(["assistant"]), [ACTIVITY_EVENTS_LIMIT]));
-          const latest = latestEventActivity(rawEvents);
-          const artifacts = publishedArtifacts(rawEvents);
-          return {
-            state: "working",
-            ...(latest.at ? { last_activity_at: latest.at } : {}),
-            ...(latest.text ? { note: latest.text } : {}),
-            ...(artifacts.length > 0 ? { published_artifacts: artifacts } : {}),
-          };
-        }
+        case "working":
+          return workingSessionStatus((kinds, limit) =>
+            call("list_events", { session_id: sessionId(lease), kinds, limit }),
+          );
         case "failed":
           return failedSessionStatus(session);
         case "blocked": {
