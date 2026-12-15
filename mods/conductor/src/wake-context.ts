@@ -17,6 +17,7 @@ export interface ActiveLease {
   project_id: string;
   task_id: string | null;
   acquired_at?: string;
+  instruction_pending?: number;
   host_id?: string | null;
   external_ref?: { work_kind?: string; organizer?: boolean; runner_request_id?: string } | null;
 }

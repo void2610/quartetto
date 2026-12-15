@@ -10,6 +10,12 @@ import { gateFinishedReport } from "./report-ci.js";
 import { recordReportSeen, staleObservation } from "./report-seen.js";
 import { acceptanceRefsFrom } from "./search-guard.js";
 import { state } from "./state.js";
+import {
+  deliverInstruction,
+  hasPending,
+  submitInstruction,
+  supportsInstructions,
+} from "./worker-instructions.js";
 
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
 export async function reportedFinished(caps: Caps, ctx: LeaseWithContext): Promise<boolean> {
@@ -47,10 +53,11 @@ export async function observeWorker(
   hubUrl: string,
   id: string,
   mode: "manual" | "poll",
+  knownLease?: LeaseWithContext["lease"],
 ) {
   const observed_epoch = state.leaseEpoch[id] ?? 0;
   const observed_at = Date.now();
-  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, id);
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, id, undefined, knownLease);
   const adapter =
     mode === "manual" ? adapterFor(caps, ctx) : createAdapter(caps, adapterKindOf(ctx));
   if (isReleased(ctx)) delete state.acceptanceRefs[id];
@@ -60,6 +67,16 @@ export async function observeWorker(
   const stale = () => staleObservation(id, observation);
   // 照会や CI を待つ間に次の指示が届くため、古い報告を登録する前に再確認する
   if (stale()) return null;
+  if (hasPending(ctx.lease)) {
+    const sent = await deliverInstruction(caps, hubUrl, ctx, adapter, raw);
+    if (sent || (raw.state === "finished" && !isReleased(ctx))) {
+      if (mode === "poll") return null;
+      return {
+        ctx,
+        status: { state: "working" as const, note: "追加指示の送信状況を確認しています" },
+      };
+    }
+  }
   const gated = isReleased(ctx) ? raw : await gateFinishedReport(caps, hubUrl, ctx, raw);
   if (stale()) return null;
   const status = { ...gated, observed_epoch, observed_at };
@@ -95,6 +112,7 @@ export async function execNudgeForLease(
   text: string,
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
+  if (hasPending(ctx.lease)) return;
   await adapterFor(caps, ctx).send(ctx, text);
   noteSent(lease.id, new Date(), { stage: false });
 }
@@ -106,7 +124,13 @@ export async function execSendForLease(
   text: string,
 ): Promise<void> {
   const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
-  await adapterFor(caps, ctx).send(ctx, text);
+  const adapter = adapterFor(caps, ctx);
+  if (supportsInstructions(ctx.lease)) {
+    if (hasPending(ctx.lease)) return;
+    await submitInstruction(caps, hubUrl, ctx, adapter, text);
+    return;
+  }
+  await adapter.send(ctx, text);
   await noteSentAndPostWorking(caps.fetch, hubUrl, ctx.lease);
 }
 

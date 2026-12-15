@@ -8,9 +8,17 @@ import { execCancelLease, execCloseLease } from "./exec-close.js";
 import { type Obj, adapterFor, fetchLeaseContext, noteSentAndPostWorking } from "./exec-context.js";
 import { execAssign, execStart } from "./exec-dispatch.js";
 import { isReleased, observeWorker } from "./exec-status.js";
-import { HubRequestError, hubPost } from "./hub-client.js";
+import { HubRequestError, hubGet, hubPost } from "./hub-client.js";
 import { waitForPrimary } from "./primary-wait.js";
 import { toToolResult } from "./tools.js";
+import {
+  enqueueInstruction,
+  instructionHistory,
+  instructionResult,
+  runnerStatus,
+  submitInstruction,
+  supportsInstructions,
+} from "./worker-instructions.js";
 
 export { fetchLeaseContext, adapterFor } from "./exec-context.js";
 export {
@@ -80,12 +88,13 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_send",
     description:
-      "Worker に追加入力を送る。qt_candidates の operations.send が after_turn ならターン終了後に送る。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (operations.approval が true の場合のみ)",
+      "Worker に追加指示を送る。実行中でも受け付け、operations.send が after_turn なら同じ会話の次のターンまで Hub に保存する。再試行には同じ request_id を使う。instruction.state は送信状況であり、指示が反映されたかは結果で確認する。lease が返却済み (released) ならアダプターへは送らずエラーを返す (閉じた時刻と理由、付け直し方つき)。approve: true のときは文章ではなく画面の承認ボタンを押し、deny: true のときは許可しないボタンを押す (operations.approval が true の場合のみ)",
     inputSchema: {
       type: "object",
       properties: {
         lease_id: { type: "string" },
         text: { type: "string" },
+        request_id: { type: "string" },
         approve: { type: "boolean" },
         deny: { type: "boolean" },
       },
@@ -173,6 +182,7 @@ export async function runExecTool(
   hubUrl: string,
   name: string,
   rawInput: Obj,
+  toolUseId?: string,
 ): Promise<unknown> {
   const def = EXEC_TOOLS.find((d) => d.name === name);
   if (!def) return { error: { code: "not_found", message: `未知のツールです: ${name}` } };
@@ -202,10 +212,23 @@ export async function runExecTool(
       case "qt_exec_set_branch":
         return await execSetBranch(caps, hubUrl, input);
       case "qt_exec_status": {
-        const observation = await observeWorker(caps, hubUrl, String(input.lease_id), "manual");
+        const lease = (await hubGet(
+          fetch,
+          hubUrl,
+          `/v1/leases/${String(input.lease_id)}`,
+        )) as LeaseWithContext["lease"];
+        if (lease.external_ref?.runner_request_id) return await runnerStatus(fetch, hubUrl, lease);
+        const observation = await observeWorker(
+          caps,
+          hubUrl,
+          String(input.lease_id),
+          "manual",
+          lease,
+        );
         if (!observation)
           return { state: "working", note: "送った後の新しい段の報告はまだありません" };
-        const { ctx, status } = observation;
+        const { ctx, status: raw } = observation;
+        const status = { ...raw, ...(await instructionHistory(fetch, hubUrl, ctx.lease)) };
         if (isReleased(ctx)) {
           return {
             ...(status as Obj),
@@ -226,7 +249,29 @@ export async function runExecTool(
             },
           };
         }
-        const ctx = await fetchLeaseContext(fetch, hubUrl, String(input.lease_id));
+        const lease = (await hubGet(
+          fetch,
+          hubUrl,
+          `/v1/leases/${String(input.lease_id)}`,
+        )) as LeaseWithContext["lease"];
+        const requestId = typeof input.request_id === "string" ? input.request_id : toolUseId;
+        if (
+          lease.external_ref?.runner_request_id &&
+          !input.approve &&
+          !input.deny &&
+          typeof input.text === "string" &&
+          supportsInstructions(lease)
+        )
+          return instructionResult(
+            await enqueueInstruction(fetch, hubUrl, lease, input.text, requestId),
+          );
+        const ctx = await fetchLeaseContext(
+          fetch,
+          hubUrl,
+          String(input.lease_id),
+          undefined,
+          lease,
+        );
         if (isReleased(ctx)) {
           return {
             error: {
@@ -292,6 +337,10 @@ export async function runExecTool(
             },
           };
         }
+        if (supportsInstructions(ctx.lease))
+          return instructionResult(
+            await submitInstruction(caps, hubUrl, ctx, adapter, input.text, requestId),
+          );
         await adapter.send(ctx, input.text);
         await noteSentAndPostWorking(fetch, hubUrl, ctx.lease);
         return { ok: true };

@@ -32,3 +32,9 @@ Claude のローカル版とクラウド版は同じ手順で発言と操作の�
 | Claude API 互換 | `session_id` | `--resume` |
 
 ログが長いと会話 ID は直近の出力に含まれないので、先頭も読む。再開時に同じ ID をファイルに保存してから、前回の出力・エラー・完了報告を消す。会話を特定できない場合は新しい会話を作らずに送信失敗とする。
+
+## Conductor からの操作
+
+`qt_exec_send` は `text` と `lease_id` を受け、`instruction.state` と `instruction.timing` を返す。明示した `request_id` か呼び出し元の `tool_use_id` を再送の識別に使う。`qt_exec_status` の `instructions` で依頼ごとの結果を確認できる。承認と拒否の操作は指示の本文から推測しない。
+
+Mod が管理する Worker は送信時と見回り時に指示を取り出す。Runner の担当分では Conductor は登録と照会だけを行う。Hub の更新前の環境では Conductor は従来どおりアダプターに直接送る。
