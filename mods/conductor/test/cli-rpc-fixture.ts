@@ -90,6 +90,7 @@ ${driver}
   const read = (name: string) => readFileSync(join(dir, name), "utf8");
   return {
     ctx,
+    delivery: adapter.delivery,
     trace,
     read,
     home,

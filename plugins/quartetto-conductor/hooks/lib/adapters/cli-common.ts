@@ -402,6 +402,70 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     };
   };
 
+  const send = async (
+    lease: LeaseWithContext,
+    text: string,
+    deliveryId?: string,
+  ): Promise<"delivered" | "sending"> => {
+    let run = await readRun(lease, true);
+    if (run.alive && spec.input && run.inputIdentity) {
+      const identity = run.inputIdentity;
+      if (!identity.startsWith(`${lease.lease.id}:`))
+        throw new InstructionRejected("実行中の入力先がこの作業と一致しません");
+      const { result } = await runShellOnHost(caps, hostOf(lease), sendOnChannel(refOf(lease)), {
+        stdin: JSON.stringify({
+          identity,
+          message: spec.input.message(text),
+          delivery: deliveryId,
+        }),
+        timeoutMs: 25_000,
+      });
+      if (result.exitCode === 0) return "delivered";
+      if (result.exitCode === 78 && deliveryId) return "sending";
+      if (result.exitCode === 77)
+        throw new InstructionRejected("CLI がこの会話への追加指示を拒否しました");
+      // 受け付ける前に閉じた場合だけ、同じ実行の終了を確認してから再開する。
+      if (result.exitCode !== 75) throw new Error("実行中の CLI から受領確認がありません");
+      run = await readRun(lease, true);
+      if (run.inputIdentity !== identity || run.alive)
+        throw new InstructionRejected("作業の終了処理中か、別の実行に切り替わっています");
+    }
+    if (run.alive) {
+      throw new InstructionRejected(
+        `${spec.label} の実行中は送れません (終わってから送ってください)`,
+      );
+    }
+    if (run.exitCode === null)
+      throw new InstructionRejected("終了記録が見つからないため、会話を再開できません");
+    const sessionId =
+      spec.parseEvents(run.eventsText, lease).sessionId ||
+      spec.parseEvents(run.firstEvents, lease).sessionId ||
+      run.savedSessionId;
+    if (!sessionId) {
+      throw new InstructionRejected(`${spec.label} のセッション ID が分からず、続きを送れません`);
+    }
+    await launch(lease, refOf(lease), "followup.txt", text, sessionId, leaseModel(lease));
+    return "delivered";
+  };
+  const receipt: NonNullable<AgentAdapter["delivery"]>["receipt"] = async (lease, deliveryId) => {
+    if (!/^[a-f0-9-]{36}$/.test(deliveryId)) throw new Error("配送 ID が不正です");
+    const script = [
+      `cd ${shellQuote(refOf(lease))} || exit 1`,
+      `if [ -f receipt-${deliveryId} ]; then cat receipt-${deliveryId}; fi`,
+      "echo",
+      "[ -f exit_code ] || cat input.id",
+    ].join("\n");
+    const { result } = await runShellOnHost(caps, hostOf(lease), script, {
+      timeoutMs: 30000,
+    });
+    if (result.exitCode !== 0) throw new Error("受領記録を読み取れません");
+    const [receipt, current] = result.stdout.trim().split("\n");
+    const [state, identity] = (receipt ?? "").split(" ");
+    if (!identity?.startsWith(`${lease.lease.id}:`)) return "unknown";
+    if (state === "delivered" || state === "failed") return state;
+    return state === "sending" && identity === current ? "sending" : "unknown";
+  };
+
   return {
     kind: spec.kind,
 
@@ -481,40 +545,9 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       return { state: "failed", reason: `${spec.label} の出力がありませんでした` };
     },
 
+    ...(spec.input?.rpc?.deferredReceipt ? { delivery: { send, receipt } } : {}),
     async send(lease, text) {
-      let run = await readRun(lease, true);
-      if (run.alive && spec.input && run.inputIdentity) {
-        const identity = run.inputIdentity;
-        if (!identity.startsWith(`${lease.lease.id}:`))
-          throw new InstructionRejected("実行中の入力先がこの作業と一致しません");
-        const { result } = await runShellOnHost(caps, hostOf(lease), sendOnChannel(refOf(lease)), {
-          stdin: JSON.stringify({ identity, message: spec.input.message(text) }),
-          timeoutMs: 25_000,
-        });
-        if (result.exitCode === 0) return;
-        if (result.exitCode === 77)
-          throw new InstructionRejected("CLI がこの会話への追加指示を拒否しました");
-        // 受け付ける前に閉じた場合だけ、同じ実行の終了を確認してから再開する。
-        if (result.exitCode !== 75) throw new Error("実行中の CLI から受領確認がありません");
-        run = await readRun(lease, true);
-        if (run.inputIdentity !== identity || run.alive)
-          throw new InstructionRejected("作業の終了処理中か、別の実行に切り替わっています");
-      }
-      if (run.alive) {
-        throw new InstructionRejected(
-          `${spec.label} の実行中は送れません (終わってから送ってください)`,
-        );
-      }
-      if (run.exitCode === null)
-        throw new InstructionRejected("終了記録が見つからないため、会話を再開できません");
-      const sessionId =
-        spec.parseEvents(run.eventsText, lease).sessionId ||
-        spec.parseEvents(run.firstEvents, lease).sessionId ||
-        run.savedSessionId;
-      if (!sessionId) {
-        throw new InstructionRejected(`${spec.label} のセッション ID が分からず、続きを送れません`);
-      }
-      await launch(lease, refOf(lease), "followup.txt", text, sessionId, leaseModel(lease));
+      await send(lease, text);
     },
 
     async cancel(lease) {

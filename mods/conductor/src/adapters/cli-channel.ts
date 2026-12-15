@@ -51,6 +51,7 @@ async def run():
     identity = sys.argv[1]
     first = json.load(sys.stdin.buffer)
     protocol = first["protocol"]
+    receipts = {}
     pending = {}
     waiting = set()
     close_timer = None
@@ -80,6 +81,11 @@ async def run():
         server.close()
         process.stdin.close()
 
+    def save_receipt(path, state):
+        with open(path+".tmp", "w") as receipt:
+            receipt.write(state+" "+identity)
+        os.replace(path+".tmp", path)
+
     async def accept(reader, writer):
         key = str(uuid.uuid4())
         try:
@@ -88,12 +94,25 @@ async def run():
                 writer.write(b"closed\n")
             else:
                 # 受領が不明なら書き直さず、呼び出し元にも未確認として返す。
+                ticket = body.get("delivery")
+                if ticket:
+                    path = "receipt-" + str(uuid.UUID(ticket))
+                    if os.path.exists(path):
+                        writer.write(b"pending\n")
+                        await writer.drain()
+                        return
+                    save_receipt(path,"sending")
+                    receipts[key] = path
                 received = loop.create_future()
                 pending[key] = (writer, received)
                 waiting.add(key)
                 write(key, body["message"])
                 await process.stdin.drain()
-                await asyncio.wait_for(received, 12)
+                try:
+                    await asyncio.wait_for(received, 0.3 if ticket else 12)
+                except asyncio.TimeoutError:
+                    if ticket:
+                        writer.write(b"pending\n")
             await writer.drain()
         except (asyncio.TimeoutError, OSError, KeyError, ValueError, ConnectionError):
             pass
@@ -115,6 +134,9 @@ async def run():
                     if close_timer and rule["phase"] == "started":
                         close_timer.cancel()
                         close_timer = None
+                path = receipts.pop(accepted,None)
+                if path:
+                    save_receipt(path,"failed" if rule["phase"]=="rejected" else "delivered")
                 entry = pending.get(accepted)
                 if entry and not entry[1].done():
                     # 受領直後に CLI が終了しても応答を残せるよう、同じ処理の中で書き込む。
@@ -210,6 +232,8 @@ with socket.socket(socket.AF_UNIX) as sock:
     reply = sock.makefile("rb").readline()
     if reply == b"closed\n":
         sys.exit(75)
+    if reply == b"pending\n":
+        sys.exit(78)
     if reply == b"rejected\n":
         sys.exit(77)
     if reply != b"accepted\n":
