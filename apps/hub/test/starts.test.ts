@@ -116,6 +116,13 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await call("leases?status=active", undefined, key)).body.items).toEqual([
     { id: lease_id, project_id: "quartetto" },
   ]);
+  const question = {
+    kind: "question_to_human",
+    content: "GitHub App の設定を確認してください",
+    options: ["確認済み", "対象外"],
+  };
+  expect((await call("agenda", { ...question, ref: ordinary.body.id }, key)).status).toBe(403);
+  expect((await call("agenda", { ...question, ref: a.body.task_id }, key)).status).toBe(201);
   const artifact = { kind: "url", ref: "https://example.org/check" };
   expect(
     (await call("artifacts", { ...artifact, task_id: ordinary.body.id }, "hub", "PUT")).status,
