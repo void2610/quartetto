@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { AGENT_KINDS, agentDefinition, limitHandoffOf } from "../src/pure/agent-catalog.js";
+import {
+  AGENT_KINDS,
+  agentDefinition,
+  limitHandoffOf,
+  usesApiProvider,
+} from "../src/pure/agent-catalog.js";
 import {
   WORKER_PROFILES,
   resolveAdapterKind,
@@ -21,6 +26,13 @@ it("すべての働き方から台ごとの操作・旧形式の設定・表示�
     }
   }
   expect(adapters).toEqual(new Set(Object.keys(WORKER_PROFILES)));
+});
+
+it("提供先の鍵とモデルを使う種類はプロファイルが決める", () => {
+  expect(AGENT_KINDS.filter(usesApiProvider)).toEqual(["claude-api"]);
+  for (const kind of ["claude-local", "claude-cloud", "unknown", "constructor"]) {
+    expect(usesApiProvider(kind)).toBe(false);
+  }
 });
 
 it("提供元のモデルと引き継ぎ先は働き方で決まり、未知の名前は解釈しない", () => {
