@@ -429,7 +429,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     expect(card.querySelector("[data-organizer-badge]")).toBeNull();
     const select = within(card).getByLabelText("担当") as unknown as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual([
-      "既定（クラウド）",
+      "未設定",
       "muse",
       "provider-a × host-a",
       "worker-a × host-b",
@@ -444,7 +444,9 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     expect(within(card).getByText("既定（クラウド）", { selector: "span" })).toBeTruthy();
     expect(within(card).getByText("更新 3 件・見直し 1 件")).toBeTruthy();
     expect(within(card).getByText("済み")).toBeTruthy();
-    expect(card.textContent).toContain("前回以降の追加 7 件 · 次回の自動整理");
+    expect(card.textContent).toContain("前回以降の追加 7 件 · 担当を選ぶと自動で整理します");
+    expect(card.textContent).not.toContain("次回の自動整理");
+    expect(within(card).getByRole("button", { name: "見直し候補を探す" })).toBeTruthy();
   });
 
   it("担当を選ぶとその場で保存し、変更の時刻を出す", async () => {
@@ -470,6 +472,8 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
       organizerChoiceKey({ agent_id: "claude-api", provider_id: "provider-a", host_id: "host-a" }),
     );
     expect(screen.getByText("変更 01:40")).toBeTruthy();
+    expect(screen.getByText(/次回の自動整理/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "今すぐ整理" })).toBeTruthy();
     expect(document.querySelector("[data-organizer-save-error]")).toBeNull();
   });
 
@@ -563,10 +567,17 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
 
   it("今すぐ整理を押すと読み直して前回の行が新しくなる", async () => {
     let calls = 0;
-    const after: ConsoleMemoryData = {
+    const assigned = {
       ...data,
       organizer: {
         ...(data.organizer as NonNullable<ConsoleMemoryData["organizer"]>),
+        settings: { agent_id: "muse", provider_id: null, host_id: null, updated_at: null },
+      },
+    };
+    const after: ConsoleMemoryData = {
+      ...data,
+      organizer: {
+        ...assigned.organizer,
         last_run_at: new Date().toISOString(),
         trigger: "now",
         changed: 2,
@@ -575,7 +586,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
         run_agent: "muse",
       },
     };
-    const { onDreamingRun } = await renderMemory(async () => (calls++ === 0 ? data : after));
+    const { onDreamingRun } = await renderMemory(async () => (calls++ === 0 ? assigned : after));
     const card = document.querySelector("[data-organizer-card]") as HTMLElement;
     await act(async () => {
       fireEvent.click(within(card).getByRole("button", { name: /今すぐ整理/ }));
@@ -600,7 +611,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
           release = resolve;
         }),
     );
-    const button = screen.getByRole("button", { name: /今すぐ整理/ });
+    const button = screen.getByRole("button", { name: /見直し候補を探す/ });
     await act(async () => {
       fireEvent.click(button);
     });
@@ -614,7 +625,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     await act(async () => {
       release?.();
     });
-    expect(screen.getByRole("button", { name: /今すぐ整理/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /見直し候補を探す/ })).toBeTruthy();
     expect(document.querySelector("[data-organizer-badge]")).toBeNull();
   });
 
@@ -626,14 +637,14 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
       },
     );
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /今すぐ整理/ }));
+      fireEvent.click(screen.getByRole("button", { name: /見直し候補を探す/ }));
     });
     expect(failed.onDreamingRun).toHaveBeenCalledTimes(1);
     expect(screen.getByText("洗い出せませんでした（HTTP 502）。")).toBeTruthy();
     expect(screen.getByText("もう一度押してください")).toBeTruthy();
-    expect((screen.getByRole("button", { name: /今すぐ整理/ }) as HTMLButtonElement).disabled).toBe(
-      false,
-    );
+    expect(
+      (screen.getByRole("button", { name: /見直し候補を探す/ }) as HTMLButtonElement).disabled,
+    ).toBe(false);
   });
 });
 

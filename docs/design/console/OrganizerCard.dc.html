@@ -16,10 +16,10 @@ a{color:#0064D4}a:hover{color:#004FA8}
 @keyframes spin { to { transform: rotate(360deg) } }
 </style>
 </helmet>
-<!-- 記憶の画面の整理役カード（見直しの列の幅 420px）に、整理役を回す担当を選ぶ部品を足す。部品は 5 つだけ：見出し行（「整理役」と状態の札 1 つ。実行中は青、待機中は灰、前回失敗は赤の色の点つきチップで、何も無いときは札を出さない）、担当のプルダウン（先頭は「既定（クラウド）」、続いて候補の組を「agent × ホスト」で並べ、ホストは mac-a・mac-b・win-a の名前で書く。選んだらその場で保存し、横に小さく「変更 HH:MM」を出す。保存ボタンは無い）、前回の行（相対の時刻と日次・手動のチップ、回した担当、変えた件数、済み／失敗と理由 1 行。その下に小さく前回以降の追加と次回の自動整理を残す）、待機中の理由 1 行（選んだ組が候補に出ず起こせないときだけ）、「今すぐ整理」ボタン（実行中は「洗い出しています」で押せない）。強調は状態の札と失敗の理由だけ。場面は (a) 既定のまま・前回済み（札なし、変更の時刻なし）、(b) muse を選んで実行中、(c) z.ai × mac-a を選んで待機中（理由つき）、(d) 前回失敗（理由つき）。 -->
+<!-- 記憶の画面の整理役カード（見直しの列の幅 420px）に、整理役を回す担当を選ぶ部品を足す。部品は 5 つだけ：見出し行（「整理役」と状態の札 1 つ。実行中は青、待機中は灰、前回失敗は赤の色の点つきチップで、何も無いときは札を出さない）、担当のプルダウン（先頭は「未設定」、続いて候補の組を「agent × ホスト」で並べ、ホストは mac-a・mac-b・win-a の名前で書く。選んだらその場で保存し、横に小さく「変更 HH:MM」を出す。保存ボタンは無い）、前回の行（相対の時刻と日次・手動のチップ、回した担当、変えた件数、済み／失敗と理由 1 行。その下に小さく前回以降の追加と次回の自動整理を表示する。担当が未設定の間は自動整理の開始条件を案内する）、待機中の理由 1 行（選んだ組が候補に出ず起こせないときだけ）、「今すぐ整理」ボタン（担当が未設定なら「見直し候補を探す」。実行中は「洗い出しています」で押せない）。強調は状態の札と失敗の理由だけ。場面は (a) 担当未設定・前回済み（札なし、変更の時刻なし）、(b) muse を選んで実行中、(c) z.ai × mac-a を選んで待機中（理由つき）、(d) 前回失敗（理由つき）。 -->
 <div style="display: grid; grid-template-columns: repeat(2, 420px); gap: 28px; width: 932px; box-sizing: border-box; padding: 32px; background: #FCFCFC; color: #111112; font-family: Inter, 'Noto Sans JP', system-ui, sans-serif">
 <figure style="margin: 0; display: flex; flex-direction: column; gap: 12px">
-  <figcaption style="align-self: flex-start; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: #F3F4F5; color: #111112; font-size: 13px; line-height: 18px; font-weight: 600">(a) 既定のまま・前回済み</figcaption>
+  <figcaption style="align-self: flex-start; display: inline-flex; align-items: center; height: 28px; padding: 0 12px; border-radius: 999px; background: #F3F4F5; color: #111112; font-size: 13px; line-height: 18px; font-weight: 600">(a) 担当未設定・前回済み</figcaption>
   <section aria-label="記憶の整理" style="width: 420px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #ECEDEE; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 2px 8px rgba(17, 17, 18, 0.04)">
     <div style="display: flex; align-items: center; gap: 8px; min-height: 24px">
       <h2 style="margin: 0; font-size: 15px; font-weight: 600; line-height: 22px">整理役</h2>
@@ -29,7 +29,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
       <label for="organizer-a" style="font-size: 13px; line-height: 20px; color: #5E6166; white-space: nowrap">担当</label>
       <span style="position: relative; flex: 1; min-width: 0; display: block">
         <select id="organizer-a" style="width: 100%; box-sizing: border-box; height: 40px; padding: 0 36px 0 12px; border: 1px solid #E3E4E6; border-radius: 12px; background: #FFFFFF; color: #111112; font-family: inherit; font-size: 14px; line-height: 20px; appearance: none; cursor: pointer">
-              <option selected>既定（クラウド）</option>
+              <option selected>未設定</option>
               <option>muse</option>
               <option>z.ai × mac-a</option>
               <option>codex × mac-b</option>
@@ -38,10 +38,10 @@ a{color:#0064D4}a:hover{color:#004FA8}
       </span>
     </div>
     <div style="display: flex; flex-direction: column; gap: 4px">
-      <p style="margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums"><span style="color: #5E6166">前回</span><span>18時間前</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #F3F4F5; font-size: 12px; font-weight: 500; color: #5E6166">日次</span><span>既定（クラウド）</span><span>更新 3 件・見直し 1 件</span><span>済み</span></p>
-      <p style="margin: 0; font-size: 12px; line-height: 18px; color: #5E6166; font-variant-numeric: tabular-nums">前回以降の追加 7 件 · 次回の自動整理 0時台・6時間後</p>
+      <p style="margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums"><span style="color: #5E6166">前回</span><span>18時間前</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #F3F4F5; font-size: 12px; font-weight: 500; color: #5E6166">日次</span><span>Muse</span><span>更新 3 件・見直し 1 件</span><span>済み</span></p>
+      <p style="margin: 0; font-size: 12px; line-height: 18px; color: #5E6166; font-variant-numeric: tabular-nums">前回以降の追加 7 件 · 担当を選ぶと自動で整理します</p>
     </div>
-    <button type="button" style="display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: #0064D4; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M 5 18H3"></path></svg>今すぐ整理</button>
+    <button type="button" style="display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: #0064D4; color: #FFFFFF; font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"></path><path d="M20 3v4"></path><path d="M22 5h-4"></path><path d="M4 17v2"></path><path d="M 5 18H3"></path></svg>見直し候補を探す</button>
   </section>
 </figure>
 <figure style="margin: 0; display: flex; flex-direction: column; gap: 12px">
@@ -56,7 +56,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
       <label for="organizer-b" style="font-size: 13px; line-height: 20px; color: #5E6166; white-space: nowrap">担当</label>
       <span style="position: relative; flex: 1; min-width: 0; display: block">
         <select id="organizer-b" style="width: 100%; box-sizing: border-box; height: 40px; padding: 0 36px 0 12px; border: 1px solid #E3E4E6; border-radius: 12px; background: #FFFFFF; color: #111112; font-family: inherit; font-size: 14px; line-height: 20px; appearance: none; cursor: pointer">
-              <option>既定（クラウド）</option>
+              <option>未設定</option>
               <option selected>muse</option>
               <option>z.ai × mac-a</option>
               <option>codex × mac-b</option>
@@ -84,7 +84,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
       <label for="organizer-c" style="font-size: 13px; line-height: 20px; color: #5E6166; white-space: nowrap">担当</label>
       <span style="position: relative; flex: 1; min-width: 0; display: block">
         <select id="organizer-c" style="width: 100%; box-sizing: border-box; height: 40px; padding: 0 36px 0 12px; border: 1px solid #E3E4E6; border-radius: 12px; background: #FFFFFF; color: #111112; font-family: inherit; font-size: 14px; line-height: 20px; appearance: none; cursor: pointer">
-              <option>既定（クラウド）</option>
+              <option>未設定</option>
               <option>muse</option>
               <option selected>z.ai × mac-a</option>
               <option>codex × mac-b</option>
@@ -94,7 +94,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
           <span style="font-size: 12px; line-height: 18px; color: #5E6166; white-space: nowrap; font-variant-numeric: tabular-nums">変更 01:40</span>
     </div>
     <div style="display: flex; flex-direction: column; gap: 4px">
-      <p style="margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums"><span style="color: #5E6166">前回</span><span>18時間前</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #F3F4F5; font-size: 12px; font-weight: 500; color: #5E6166">日次</span><span>既定（クラウド）</span><span>更新 3 件・見直し 1 件</span><span>済み</span></p>
+      <p style="margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums"><span style="color: #5E6166">前回</span><span>18時間前</span><span style="display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: #F3F4F5; font-size: 12px; font-weight: 500; color: #5E6166">日次</span><span>Muse</span><span>更新 3 件・見直し 1 件</span><span>済み</span></p>
       <p style="margin: 0; font-size: 12px; line-height: 18px; color: #5E6166; font-variant-numeric: tabular-nums">前回以降の追加 7 件 · 次回の自動整理 0時台・6時間後</p>
     </div>
         <p style="margin: 0; font-size: 13px; line-height: 20px; color: #5E6166">z.ai が利用上限</p>
@@ -113,7 +113,7 @@ a{color:#0064D4}a:hover{color:#004FA8}
       <label for="organizer-d" style="font-size: 13px; line-height: 20px; color: #5E6166; white-space: nowrap">担当</label>
       <span style="position: relative; flex: 1; min-width: 0; display: block">
         <select id="organizer-d" style="width: 100%; box-sizing: border-box; height: 40px; padding: 0 36px 0 12px; border: 1px solid #E3E4E6; border-radius: 12px; background: #FFFFFF; color: #111112; font-family: inherit; font-size: 14px; line-height: 20px; appearance: none; cursor: pointer">
-              <option>既定（クラウド）</option>
+              <option>未設定</option>
               <option>muse</option>
               <option>z.ai × mac-a</option>
               <option selected>codex × mac-b</option>
