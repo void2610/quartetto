@@ -55,7 +55,7 @@ interface LifecycleStep {
 
 ## 3. 組み込みの段
 
-`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS`（この順に登録。片付けは逆順なので、別の clone は中の一体プロセスとセッションを閉じた後に消す）:
+`mods/conductor/src/lifecycle-steps.ts` の `LIFECYCLE_STEPS` は共通の手順と、`adapters/registry.ts` の `steps` に登録された担当別の手順を順番に実行する。同じセッションの後処理を複数の起動方式で共有するときは、同一のオブジェクトを登録する。片付けは逆順に進み、プロセスとセッションを閉じてから作業コピーを消す。
 
 | 段 | 当てる lease | 口 | 中身 |
 |---|---|---|---|
@@ -67,10 +67,10 @@ interface LifecycleStep {
 | `symptom-acceptance` | タスクのある lease すべて | closeCheck | タスクに取り下げていない症状があり、その Worker が済みを報告したのに、最後の報告の後の受け取り（`task.accepted`）が無ければ閉じない（`needs_acceptance`、task-state.md 2.2） |
 | `research-follow-up` | work_kind research で始めた lease（lease の `external_ref.work_kind`） | closeCheck | タスクに doc の成果物があるのに、`data.research_follow_up` に取り入れる実装のタスク（`impl_task_id`。その notes にレポートのリンクがあること）も取り入れない理由（`no_adopt_reason`）も無ければ閉じない（`needs_follow_up`） |
 | `unpushed-work` | 台のフォルダで動くもの | closeCheck | 未コミットの変更か未 push のコミットがあれば閉じない（`needs_input`、9.3） |
-| `companion-processes` | 台のフォルダで動くもの | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `claude-session` | claude-local・claude-cloud | cleanup | lease のセッション（claude-local の Remote Control の Worker、claude-cloud のクラウドのセッション）を `archive_session` でアーカイブする。セッションの無い lease（起動に失敗した）は何もしない |
 | `muse-thread` | muse | cleanup | lease のサブチャットを `qt-muse archive` でアーカイブし、Muse の一覧から外す |
 | `muse-unity` | muse | cleanup | Muse が qt-muse の Mac（ホストの `ssh_host`、既定は Conductor の台）の本クローンで uloop から開いた Unity を閉じる。同じプロジェクトでほかの lease が動いているときと、人間が30分以内に Unity を前面にして操作したときは閉じない |
+| `companion-processes` | 台のフォルダで動くもの | cleanup | 作業フォルダの一体プロセス（uloop の Unity、開発用サーバー、iOS シミュレーター）を止める（docs/design/worker-reuse.md の4節） |
 | `muse-thread-words` | タスクの `data.from_muse_thread` があるもの（エージェントの種類によらない） | brief | 引き継ぎ元の Muse のスレッドを `qt-muse history` で全件読み、人間の発言だけを原文のまま古い順に「人間の言葉」の節として指示書に載せる。16,000 字を超えたら古い発言から省き、省いた件数を書く。773 件のスレッドを読むのに約97秒かかるので、qt-muse の待ちは長く取る。読めなければ断らず、`note` に理由を書く |
 | `progress-artifact` | `publish` が有効（claude-local・claude-cloud） | brief | 人間は途中経過の画や動きを Console のタスクから見て方針を伝えるので、見た目や動きの結果（画像・動画・コマの一覧）を撮るたびに Artifact に publish し、壊れた画でも載せ、URL を qt-report の `artifacts` に `{"kind": "doc"}` で書くよう指示書に足す。Muse には Artifact の道具が無いので当てない。報告の `artifacts` のうち `https://` の URL（`pr` を除く）は、mod が報告を確かめるときにタスクと lease の成果物に結ぶ（`linkReportedArtifacts`。もう結んだものは書き直さない） |
 | `recording` | すべて | brief | 人間は録画を Console のタスクから再生するので、録画は mp4 でホストに置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<ホストの絶対パス>"}` で書くよう指示書に足す。mod は報告を確かめるとき、まだ上げていない録画をホストから Hub の録画の置き場へ上げ、タスクの成果物（`kind: video`）にする（`linkReportedVideos`、docs/design/worker-recordings.md） |

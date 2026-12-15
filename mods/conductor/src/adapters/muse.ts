@@ -669,7 +669,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
     },
 
     async close() {
-      // サブチャットのアーカイブは後片付けの段 (lifecycle-steps.ts の muse-thread) が行う
+      // サブチャットのアーカイブは後片付けの段 (registry.ts の muse-thread) が行う
     },
   };
 }

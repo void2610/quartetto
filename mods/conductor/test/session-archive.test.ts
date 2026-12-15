@@ -2,7 +2,7 @@ import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import { archiveMuseThread } from "../src/adapters/muse.js";
 import type { Caps, HubFetch } from "../src/caps.js";
-import { CLAUDE_SESSION_STEP, LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
+import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { runCleanup } from "../src/lifecycle.js";
 import {
   SWEEP_MIN_AGE_MS,
@@ -30,6 +30,9 @@ function toolCaps(): { caps: Caps; archived: string[] } {
   };
   return { caps: { toolCall } as unknown as Caps, archived };
 }
+
+const CLAUDE_SESSION_STEP = LIFECYCLE_STEPS.find((step) => step.name === "claude-session");
+if (!CLAUDE_SESSION_STEP) throw new Error("Claude のセッションを閉じる処理がありません");
 
 describe("claude-session の段", () => {
   it("claude-local と claude-cloud の lease を当て先にし、Muse には当てない", () => {
