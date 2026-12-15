@@ -1,7 +1,14 @@
 import { generateId } from "@quartetto/core";
 import type { InboxItem } from "@quartetto/core/pure/conductor-inbox";
 import { z } from "zod";
-import { acquireOwner, isMonitor, isReader, ownerSchema, staleOwner } from "./conductor-monitor.js";
+import {
+  acquireOwner,
+  isMonitor,
+  isReader,
+  ownerAt,
+  ownerSchema,
+  staleOwner,
+} from "./conductor-monitor.js";
 import { getConsoleMessage } from "./console-conversation.js";
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
@@ -35,7 +42,8 @@ export async function acceptMessage(
     throw new ApiError("validation_failed", "現状確認と一時停止には応答と確認結果が必要です");
   const ts = now();
   const pending = `id=? AND picked_at IS NULL AND source='console' AND ${isMonitor}`;
-  const params = [id, input.owner];
+  const identity = ownerAt(input.owner);
+  const params = [id, ...identity];
   const body = JSON.stringify({ message, note: input.note });
   const batch = [
     db
@@ -59,7 +67,10 @@ export async function acceptMessage(
   const result = await db.batch(batch);
   if (
     !result.at(-1)?.meta.changes &&
-    !(await db.prepare(`SELECT 1 WHERE ${isMonitor}`).bind(input.owner).first())
+    !(await db
+      .prepare(`SELECT 1 WHERE ${isMonitor}`)
+      .bind(...identity)
+      .first())
   )
     throw staleOwner();
   return { accepted: !!result.at(-1)?.meta.changes };
@@ -67,44 +78,53 @@ export async function acceptMessage(
 
 export async function receiveNotices(db: D1Database, input: z.infer<typeof receiveSchema>) {
   const { owner, after = 0 } = input;
-  const [claim, rows] = await db.batch<Record<string, unknown>>([
-    acquireOwner(db, "reader", owner),
+  const identity = ownerAt(owner);
+  // 空でも担当の残り時間を返す。ツールのたびに同じ担当の期限を書き直さない。
+  const [, rows] = await db.batch<Record<string, unknown>>([
+    acquireOwner(db, "reader", ...identity),
     db
-      .prepare(`SELECT seq,message_id,body FROM conductor_inbox WHERE seq>? AND ${isReader}
-      ORDER BY seq LIMIT 51`)
-      .bind(after, owner),
+      .prepare(`SELECT o.expires_at-? AS ttl,i.seq,i.message_id,i.body
+      FROM conductor_owners o LEFT JOIN conductor_inbox i ON i.seq>?
+      WHERE o.role='reader' AND o.owner=? AND o.expires_at>?
+      ORDER BY i.seq LIMIT 51`)
+      .bind(identity[1], after, ...identity),
   ]);
-  if (!claim?.meta.changes || !rows) throw staleOwner();
-  const items: InboxItem[] = rows.results.slice(0, 50).map((row) => {
-    const seq = Number(row.seq);
-    const body = JSON.parse(String(row.body));
-    return row.message_id ? { seq, ...body } : { seq, notice: body };
-  });
-  return { items, more: rows.results.length > 50 };
+  const current = rows?.results[0];
+  if (!current) throw staleOwner();
+  const items: InboxItem[] = rows.results
+    .slice(0, 50)
+    .filter((row) => row.seq !== null)
+    .map((row) => {
+      const seq = Number(row.seq);
+      const body = JSON.parse(String(row.body));
+      return row.message_id ? { seq, ...body } : { seq, notice: body };
+    });
+  return { items, more: rows.results.length > 50, remaining_seconds: Number(current.ttl) };
 }
 
 export async function acknowledge(db: D1Database, input: z.infer<typeof receiptSchema>) {
   const { owner, receipts } = input;
+  const identity = ownerAt(owner);
   const byResult = (result: string) =>
     JSON.stringify(receipts.filter((r) => r.outcome === result).map((r) => r.seq));
   const ids =
     "SELECT message_id FROM conductor_inbox WHERE seq IN (SELECT value FROM json_each(?))";
   const ts = now();
   const [reader, delivered, failed, removed] = await db.batch<Record<string, unknown>>([
-    db.prepare(`SELECT 1 WHERE ${isReader}`).bind(owner),
+    db.prepare(`SELECT 1 WHERE ${isReader}`).bind(...identity),
     db
       .prepare(`UPDATE console_messages SET delivered_at=COALESCE(delivered_at,?),delivery_failed_at=NULL
       WHERE id IN (${ids}) AND ${isReader}`)
-      .bind(ts, byResult("delivered"), owner),
+      .bind(ts, byResult("delivered"), ...identity),
     db
       .prepare(`UPDATE console_messages SET delivery_failed_at=COALESCE(delivery_failed_at,?)
       WHERE delivered_at IS NULL AND id IN (${ids}) AND ${isReader}`)
-      .bind(ts, byResult("failed"), owner),
+      .bind(ts, byResult("failed"), ...identity),
     db
       .prepare(`DELETE FROM conductor_inbox WHERE seq IN (SELECT value FROM json_each(?))
       AND (message_id IS NULL OR message_id IN (SELECT id FROM console_messages WHERE id=conductor_inbox.message_id
       AND (delivered_at IS NOT NULL OR delivery_failed_at IS NOT NULL))) AND ${isReader}`)
-      .bind(JSON.stringify(receipts.map((r) => r.seq)), owner),
+      .bind(JSON.stringify(receipts.map((r) => r.seq)), ...identity),
   ]);
   if (!reader?.results.length) throw staleOwner();
   return {
