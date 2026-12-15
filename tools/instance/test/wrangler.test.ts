@@ -3,7 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { Instance } from "../src/config.js";
-import { temporary, workerConfig } from "../src/wrangler.js";
+import { localService, temporary, workerConfig } from "../src/wrangler.js";
+it("別の接続設定で起動したローカルの Hub が同じ名前で見つからない", () => {
+  const env = { HOME: "/home/test" };
+  const name = localService(env, "hub");
+  expect(name).toBe(
+    localService({ ...env, QT_CONNECTION_FILE: "~/.config/quartetto/connection.json" }, "hub"),
+  );
+  expect(name).not.toBe(
+    localService({ ...env, QT_CONNECTION_FILE: "~/sandbox/connection.json" }, "hub"),
+  );
+  expect(name).not.toContain("test");
+});
 const cloud = {
   account_id: "a".repeat(32),
   database_id: "00000000-0000-4000-8000-000000000001",
