@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { ArtifactLine } from "./artifacts.js";
+import { FullTextButton } from "./full-text.js";
 import { artifactRefLabel, formatHm, groupTimelineEvents } from "./view.js";
 
 function artifactTitle(artifact: ConsoleArtifactItem): string {
@@ -134,14 +135,7 @@ function InstructionText({ item }: { item: WorkerInstruction }) {
         {expanded || preview === item.text ? item.text : `${preview}…`}
       </p>
       {preview !== item.text ? (
-        <button
-          type="button"
-          className="show-full-btn"
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? "閉じる" : "全文を見る"}
-        </button>
+        <FullTextButton expanded={expanded} onToggle={() => setExpanded(!expanded)} />
       ) : null}
       {item.detail ? <p className="tl-desc">{item.detail}</p> : null}
     </>

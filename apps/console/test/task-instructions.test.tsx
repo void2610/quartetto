@@ -181,10 +181,14 @@ it("指示と作業を経過に並べ、長文を開いたまま送信状態を�
   expect(history.querySelector("li")?.textContent).toContain(lease.activity_text);
   expect(history.querySelectorAll("li[data-instruction]")).toHaveLength(1);
   expect(history.textContent).not.toContain("最後の行");
-  fireEvent.click(v.getByRole("button", { name: "全文を見る" }));
+  const unfold = v.getByRole("button", { name: "全文を見る", expanded: false });
+  expect(unfold.querySelector("svg")).toBeTruthy();
+  fireEvent.click(unfold);
   v.update({ ...current, instructions: [{ ...item, state: "delivered" }] });
   expect(history.querySelectorAll("li[data-instruction]")).toHaveLength(1);
   expect(history.textContent).toContain("最後の行");
+  fireEvent.click(v.getByRole("button", { name: "閉じる", expanded: true }));
+  expect(history.textContent).not.toContain("最後の行");
   expect(v.getByRole("region", { name: "担当" }).textContent).not.toContain("指示");
 });
 

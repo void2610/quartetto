@@ -8,7 +8,7 @@ import {
   taskSummary,
   truncateLines,
 } from "@quartetto/core/pure/console";
-import { Bot, ChevronDown, ChevronRight, ChevronUp, CircleHelp, UserRound } from "lucide-react";
+import { Bot, ChevronRight, CircleHelp, UserRound } from "lucide-react";
 import * as React from "react";
 import { MessageActions, messageMenuItems, taskMenuItems } from "./action-menus.js";
 import { AgentAvatar } from "./agent-logo.js";
@@ -16,6 +16,7 @@ import { LeaseCardArtifacts } from "./artifacts.js";
 import { AttachmentImages, AttachmentThumb } from "./attachments.js";
 import { CtxTarget } from "./context-menu.js";
 import { type DeliveryIconKind, DeliveryStateIcon } from "./delivery-state.js";
+import { FullTextButton } from "./full-text.js";
 import { leaseChip } from "./lease-activity.js";
 import { Markdown } from "./markdown.js";
 import {
@@ -174,24 +175,7 @@ export function ReplyBubble({
           <div className="bubble bubble-reply">
             <Markdown>{expanded ? full : head}</Markdown>
             {truncated ? (
-              <button
-                type="button"
-                className="show-full-btn"
-                data-show-full
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? (
-                  <>
-                    閉じる
-                    <ChevronUp size={14} />
-                  </>
-                ) : (
-                  <>
-                    全文を見る
-                    <ChevronDown size={14} />
-                  </>
-                )}
-              </button>
+              <FullTextButton expanded={expanded} onToggle={() => setExpanded(!expanded)} />
             ) : null}
             <AttachmentImages attachments={item.attachments} />
             {leases.map((lease) => (

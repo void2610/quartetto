@@ -9,11 +9,11 @@ import {
   taskSummary,
   withCurrentStatusRow,
 } from "@quartetto/core/pure/console";
-import { ChevronDown, ChevronRight, ChevronUp, ExternalLink, Inbox } from "lucide-react";
-import * as React from "react";
+import { ChevronRight, ExternalLink, Inbox } from "lucide-react";
 import { taskMenuItems } from "./action-menus.js";
 import type { AppProps } from "./app-props.js";
 import { NavMoreButton } from "./context-menu.js";
+import { FoldedNotes } from "./full-text.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
 import { useTaskInstructions } from "./task-instructions.js";
@@ -84,7 +84,6 @@ export function TaskDetailView({
 }) {
   const { task } = detail;
   // FIX-61 (14): 要約があれば先に出し、メモの全文は「全文を見る」で開く
-  const [notesOpen, setNotesOpen] = React.useState(false);
   const memoSummary = taskSummary(task.data);
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   // 番号は題名の先頭から取る (tsk_ の ID は出さない)。無ければチップ自体を出さない
@@ -197,31 +196,7 @@ export function TaskDetailView({
                 memoSummary ? (
                   <>
                     <p className="activity-summary">{memoSummary}</p>
-                    {notesOpen ? (
-                      <div className="notes-fold">
-                        <div className="notes-fold-inner">
-                          <Markdown>{task.notes}</Markdown>
-                        </div>
-                      </div>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="show-full-btn"
-                      data-show-notes={task.id}
-                      onClick={() => setNotesOpen(!notesOpen)}
-                    >
-                      {notesOpen ? (
-                        <>
-                          閉じる
-                          <ChevronUp size={14} />
-                        </>
-                      ) : (
-                        <>
-                          全文を見る
-                          <ChevronDown size={14} />
-                        </>
-                      )}
-                    </button>
+                    <FoldedNotes taskId={task.id} notes={task.notes} />
                   </>
                 ) : (
                   <Markdown>{task.notes}</Markdown>
