@@ -1,4 +1,5 @@
 import { mergeGrantOf } from "@quartetto/core/pure/merge-grant";
+import { requireBranchPolicy } from "@quartetto/core/pure/worker";
 import { Hono } from "hono";
 import {
   acceptMessage,
@@ -30,6 +31,15 @@ async function notify(env: Env) {
 
 export function conductorRoutes() {
   const app = new Hono<{ Bindings: Env }>();
+  app.get("/conductor/branch-policies", async (c) => {
+    const rows = await c.env.DB.prepare(
+      "SELECT id,repo,config FROM projects WHERE repo IS NOT NULL",
+    ).all<{ id: string; repo: string; config: string }>();
+    const policies: Record<string, string> = {};
+    for (const row of rows.results)
+      policies[row.repo] = requireBranchPolicy(JSON.parse(row.config), row.id).mode;
+    return c.json({ policies });
+  });
   app.get("/conductor/grants/usage", async (c) => c.json({ until: await usageGrant(c.env.DB) }));
   app.get("/conductor/grants/merge", async (c) =>
     c.json(mergeGrantOf(await getConversation(c.env.DB, 20))),

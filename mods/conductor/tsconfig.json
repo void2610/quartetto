@@ -9,5 +9,5 @@
       "@quartetto/core/pure/*": ["../../packages/core/src/pure/*"]
     }
   },
-  "include": ["src", "test", "runner", "monitor"]
+  "include": ["src", "test", "runner", "monitor", "guard"]
 }

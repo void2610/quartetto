@@ -114,6 +114,8 @@ Cloudflare のリソースや AI の利用には契約に応じて費用が発�
 
 会話側は `/v1/conductor/session` に入力、返答、ターンの確定、稼働状態を送ります。Hub は `in_reply_to` で元の発言に返答を関連付け、添付を含めて Console に表示します。
 
+別の実行環境から [Conductor の操作を判定](docs/design/conductor-guards.md)するには、運用リポジトリのルートで `./quartetto guard` に操作の JSON を渡します。実行可否と理由を返し、操作自体は実行しません。
+
 ## 構成
 
 | 場所 | 役割 |

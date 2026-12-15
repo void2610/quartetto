@@ -12,6 +12,21 @@ G-15 と G-17 はエージェントと提供先が実際に使う契約で決め
 
 Hub は `GET /v1/conductor/grants/usage` で一時許可の期限、`GET /v1/conductor/grants/merge` でマージ対象の PR と期限を返す。使用量の例外は人間の発言から決める。自動通知と Conductor の返事には許可を与える効力がない。マージ対象が省略されたときは直前の返信から PR を特定する。どちらの API も会話の原文を返さない。
 
+## 実行環境から使う
+
+Claude のツールフックと `./quartetto guard` は `runtime-guards.ts` で作業場所と許可を照合する。PR の作成時は `GET /v1/conductor/branch-policies` でプロジェクトの方針を確認する。この照会に失敗した場合は PR を作成できない。ほかの操作にこの照会は不要。
+
+CLI は Hub に接続できる実行ホストで使う。設定した運用リポジトリのルートから呼び出す。入力は操作だけに限定し、許可情報と実行場所はホストが取得する。
+
+```sh
+printf '%s\n' '{"type":"shell","command":"git status"}' | ./quartetto guard
+printf '%s\n' '{"type":"merge_pr","owner":"example","repo":"project","number":42}' | ./quartetto guard
+```
+
+`shell`、`write`、`edit`、`create_pr`、`merge_pr` を受け付ける。入力の形は `./quartetto guard --help` に示す。許可は終了コード 0 と `action: "allow"`、拒否は 1 とルール ID、入力・設定の誤りは 2 を返す。呼び出し側は許可を確認した操作だけを実行する。CLI は入力したコマンドを実行せず、一時ブランチの作成・削除も行わない。CI 結果のないコミットは許可しない。
+
+会話の履歴に依存する判定には、映像の閲覧、未返信の発言、探索回数の情報が必要になる。これらは会話フックの責務とする。ツールを一覧から隠す処理も、ツール一覧を提供する環境で行う。
+
 ## 判定の順序
 
 1. `packages/core/src/pure/guard-rules.ts` の `SYNC_RULES` を先頭から適用し、最初に断った理由だけを返す。たとえば使用量を抑える必要があるときは、委任する理由の入力より共有枠の制限を先に伝える。

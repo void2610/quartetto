@@ -71,6 +71,19 @@ describe("G-06 (FIX-26)", () => {
 });
 
 describe("G-06 (Bash)", () => {
+  it("Hub への照会に失敗した場合は PR の作成だけを止める", () => {
+    expect(checkG06(bash("gh pr create"), { projectPolicies: null })?.action).toBe("deny");
+    expect(checkG06(bash("gh pr view"), { projectPolicies: null })).toBeNull();
+  });
+  it("別の作業場所に移ったらそのリポジトリの方針を適用する", () => {
+    const applied = ctx({
+      projectPolicies: { "team/demo": "direct" },
+      repositories: new Map([["/other", "team/demo"]]),
+      nonQuartettoDirs: new Set(["/other"]),
+    });
+    expect(checkG06(bash("cd /other && gh pr create"), applied)?.action).toBe("deny");
+    expect(checkG06(bash("gh pr create"), applied)).toBeNull();
+  });
   const policies = {
     "sample-team/quartetto": "direct",
     "sample-team/color-journal": "pr",
@@ -445,6 +458,24 @@ describe("G-10 / G-12", () => {
 });
 
 describe("G-16", () => {
+  it("常駐する監視と Runner は停止させず、状態確認や無関係のサービス操作は通す", () => {
+    for (const command of [
+      "./quartetto stop",
+      "sudo ./quartetto stop monitor",
+      "launchctl bootout gui/501/org.nixos.quartetto-runner",
+      "systemctl --user stop io.quartetto.012345.monitor.service",
+      "systemctl --user disable --now io.quartetto.012345.runner",
+      "systemctl --user restart io.quartetto.012345.conductor.service",
+    ])
+      expect(checkG16(bash(command))?.action, command).toBe("deny");
+    for (const command of [
+      "./quartetto status monitor",
+      "systemctl --user status io.quartetto.012345.monitor.service",
+      "systemctl --user stop unrelated.service",
+      "echo './quartetto stop'",
+    ])
+      expect(checkG16(bash(command)), command).toBeNull();
+  });
   it("darwin-rebuild switch・activate は sudo や cd の後でも拒否", () => {
     for (const command of [
       "sudo darwin-rebuild switch --flake .#server",

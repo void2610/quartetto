@@ -29,6 +29,7 @@ const usage = `Quartetto
   ./quartetto provider put ID [--replace]  この端末に API キーを保存（標準入力）
   ./quartetto connection --help  端末鍵の管理
   ./quartetto request submit|status  起動依頼の登録と照会
+  ./quartetto guard  Conductor の操作を実行前に判定（標準入力）
   ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信
   ./quartetto dev console [--port 8788]  ローカルのコンソールを開くためのログインファイルを発行
   ./quartetto dev [--migrate-only]  ローカルの D1 と Hub

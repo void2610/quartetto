@@ -44,7 +44,7 @@ export function checkG12(call: ToolCallLike): GuardDecision | null {
 const REBUILD_ACTIONS = ["switch", "activate"];
 const UNLOAD_ACTIONS = ["bootout", "unload", "remove", "disable"];
 const G16_REASON =
-  "Conductor の子として darwin-rebuild switch・activate や quartetto のエージェント（Conductor・見張り・中継エージェント）を下ろす launchctl を走らせると、Conductor が見張りごと下りたまま戻らず、人間が ssh して起こし直す羽目になります。ラベルを変数で渡す下ろしや、下ろす中身を持つスクリプトを書いて別の仕事として流すのも同じです。mod を当てるなら docs/operations.md の「起動し直す前の確かめ」を済ませてから scripts/apply-nix-config.sh <flake の target> で当て、止めろと言われたら指された手出しだけを止めること (G-16)";
+  "Conductor から常駐プロセスを停止すると、作業の途中で監視や Worker の管理が止まります。自分の再起動は qt_conductor_restart_request で予約し、タスクの中断は対象の Worker を指定してください (G-16)";
 const G16_KICKSTART_REASON =
   "Conductor のターンの中で自分のジョブ (org.nixos.quartetto-conductor) を launchctl kickstart すると、ターンが途中で殺されて止まったままになります。ssh 越し、ラベルを変数で渡す形、その中身を持つスクリプトを書いて流す形も同じです。起動し直すときは qt_conductor_restart_request で予約し、ターンを終えること。見張りがターンの終わりの後に起動し直します (G-16)";
 
@@ -66,6 +66,25 @@ function launchctlAction(line: string, actions: string[]): string | null {
 
 /** launchctl の下ろしが quartetto のエージェントか、どれを下ろすか読めない (変数の) ものか */
 function unloadsQuartettoAgent(line: string): boolean {
+  const words = line.trim().split(/\s+/).map(bareWord);
+  const first = words.find(
+    (w) => w !== "sudo" && w !== "env" && !w.includes("=") && !w.startsWith("-"),
+  );
+  if (first?.split("/").pop() === "quartetto" && words[words.indexOf(first) + 1] === "stop")
+    return true;
+  const systemctl = words.findIndex((w) => w.split("/").pop() === "systemctl");
+  if (systemctl >= 0) {
+    const args = words.slice(systemctl + 1);
+    const jobs = args.filter((w) =>
+      /^(?:org\.nixos\.quartetto-|io\.quartetto\.[\w-]+\.)(?:conductor|runner|monitor|relay(?:-agent)?)(?:\.service)?$/.test(
+        w,
+      ),
+    );
+    if (jobs.length && args.some((w) => ["stop", "disable", "mask", "kill"].includes(w)))
+      return true;
+    if (jobs.some((w) => /conductor(?:\.service)?$/.test(w)) && args.includes("restart"))
+      return true;
+  }
   const targets = launchctlAction(line, UNLOAD_ACTIONS);
   if (targets === null) return false;
   // 各作業の終了処理で、リースに紐づくジョブだけを下ろす必要がある

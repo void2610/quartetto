@@ -181,8 +181,6 @@ export interface ConductorState {
   pendingUtterances: UtteranceRef[];
   /** conductor-memory: 分類と登録の失敗の再送用の控え (次の起こしで再送する) */
   pendingHubWrites: { method: "POST" | "PATCH"; path: string; body: Record<string, unknown> }[];
-  /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
-  projectPolicies: Record<string, "pr" | "direct">;
   /** CN-15: このセッションの ID ($.session.id()) */
   sessionId: string | null;
   inboxUntil: number;
@@ -290,7 +288,6 @@ export const state: ConductorState = {
   questionNotified: 0,
   pendingUtterances: [],
   pendingHubWrites: [],
-  projectPolicies: {},
   sessionId: null,
   inboxUntil: 0,
   inboxAfter: 0,

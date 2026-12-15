@@ -1,9 +1,7 @@
 import { runtimeDirectory } from "./lib/pure/connection.js";
-import { type GuardContext, isMergeCall, pushDeployDirs } from "./lib/pure/guards.js";
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
-import { requireBranchPolicy } from "./lib/pure/worker.js";
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { ACCEPT_TOOLS, isAcceptToolName, recordViewedRead, runAcceptTool } from "./lib/acceptance.js";
 import {
@@ -33,11 +31,10 @@ import { EXEC_TOOLS, isExecToolName, runExecTool } from "./lib/exec-tools.js";
 import { checkForbiddenHumanWords } from "./lib/forbidden-words.js";
 import { applyG01 } from "./lib/guards.js";
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
-import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
+import { createCurlHubFetch } from "./lib/hub-client.js";
 import { readHubToken } from "./lib/hub-token.js";
 import { readSessionSettings, sessionConnection } from "./lib/hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
-import { fetchMergeGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
 import {
   RESTART_TOOLS,
@@ -47,6 +44,7 @@ import {
   noteTurnStarted,
   runRestartTool,
 } from "./lib/restart-request.js";
+import { runtimeGuardContext } from "./lib/runtime-guards.js";
 import { resetSearchCount } from "./lib/search-guard.js";
 import { startSessionBridge } from "./lib/session-bridge.js";
 import { isQuartettoRemote, isWorkerBrief } from "./lib/session-gate.js";
@@ -60,9 +58,7 @@ import { toToolResultText } from "./lib/tool-result.js";
 import { hubToolSpecs, isHubToolName, runHubTool } from "./lib/tools.js";
 import { paneLines, refreshSummaryUi } from "./lib/ui.js";
 import { restoreClaudeUsage } from "./lib/usage-store.js";
-import { usageGuardContext } from "./lib/usage.js";
 import { isHumanUtterance, recordUtteranceAsync } from "./lib/utterances.js";
-import { runCiVerify } from "./lib/verify-ci.js";
 import {
   VIDEO_TOOLS,
   isVideoToolName,
@@ -225,8 +221,6 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
       .catch(() => undefined);
     // UI-01: ペイン「Quartetto」を開く
     void $.ui.open({ id: "quartetto", title: "Quartetto" }).catch(() => undefined);
-    // FIX-26 (G-06): プロジェクトの branch_policy を引いて控える
-    void refreshProjectPolicies(caps, hubUrl).catch(() => undefined);
     // 前の mod が送り切れなかった出来事の控えと、二度起こさない鍵を読み戻す
     await Promise.all([restoreWakeQueue(caps).catch(() => 0), restoringUsage]);
     void updateConductorState(caps.fetch, hubUrl, { state: "idle" }).catch(() => undefined);
@@ -250,53 +244,6 @@ async function ensureActivated($: EngineInterface): Promise<void> {
   if (reg.activationStarted) return;
   const cwd = await $.session.cwd().catch(() => "");
   if (cwd) await activateSession($, cwd);
-}
-
-/** G-09・G-11: コマンドの push・デプロイ先のうち、remote が運用対象でないと分かったフォルダ */
-async function nonQuartettoDirsOf(
-  $: EngineInterface,
-  call: { tool: string; input: Record<string, unknown> },
-): Promise<Set<string>> {
-  const out = new Set<string>();
-  const command = call.tool === "Bash" ? call.input.command : "";
-  if (typeof command !== "string" || !command) return out;
-  const dirs = pushDeployDirs(command);
-  if (dirs.length === 0) return out;
-  let home = "";
-  if (dirs.some((d) => d.startsWith("~"))) {
-    try {
-      home = (await makeCaps($).processRun(["printenv", "HOME"])).stdout.trim();
-    } catch {
-      // HOME が分からなければ ~ のフォルダは決められないものとして効かせる
-    }
-  }
-  for (const dir of dirs) {
-    let abs = dir;
-    if (dir === "~" || dir.startsWith("~/")) abs = home ? home + dir.slice(1) : "";
-    else if (!dir.startsWith("/")) abs = reg.sessionRoot ? `${reg.sessionRoot}/${dir}` : "";
-    if (!abs.startsWith("/")) continue;
-    try {
-      const copy = await $.vcs.detect({ path: abs });
-      if (copy && !isQuartettoRemote(copy.remote ?? "")) out.add(dir);
-    } catch {
-      // 決められないときは効かせる
-    }
-  }
-  return out;
-}
-
-/** FIX-26 (G-06): Hub の projects から branch_policy を引いて state に控える */
-async function refreshProjectPolicies(caps: Caps, hubUrl: string): Promise<void> {
-  const out = (await hubGet(caps.fetch, hubUrl, "/v1/projects", { limit: "500" })) as {
-    items?: { id: string; repo?: unknown; config?: unknown }[];
-  };
-  const policies: Record<string, "pr" | "direct"> = {};
-  for (const p of out.items ?? []) {
-    const repo = typeof p.repo === "string" ? p.repo : "";
-    // branch_policy は登録で必須。無いプロジェクトは補わずに誤りにする
-    if (repo) policies[repo] = requireBranchPolicy(p.config, p.id).mode;
-  }
-  state.projectPolicies = policies;
 }
 
 const OWN_TOOL_SPECS = [
@@ -543,26 +490,10 @@ export const register: Register = (on, _options) => {
     const caps = makeCaps($);
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
-    const ctx: GuardContext = {
-      operationRepository: state.operations?.repository,
-      // G-20: repo の根からの相対パスで対象を決める
-      sessionRoot: reg.sessionRoot,
-      projectPolicies: state.projectPolicies,
-      nonQuartettoDirs: await nonQuartettoDirsOf($, call),
-      ...(await usageGuardContext(caps, reg.hubUrl, call)),
-      // G-08: マージのときだけ、人間の言いつけを Hub に問い合わせる
-      mergeGrant: isMergeCall(call) ? await fetchMergeGrant(caps.fetch, reg.hubUrl) : null,
-      // FIX-07: 作業ディレクトリは $.vcs.detect で求めた root (session.start で記録)
-      runVerify: (rev) =>
-        runCiVerify({
-          run: caps.processRun,
-          fetch: caps.fetch,
-          hubUrl: reg.hubUrl,
-          cwd: reg.sessionRoot ?? undefined,
-          started: reg.verifyStarted,
-          rev,
-        }),
-    };
+    const ctx = await runtimeGuardContext(caps, reg.hubUrl, call, {
+      root: reg.sessionRoot,
+      verifyStarted: reg.verifyStarted,
+    });
     // 拒否の結果にも人間の発言を載せる (拒否が続くターンで発言が止まらないように)。メインのループだけ
     const finish = async <T>(result: T): Promise<T> => {
       if (e.agentId || !reg.hubUrl) return result;

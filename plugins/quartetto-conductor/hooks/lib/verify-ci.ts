@@ -37,6 +37,8 @@ export function resultFromRecord(record: VerifyRecord): VerifyResult | null {
 }
 
 export interface RunCiVerifyDeps {
+  lookupOnly?: boolean;
+  repository?: string;
   run: ProcessRun;
   fetch: HubFetch;
   hubUrl: string;
@@ -137,7 +139,7 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
   let record: VerifyRecord | null = null;
   try {
     record = (await hubGet(deps.fetch, deps.hubUrl, "/v1/ci/verify", {
-      repo: operationRepository(),
+      repo: deps.repository ?? operationRepository(),
       sha,
     })) as VerifyRecord | null;
   } catch (err) {
@@ -149,6 +151,16 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
     };
   }
   const decided = record ? resultFromRecord(record) : null;
+  if (deps.lookupOnly) {
+    return (
+      decided ?? {
+        ok: false,
+        stage: "未確認",
+        tail: "",
+        refusal: "このコミットで成功した CI verify の記録がありません",
+      }
+    );
+  }
   if (decided) {
     started.delete(sha);
     // 消し損ねても判定は変えない

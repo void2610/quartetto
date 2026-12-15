@@ -214,6 +214,24 @@ export const taskAcceptanceSchema = z
   })
   .strict();
 
+// 実行環境が決める作業場所、CI 結果、人間の許可を入力から受け取らない。
+export const guardCommandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("shell"), command: z.string().trim().min(1) }).strict(),
+  z.object({ type: z.literal("write"), path: z.string().min(1), content: z.string() }).strict(),
+  z.object({ type: z.literal("edit"), path: z.string().min(1), content: z.string() }).strict(),
+  z
+    .object({ type: z.literal("create_pr"), owner: z.string().min(1), repo: z.string().min(1) })
+    .strict(),
+  z
+    .object({
+      type: z.literal("merge_pr"),
+      owner: z.string().min(1),
+      repo: z.string().min(1),
+      number: z.number().int().positive(),
+    })
+    .strict(),
+]);
+
 // --- Lease (6.5, 6.6) ---
 export const workerBriefSchema = z
   .object({

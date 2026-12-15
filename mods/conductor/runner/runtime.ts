@@ -65,7 +65,7 @@ export function localCaps(
   fetch: HubFetch,
   host: string,
   tokenFile?: string,
-  runtime: "runner" | "monitor" = "runner",
+  runtime: "runner" | "monitor" | "guard" = "runner",
 ): Caps {
   return {
     runtime,
