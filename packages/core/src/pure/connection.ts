@@ -1,4 +1,5 @@
 import { isSlug } from "./ids.js";
+import { type Operations, parseOperations } from "./operations.js";
 
 export const CONNECTION_INVITATION_TTL_MS = 15 * 60_000;
 export const MAX_DEPLOYMENT_INVITATIONS = 12;
@@ -26,6 +27,7 @@ export function connectionKeyState(
 }
 
 export interface ConnectionProfile {
+  operations?: Operations;
   hub_url: string;
   host?: string;
   token_files?: Partial<Record<ConnectionRole, string>>;
@@ -83,8 +85,11 @@ export function parseProfile(text: string): ConnectionProfile {
   } catch {
     throw new Error("接続設定を JSON として読めません");
   }
-  if (!object(value, ["hub_url", "host", "token_files"]) || typeof value.hub_url !== "string")
-    throw new Error("接続設定には hub_url、host、token_files だけを書けます");
+  if (
+    !object(value, ["hub_url", "host", "token_files", "operations"]) ||
+    typeof value.hub_url !== "string"
+  )
+    throw new Error("接続設定には hub_url、host、token_files、operations だけを書けます");
   if (value.host !== undefined && (typeof value.host !== "string" || !isSlug(value.host)))
     throw new Error("接続設定の host が不正です");
   const files = value.token_files;
@@ -99,6 +104,7 @@ export function parseProfile(text: string): ConnectionProfile {
     throw new Error("token_files には用途ごとに鍵ファイルのパスを指定してください");
   return {
     hub_url: connectionUrl(value.hub_url),
+    ...(value.operations !== undefined ? { operations: parseOperations(value.operations) } : {}),
     host: value.host,
     token_files: files as ConnectionProfile["token_files"],
   };
