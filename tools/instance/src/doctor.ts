@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { connection } from "@quartetto/connection";
 import { check } from "@quartetto/connection/devices";
-import { findExecutable } from "@quartetto/connection/executable";
+import { executableDirectories, findExecutable } from "@quartetto/connection/executable";
 import { requireProfile } from "@quartetto/connection/profile";
 import { SERVICES } from "@quartetto/connection/service";
 import { AGENT_EXECUTABLES, agentDefinition } from "@quartetto/core/pure/agent-catalog";
 import { CONNECTION_ROLES } from "@quartetto/core/pure/connection";
+import { captureGuiCommand } from "@quartetto/qt-gui-run/system";
 import { type Env, adminFile, origin, paths, readAdmin, readInstance, root } from "./config.js";
 import { controller, job } from "./jobs.js";
 import { hubClient } from "./registry.js";
@@ -28,18 +29,33 @@ function privateFile(file: string) {
   }
 }
 
-function authStatus(command: string, env: Env) {
-  const result = spawnSync(command, ["auth", "status", "--json"], {
-    cwd: root,
-    env,
-    encoding: "utf8",
-    timeout: 10000,
-  });
+function loggedIn(text: string | undefined) {
   try {
-    return result.status === 0 && JSON.parse(result.stdout).loggedIn === true;
+    return !!text && JSON.parse(text).loggedIn === true;
   } catch {
     return false;
   }
+}
+
+export async function claudeLogin(
+  command: string,
+  env: Env,
+  platform = process.platform,
+  capture = captureGuiCommand,
+) {
+  const args = ["auth", "status", "--json"];
+  const result = spawnSync(command, args, { cwd: root, env, encoding: "utf8", timeout: 10000 });
+  if (result.status === 0 && loggedIn(result.stdout)) return "shell";
+  // SSH では常駐先のログインキーチェーンを参照できないことがある。
+  if (platform !== "darwin" || !env.HOME || !(env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY))
+    return null;
+  const status = await capture({
+    command: [command, ...args],
+    workdir: env.HOME,
+    env: { HOME: env.HOME, PATH: executableDirectories(env).join(delimiter) },
+    timeoutMs: 10000,
+  }).catch(() => undefined);
+  return loggedIn(status) ? "gui" : null;
 }
 
 export async function diagnose(env: Env, offline = false) {
@@ -150,8 +166,12 @@ export async function diagnose(env: Env, offline = false) {
   const claude = findExecutable("claude", env);
   if (conductor) {
     if (!claude) fail("Conductor の実行には Claude Code が必要です");
-    else if (!authStatus(claude, env)) fail("Claude Code のログイン状態を確認できません");
-    else ok("Claude Code のログイン");
+    else {
+      const login = await claudeLogin(claude, env);
+      if (!login) fail("Claude Code のログイン状態を確認できません");
+      else if (login === "gui") ok("Claude Code のログイン（macOS の常駐先）");
+      else ok("Claude Code のログイン");
+    }
   }
   for (const exe of ["git", "gh", "python3"]) {
     if (!findExecutable(exe, env) && (conductor || roles.includes("runner")))
