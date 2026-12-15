@@ -2,32 +2,34 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
+import { isValidId } from "@quartetto/core/pure/ids";
 import { isMuseThread, parseMuseRun } from "@quartetto/core/pure/muse-run";
 import type { DriverLike } from "./cli.js";
 
 type Driver = Pick<DriverLike, "submit" | "status" | "reply" | "history" | "cancel" | "archive">;
+
+function load(path: string, { lease_id, task_id }: { lease_id: string; task_id: string }) {
+  if (!existsSync(path)) throw new Error("Muse の起動記録がありません");
+  const record = JSON.parse(readFileSync(path, "utf8"));
+  if (record?.lease_id !== lease_id || record.task_id !== task_id)
+    throw new Error("Muse の起動記録と担当が一致しません");
+  if (!isMuseThread(record.task_url))
+    throw new Error("Muse の送信結果を確認できないため再送を保留します");
+  return { task_url: record.task_url as string, digest: record.digest };
+}
 
 export async function runMuseRequest(driver: Driver, stdin: string, directory: string) {
   const { lease_id, task_id, args } = parseMuseRun(stdin);
   const [command, flag, value, ...rest] = args;
   const path = join(directory, `${lease_id}.json`);
   const owner = { lease_id, task_id };
-  const load = () => {
-    if (!existsSync(path)) throw new Error("Muse の起動記録がありません");
-    const record = JSON.parse(readFileSync(path, "utf8"));
-    if (record?.lease_id !== lease_id || record.task_id !== task_id)
-      throw new Error("Muse の起動記録と担当が一致しません");
-    if (!isMuseThread(record.task_url))
-      throw new Error("Muse の送信結果を確認できないため再送を保留します");
-    return { task_url: record.task_url as string, digest: record.digest };
-  };
   if (command === "submit" && flag === "--goal" && value && !rest.length) {
     const headers = parseBriefHeaders(value);
     if (headers.lease_id !== lease_id || headers.task_id !== task_id)
       throw new Error("Muse の指示書と担当が一致しません");
     const digest = createHash("sha256").update(value).digest("hex");
     if (existsSync(path)) {
-      const receipt = load();
+      const receipt = load(path, owner);
       if (receipt.digest !== digest) throw new Error("同じ lease の指示書が異なります");
       return { task_url: receipt.task_url, state: "running" };
     }
@@ -49,7 +51,7 @@ export async function runMuseRequest(driver: Driver, stdin: string, directory: s
     renameSync(tmp, path);
     return result;
   }
-  const { task_url } = load();
+  const { task_url } = load(path, owner);
   if (command === "lookup" && args.length === 1) return { task_url };
   if (flag !== "--task" || value !== task_url)
     throw new Error("Muse の操作先が起動記録と異なります");
@@ -64,11 +66,14 @@ export async function runMuseRequest(driver: Driver, stdin: string, directory: s
     rest[3] === task_id &&
     rest.slice(4).every((v, i) => i % 2 === 1 || v === "--identity-token")
   ) {
-    return driver.status(
+    const status = await driver.status(
       task_url,
       owner,
       rest.slice(4).filter((_, i) => i % 2 === 1),
     );
+    return status.state === "needs_approval" && status.permission_request
+      ? { ...status, permission_digest: permissionDigest(status.permission_request) }
+      : status;
   }
   if (command === "reply" && rest.length === 2 && rest[0] === "--text" && rest[1])
     return driver.reply(task_url, rest[1]);
@@ -78,4 +83,33 @@ export async function runMuseRequest(driver: Driver, stdin: string, directory: s
     if (command === "archive") return driver.archive(task_url);
   }
   throw new Error("Runner が依頼できない Muse 操作です");
+}
+
+export function permissionDigest(text: string) {
+  return createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex");
+}
+
+export function permissionMismatch(expected: string | undefined, text: string | null) {
+  if (expected === undefined) return null;
+  return text && permissionDigest(text) === expected
+    ? null
+    : "許可の内容が変わっています。現在の内容を確認してください";
+}
+
+export async function runMuseDecision(
+  driver: Pick<DriverLike, "approve" | "deny">,
+  options: Record<string, string>,
+  directory: string,
+) {
+  const lease_id = options["lease-id"];
+  const task_id = options["task-id"];
+  if (!lease_id || !isValidId("lease", lease_id) || !task_id || !isValidId("task", task_id))
+    throw new Error("Muse の担当を確認できません");
+  const { task_url } = load(join(directory, `${lease_id}.json`), { lease_id, task_id });
+  const card = options.card;
+  if (task_url !== options.task || !card || !/^[0-9a-f]{64}$/.test(card))
+    throw new Error("Muse の操作先か許可の内容が異なります");
+  if (options.choice === "approve") return driver.approve(task_url, lease_id, card);
+  if (options.choice === "deny") return driver.deny(task_url, card);
+  throw new Error("Muse の承認か拒否を指定してください");
 }

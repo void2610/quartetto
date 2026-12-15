@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMuseThread } from "@quartetto/core/pure/muse-run";
 import { afterEach, expect, it, vi } from "vitest";
-import { runMuseRequest } from "../src/runner.js";
+import {
+  permissionDigest,
+  permissionMismatch,
+  runMuseDecision,
+  runMuseRequest,
+} from "../src/runner.js";
 
 const owner = { lease_id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" };
 const goal = `QT-LEASE: ${owner.lease_id}\nQT-TASK: ${owner.task_id}\n非公開の依頼本文`;
@@ -17,7 +22,7 @@ function setup() {
   dirs.push(dir);
   const driver = {
     submit: vi.fn().mockResolvedValue({ state: "running", task_url: url }),
-    status: vi.fn(),
+    status: vi.fn().mockResolvedValue({ state: "running" }),
     cancel: vi.fn(),
     history: vi.fn(),
     reply: vi.fn(),
@@ -25,7 +30,7 @@ function setup() {
   };
   const run = (args: string[], override: Record<string, unknown> = {}) =>
     runMuseRequest(driver, JSON.stringify({ ...owner, args, ...override }), dir);
-  return { driver, run, receipt: join(dir, `${owner.lease_id}.json`) };
+  return { dir, driver, run, receipt: join(dir, `${owner.lease_id}.json`) };
 }
 
 it("起動応答を取り直しても同じサイドチャットを返し本文を記録しない", async () => {
@@ -93,4 +98,35 @@ it("別の作業の操作、権限の承認、任意の引数、メインチャ�
     await expect(run(args)).rejects.toThrow();
   for (const action of ["history", "status", "cancel", "reply", "archive"] as const)
     expect(driver[action]).not.toHaveBeenCalled();
+});
+
+it("承認と拒否は Conductor からだけ受け付け、操作直前の内容を照合する", async () => {
+  const { dir, driver, run } = setup();
+  const choice = { approve: vi.fn(), deny: vi.fn() };
+  await run(["submit", "--goal", goal]);
+  const text = "確認が必要な操作";
+  driver.status.mockResolvedValue({ state: "needs_approval", permission_request: text });
+  const args = ["status", "--task", url, "--lease-id", owner.lease_id, "--task-id", owner.task_id];
+  const card = permissionDigest(text);
+  expect(await run(args)).toMatchObject({ permission_digest: card });
+  await expect(run(["decision", "--task", url])).rejects.toThrow();
+  const options = {
+    "lease-id": owner.lease_id,
+    "task-id": owner.task_id,
+    task: url,
+    card,
+    choice: "approve",
+  };
+  await expect(runMuseDecision(choice, { ...options, task: `${url}-2` }, dir)).rejects.toThrow(
+    "操作先",
+  );
+  await expect(runMuseDecision(choice, { ...options, card: "" }, dir)).rejects.toThrow("許可");
+  expect(choice.approve).not.toHaveBeenCalled();
+  await runMuseDecision(choice, options, dir);
+  await runMuseDecision(choice, { ...options, choice: "deny" }, dir);
+  expect(choice.approve).toHaveBeenCalledWith(url, owner.lease_id, card);
+  expect(choice.deny).toHaveBeenCalledWith(url, card);
+  expect(permissionMismatch(card, "別の操作")).toContain("変わって");
+  expect(permissionMismatch(card, null)).toContain("変わって");
+  expect(permissionMismatch(card, text)).toBeNull();
 });
