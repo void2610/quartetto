@@ -6,8 +6,10 @@ import {
   type ConsoleProviderItem,
   type ConsoleSnapshot,
   isConductorStale,
+  leaseOwner,
   routeHash,
 } from "@quartetto/core/pure/console";
+import { instructionTiming } from "@quartetto/core/pure/worker-instruction";
 import { ArrowRight, Cloud, Copy, Eye, Inbox, Laptop, Moon } from "lucide-react";
 import { AgentAvatar } from "./agent-logo.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast } from "./context-menu.js";
@@ -23,13 +25,8 @@ import { projectDisplayName, relativeText } from "./view.js";
 
 function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
   const def = agentDefinition(agent.kind);
-  const send = (
-    def?.profile
-      ? def.profile.send === "midway"
-      : agent.abilities.includes("send:midway")
-  )
-    ? "実行中も指示可能"
-    : "実行中の追加指示は不可";
+  const timing = instructionTiming(agent.kind);
+  const send = timing === "midway" ? "実行中も指示可能" : "追加指示は次のターンに渡します";
   if (agent.kind === "conductor")
     return ["タスクの割り当てと進捗管理", agent.abilities.includes("see:image") ? "画像対応" : null]
       .filter((p) => p !== null)
@@ -37,12 +34,12 @@ function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
   if (def?.profile?.session === "muse") {
     const control = hosts.find((h) => h.id === agent.config?.control_host);
     const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
-    return `${where} · 動画非対応`;
+    return `${where} · 動画非対応 · ${send}`;
   }
 
   const cli = typeof agent.config?.cli_path === "string" ? agent.config.cli_path : null;
   const command = def?.command ?? (cli ? (cli.split("/").pop() ?? agent.name) : agent.name);
-  return `${command} で起動 · ${send}`;
+  return timing ? `${command} で起動 · ${send}` : `${command} で起動`;
 }
 
 function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string {
@@ -85,7 +82,6 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
   const providers = providerControls.view;
   const hosts = hostControls.view;
   const pools = snapshot.pools ?? [];
-  const agentById = new Map(agents.map((a) => [a.id, a] as const));
   const hostById = new Map(hosts.map((h) => [h.id, h] as const));
   const isConductorLease = (lease: ConsoleLeaseItem): boolean =>
     isConductorLeaseOf(snapshot, lease);
@@ -313,7 +309,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             leases.map((lease) => {
               const task = snapshot.tasks.find((t) => t.id === lease.task_id);
               const project = (snapshot.projects ?? []).find((p) => p.id === lease.project_id);
-              const agent = lease.agent_id ? agentById.get(lease.agent_id) : undefined;
+              const { agent, name } = leaseOwner({ agents, providers }, lease);
               const activity = [
                 lease.activity_text,
                 lease.last_activity_at
@@ -332,30 +328,17 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
                       : "#/resources"
                   }
                 >
-                  {agent ? (
-                    <AgentAvatar
-                      kind={agent.kind}
-                      name={agent.name}
-                      className="res-avatar res-avatar-s"
-                      size={13}
-                    />
-                  ) : (
-                    <AgentAvatar
-                      kind={
-                        (snapshot.agents ?? []).find((e) => e.id === lease.agent_id)?.kind ?? ""
-                      }
-                      name={
-                        (snapshot.agents ?? []).find((e) => e.id === lease.agent_id)?.name ?? "?"
-                      }
-                      className="res-avatar res-avatar-s"
-                      size={13}
-                    />
-                  )}
+                  <AgentAvatar
+                    kind={agent?.kind ?? ""}
+                    name={name ?? "?"}
+                    className="res-avatar res-avatar-s"
+                    size={13}
+                  />
                   <span className="res-work-main">
                     <span className="res-work-title">{task?.title ?? lease.task_id}</span>
                     <span className="res-work-sub">
                       {[
-                        agent?.name,
+                        name,
                         project ? projectDisplayName(project) : lease.project_id,
                         `${relativeText(lease.acquired_at, now)}から`,
                       ]

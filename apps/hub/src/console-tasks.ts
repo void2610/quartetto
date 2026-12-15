@@ -49,6 +49,7 @@ interface LeaseRow {
   external_ref: string;
   acquired_at: string;
   updated_at: string;
+  provider_id: string | null;
   instruction_closed: number;
   activity_text?: string | null;
   last_activity_at?: string | null;
@@ -170,6 +171,7 @@ export function taskQueries(db: D1Database) {
       external_ref: parseJson(r.external_ref, {}),
       acquired_at: r.acquired_at,
       updated_at: r.updated_at,
+      provider_id: r.provider_id ?? null,
       instruction_closed: r.instruction_closed !== 0,
       latest_worker_status:
         typeof payload.state === "string"

@@ -5,6 +5,15 @@ import type {
   ConsoleTaskItem,
 } from "./console-types.js";
 
+export function leaseOwner(
+  snapshot: Pick<ConsoleSnapshot, "agents" | "providers">,
+  lease: Pick<ConsoleLeaseItem, "agent_id" | "provider_id">,
+) {
+  const agent = snapshot.agents?.find((a) => a.id === lease.agent_id);
+  const provider = lease.provider_id && snapshot.providers?.find((p) => p.id === lease.provider_id);
+  return { agent, name: provider ? provider.name : agent?.name };
+}
+
 /** CN-19: 最後の変化から30分以上変化が無いものを「停止中」とする */
 export const STALLED_AFTER_MS = 30 * 60_000;
 

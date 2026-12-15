@@ -2,6 +2,7 @@ import {
   type ConsoleConversationItem,
   type ConsoleLeaseItem,
   type ConsoleSnapshot,
+  leaseOwner,
   routeHash,
   taskHumanAction,
   taskSummary,
@@ -90,8 +91,8 @@ function LeaseCard({
 }: { lease: ConsoleLeaseItem; snapshot: ConsoleSnapshot; now: Date }) {
   const task = snapshot.tasks.find((t) => t.id === lease.task_id);
   if (!task) return null;
-  const agent = (snapshot.agents ?? []).find((e) => e.id === lease.agent_id);
-  const agentName = agent?.name ?? lease.agent_id ?? "Worker";
+  const { agent, name } = leaseOwner(snapshot, lease);
+  const agentName = name ?? lease.agent_id ?? "Worker";
   const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   const chip = leaseChip(lease);
   return (
