@@ -1,10 +1,7 @@
 import { generateId, leasePatchSchema } from "@quartetto/core";
+import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
-import {
-  DEFAULT_RUNNER_KIND,
-  isRunnerKind,
-  workerProfile,
-} from "@quartetto/core/pure/worker-profile";
+import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { z } from "zod";
 import { notifyConsoleView } from "../console-inbox.js";
@@ -33,7 +30,7 @@ const request = z
       .optional(),
   })
   .strict()
-  .refine((v) => !v.provider_id || workerProfile(v.kind ?? DEFAULT_RUNNER_KIND)?.model === "api", {
+  .refine((v) => !v.provider_id || usesApiProvider(v.kind ?? DEFAULT_RUNNER_KIND), {
     message: "提供先は API を使う種類でだけ指定できます",
     path: ["provider_id"],
   });

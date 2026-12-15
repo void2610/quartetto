@@ -109,7 +109,7 @@ lease は、タスク 1 件を、あるエージェントが、あるホスト�
 
 - プライマリは `primary_agent` に保存した Worker 1件。Console と自動割り当ては `dispatch_agents` の `is_primary` を参照する。未設定ならセカンダリの優先順位に従う。優先順位と選択を分け、切り替えたときに元の担当がセカンダリの元の順位に戻るようにする。無効にしても選択は保つ。
 - 配り先の候補（`GET /v1/candidates`）は、エージェントの行を、エージェントが要るものを出す使える台ごとに開いて並べ、候補の `host_id` にその台を載せる。Claude API は提供先ごとに開き、候補の `provider_id` に提供先を載せる。台なしで動けるのは操作する場所を自分で持つエージェント（`config.control_host` のある Muse）だけで、その行には台なしの候補も足す。自動選択は Conductor 自身を除き、プライマリを先に試す。無効・要件不一致・一時停止・利用上限（週間分と追加分がある契約は両方を使い切ったとき）ならセカンダリを優先順に試す。同時実行数や同一プロジェクトの制約だけで埋まっていれば、別の契約を消費せず `primary_busy` とタスク ID を返す。`parallel: true` なら空いているセカンダリを使える。明示指定はその担当に限定し、既存の停止・同時実行制限に従う。候補の `wait_for` と `recommended_agent_id` は取得時と同じ判定を使う。
-- `POST /v1/leases` の指定は `agent_id`（Claude API では `provider_id` も）で渡す。
+- `POST /v1/leases` で担当を指定するときは `agent_id` を渡す。`provider_id` だけを渡した場合は提供先を使える種類から担当を選ぶ。提供先を指定できない種類と `provider_id` の組み合わせは受け付けない。
 - lease を取れるのは、エージェント・提供先・枠の決まりに加えて、次のすべてを満たすとき。取れなければ理由を 409 で返し、候補（`GET /v1/candidates`）の `reason` にも同じ理由を出す。
   - エージェントが使うになっていて（`agent_disabled`）、そのエージェントの active な lease が `max_concurrency` より少ない（`capacity_exceeded` の `details.agent`）。
   - 台が使うになっていて（`host_disabled`）、その台の active な lease が `max_concurrency` より少なく（`capacity_exceeded` の `details.host`）、`one_lease_per_project` なら同じプロジェクトの active な lease が無い（`project_busy` の `details.host_id`）。台の数はエージェントをまたいで数える。

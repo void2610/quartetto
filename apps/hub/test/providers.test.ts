@@ -104,7 +104,7 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
       .run();
     expect(
       (
-        await put("/v1/agents/claude-api", {
+        await put("/v1/agents/api-worker", {
           kind: "claude-api",
           name: "Claude API",
           pool_id: null,
@@ -164,10 +164,10 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     await mf.dispose();
   });
 
-  it("候補に claude-api が提供先ごとに出て、鍵のある台にだけ組める", async () => {
+  it("候補に API エージェントが提供先ごとに出て、鍵のあるホストにだけ割り当てられる", async () => {
     const res = await req("/v1/candidates?project_id=game&requires=coding");
     expect(res.status).toBe(200);
-    const list = (res.body.candidates as Body[]).filter((c) => c.agent_id === "claude-api");
+    const list = (res.body.candidates as Body[]).filter((c) => c.agent_id === "api-worker");
     expect(list.map((c) => `${c.provider_id}@${c.host_id}`)).toEqual([
       "anthropic@mac-a",
       "tokenharbor@mac-a",
@@ -183,13 +183,13 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
   it("agent_id と provider_id で lease が取れ、提供先が lease に残る", async () => {
     const res = await post("/v1/leases", {
       project_id: "game",
-      agent_id: "claude-api",
+      agent_id: "api-worker",
       provider_id: "openrouter",
       requires: ["coding"],
     });
     expect(res.status).toBe(201);
     expect([res.body.agent_id, res.body.provider_id, res.body.host_id]).toEqual([
-      "claude-api",
+      "api-worker",
       "openrouter",
       "mac-a",
     ]);
@@ -198,19 +198,18 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     await post(`/v1/leases/${res.body.id}/release`, {});
   });
 
-  it("provider_id で提供元を指定して lease が取れる", async () => {
+  it("登録 ID が種類と違っても provider_id だけで選べる", async () => {
     const res = await post("/v1/leases", {
       project_id: "game",
-      agent_id: "claude-api",
       provider_id: "zai",
       requires: ["coding"],
     });
     expect(res.status).toBe(201);
-    expect([res.body.agent_id, res.body.provider_id]).toEqual(["claude-api", "zai"]);
+    expect([res.body.agent_id, res.body.provider_id]).toEqual(["api-worker", "zai"]);
     await post(`/v1/leases/${res.body.id}/release`, {});
     const anthropic = await post("/v1/leases", {
       project_id: "game",
-      agent_id: "claude-api",
+      agent_id: "api-worker",
       requires: ["coding"],
     });
     expect(anthropic.status).toBe(201);
@@ -243,7 +242,7 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
       expect([anthropic.available, anthropic.reason]).toEqual([false, "provider_disabled"]);
       const res = await post("/v1/leases", {
         project_id: "game",
-        agent_id: "claude-api",
+        agent_id: "api-worker",
         requires: ["coding"],
       });
       expect(res.status).toBe(201);
@@ -251,7 +250,7 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
       await post(`/v1/leases/${res.body.id}/release`, {});
       const denied = await post("/v1/leases", {
         project_id: "game",
-        agent_id: "claude-api",
+        agent_id: "api-worker",
         provider_id: "anthropic",
         host_id: "mac-a",
         requires: ["coding"],
@@ -311,7 +310,7 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     expect(mine.map((c) => `${c.host_id}:${c.available}`)).toEqual(["mac-a:true", "mac-b:true"]);
     const res = await post("/v1/leases", {
       project_id: "game",
-      agent_id: "claude-api",
+      agent_id: "api-worker",
       provider_id: "new-provider",
       requires: ["coding"],
     });
@@ -341,6 +340,12 @@ describe("providers と agents 起点の lease (案A の段3)", () => {
     expect(
       list.filter((c) => c.agent_id === "codex").map((c) => `${c.host_id}:${c.available}`),
     ).toEqual(["mac-a:true", "mac-b:true"]);
+    const invalid = await post("/v1/leases", {
+      project_id: "game",
+      agent_id: "codex",
+      provider_id: "zai",
+    });
+    expect(invalid.body.error.code).toBe("validation_failed");
     const res = await post("/v1/leases", {
       project_id: "game",
       agent_id: "codex",

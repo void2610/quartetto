@@ -11,6 +11,7 @@ import {
   satisfiesAll,
   workerLabels,
 } from "@quartetto/core";
+import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
 import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
@@ -20,6 +21,7 @@ import { delegation, exhausted, isBusy } from "../delegation.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
+import { usesProviderSql } from "../pool-sql.js";
 import { recomputeTaskState } from "../task-state.js";
 import { assertWorkerAdmission } from "../worker-admission.js";
 import { retimeInstructions } from "../worker-instructions.js";
@@ -323,7 +325,7 @@ export async function computeCandidates(
   };
 
   for (const agent of tables.agents) {
-    if (agent.kind === "claude-api") {
+    if (usesApiProvider(agent.kind)) {
       if (tables.providers.length === 0) {
         const placement: Placement = {
           hostId: null,
@@ -523,8 +525,7 @@ export function leaseRoutes() {
     let agentId: string | null = input.agent_id ?? null;
     const providerId = input.provider_id ?? null;
     const hostId = input.host_id ?? null;
-    if (providerId && !agentId) agentId = "claude-api";
-    if (hostId && !agentId) {
+    if (hostId && !agentId && !providerId) {
       throw new ApiError("validation_failed", "host_id は agent_id と一緒に渡す", {
         issues: ["host_id: agent_id が要る"],
       });
@@ -558,12 +559,15 @@ export function leaseRoutes() {
         { agent_id: id, task_id: input.task_id ?? null },
       );
     let targets: Candidate[];
-    if (agentId) {
-      const agentRow = await db
-        .prepare("SELECT * FROM agents WHERE id = ?")
-        .bind(agentId)
-        .first<AgentRowFull>();
+    if (agentId || providerId) {
+      const query = agentId
+        ? db.prepare("SELECT * FROM agents WHERE id = ?").bind(agentId)
+        : db.prepare(
+            `SELECT * FROM agents WHERE ${usesProviderSql("kind")} ORDER BY enabled DESC,sort_order,id LIMIT 1`,
+          );
+      const agentRow = await query.first<AgentRowFull>();
       if (!agentRow) throw notFound("agent");
+      agentId = agentRow.id;
       const agent = toPlacementAgent(agentRow);
       let provider: ProviderRow | null = null;
       if (providerId) {
@@ -573,12 +577,12 @@ export function leaseRoutes() {
             .bind(providerId)
             .first<ProviderRow>()) ?? null;
         if (!provider) throw notFound("provider");
-        if (agent.kind !== "claude-api") {
+        if (!usesApiProvider(agent.kind)) {
           throw new ApiError(
             "validation_failed",
-            "provider_id は Claude API エージェントにだけ渡す",
+            "このエージェントでは API 提供先を指定できません",
             {
-              issues: ["provider_id: claude-api 以外のエージェント"],
+              issues: ["provider_id: 提供先を選択できないエージェント"],
             },
           );
         }
