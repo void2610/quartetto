@@ -1,0 +1,89 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writePrivate } from "@quartetto/connection/profile";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { type Execute, controller, installed, job } from "../src/jobs.js";
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "qt サービス % $ & "));
+});
+afterEach(() => {
+  rmSync(home, { recursive: true, force: true });
+});
+
+function setup(platform: "darwin" | "linux") {
+  const def = job(
+    {
+      HOME: home,
+      PATH: "/bin:/opt/b & c",
+      QT_HUB_TOKEN: "secret-value",
+      CLOUDFLARE_API_TOKEN: "secret-value",
+    },
+    platform,
+    "runner",
+    "desk",
+  );
+  const calls: string[][] = [];
+  let active = false;
+  const run: Execute = (binary, args) => {
+    calls.push([binary, ...args]);
+    if (args.includes("print") || args.includes("is-active"))
+      return { ok: active, output: active ? "pid = 32" : "" };
+    active = args.includes("enable") || args.includes("bootstrap");
+    return { ok: true, output: "" };
+  };
+  return { def, calls, api: controller(def, run) };
+}
+
+it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り返せる %s", (platform) => {
+  const { def, calls, api } = setup(platform);
+  expect(def.text).not.toContain("secret-value");
+  expect(def.text).toContain("QT_CONNECTION_FILE");
+  expect(def.text).toContain("QT_SERVICE_MANAGER");
+  expect(api.start()).toBe("起動しました");
+  expect(statSync(def.file).mode & 0o777).toBe(0o600);
+  expect(readFileSync(def.file, "utf8")).toBe(def.text);
+  expect(api.inspect().active).toBe(true);
+  expect(api.start()).toBe("起動済み");
+  api.stop();
+  expect(existsSync(def.file)).toBe(false);
+  expect(api.stop()).toBe("未登録");
+  if (platform === "darwin") {
+    expect(def.text).toContain("&amp;");
+    expect(calls.filter((c) => c.includes("bootstrap"))).toHaveLength(1);
+    expect(calls.filter((c) => c.includes("bootout"))).toHaveLength(1);
+  } else {
+    expect(def.text).toContain("サービス %% $ &");
+    expect(calls.filter((c) => c.includes("enable"))).toHaveLength(1);
+    expect(calls.filter((c) => c.includes("disable"))).toHaveLength(1);
+  }
+});
+
+it("Nix や手編集の登録を起動・解除しない", () => {
+  const { def, api } = setup("darwin");
+  if (!def.nix) throw new Error("nix");
+  writePrivate(def.nix, "existing");
+  expect(() => api.start()).toThrow("Nix");
+  expect(api.stop()).toBe("未登録");
+  expect(readFileSync(def.nix, "utf8")).toBe("existing");
+  writePrivate(def.file, def.text);
+  writeFileSync(def.file, def.text.replace("desk", "other"));
+  expect(() => api.stop()).toThrow("手動");
+  expect(existsSync(def.file)).toBe(true);
+});
+it("停止が失敗しても定義を残し、別の設定に干渉しない", () => {
+  const { def, api } = setup("linux");
+  api.start();
+  const other = job(
+    { HOME: home, QT_CONNECTION_FILE: join(home, "other.json") },
+    "linux",
+    "runner",
+    "desk",
+  );
+  expect(other.label).not.toBe(def.label);
+  expect(installed(other)).toBe(false);
+  expect(() => controller(def, () => ({ ok: false, output: "" })).stop()).toThrow("disable");
+  expect(installed(def)).toBe(true);
+});
