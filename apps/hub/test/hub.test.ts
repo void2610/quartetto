@@ -697,6 +697,31 @@ describe("人間の発言の followup の閉じ方", () => {
 });
 
 describe("Lease の取得 (6.5, 6.6)", () => {
+  it("同じ lease のタスクを付け替えると前の経過を引き継がず、両方のタスクの状態を更新する", async () => {
+    await makeAgent("transfer", { capabilities: ["coding"] });
+    const first = await workerTask("元の依頼");
+    const next = await workerTask("次の依頼");
+    const { body } = await makeLease({ project_id: "demo", task_id: first, agent_id: "transfer" });
+    const id = (body as { id: string }).id;
+    const url = `/v1/leases/${id}`;
+    await patch(url, {
+      activity_text: "元の依頼の進捗",
+      last_activity_at: new Date().toISOString(),
+    });
+    const changed = await patch(url, { task_id: next });
+    expect(changed.body).toMatchObject({
+      task_id: next,
+      activity_text: null,
+      last_activity_at: null,
+    });
+    expect((await req(`/v1/tasks/${first}`)).body).toMatchObject({ status: "interrupted" });
+    expect((await req(`/v1/tasks/${next}`)).body).toMatchObject({ status: "in_progress" });
+    await patch(url, { task_id: next, activity_text: "次の作業" });
+    const events = (await req(`/v1/events?task_id=${next}`)).body as { items: { type: string }[] };
+    expect(events.items.filter((e) => e.type === "lease.acquired")).toHaveLength(1);
+    await post(`${url}/release`, {});
+  });
+
   it("起動元によらず人間の依頼・プロジェクト・終了状態を割り当て時と付け替え時に照合する", async () => {
     await makeAgent("origin-worker", { capabilities: ["coding"] });
     const acquire = (task_id?: string) =>
