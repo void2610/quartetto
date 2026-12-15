@@ -17,3 +17,11 @@
 | `existing` | `./quartetto init --existing --hub https://hub.example.org` | 生成しない |
 
 既存の Workers を配信対象にする場合は `--account` と `--database-id` を指定する。`--name` は Worker 名の接頭辞と D1 の名前に使う。Access は `--access-team` と `--access-aud` の組で設定する。リポジトリは `origin` から求め、`--repo owner/name` で明示できる。`--repo-root` はホストでリポジトリを置く親ディレクトリ。指定がなければこの作業コピーの親を使う。
+
+## ローカル開発
+
+`./quartetto dev` は設定ディレクトリの `dev-state/` に D1 を用意し、マイグレーションを適用してループバックアドレスだけで待ち受ける。`--migrate-only` は D1 の準備だけを行う。開発用の Hub に管理鍵を渡すファイルはプロセスが終了した時点で消す。
+
+## 配信の設定
+
+`apps/` 内の `wrangler.toml` はローカル用。`./quartetto wrangler hub …` と `./quartetto wrangler console …` は、配信設定を実行ごとに作り、終了時に消す。D1 の ID と Worker 名は `instance.json` から決める。Console のサービスバインディングは同じインスタンスの Hub だけを指す。Console の配信には Access のチームドメインと AUD が必要。スモークテストはローカルの Console から設定済みの Hub に接続する。

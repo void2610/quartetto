@@ -34,7 +34,7 @@
   "scripts": {
     "build": "vite build",
     "deploy": "pnpm run deploy:console",
-    "deploy:console": "pnpm build && wrangler deploy",
+    "deploy:console": "pnpm build && ../../quartetto wrangler console deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },

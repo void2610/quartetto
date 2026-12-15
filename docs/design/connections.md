@@ -95,10 +95,10 @@ Hub の運用者は、管理用トークンを配布せずに端末を登録で�
 
 ```sh
 qt-connection prepare https://hub.example.org ~/quartetto-invites mac-a/relay mac-a/hub mac-b/runner
-pnpm exec wrangler secret put CONNECTION_INVITES < ~/quartetto-invites/hashes.json
+./quartetto wrangler hub secret put CONNECTION_INVITES < ~/quartetto-invites/hashes.json
 ```
 
-端末には対応する `.invite` だけを安全な経路で渡して `qt-connection join` と `check` を行う。引き換えが終わったら `pnpm exec wrangler secret delete CONNECTION_INVITES` で取り下げ、招待を保存したフォルダを破棄する。配信用のファイルや招待はソース管理に入れない。
+端末には対応する `.invite` だけを安全な経路で渡して `qt-connection join` と `check` を行う。引き換えが終わったら `./quartetto wrangler hub secret delete CONNECTION_INVITES` で取り下げ、招待を保存したフォルダを破棄する。配信用のファイルや招待はソース管理に入れない。
 
 一覧には引き換え時に登録される。未使用の招待はシークレットを削除すると無効になる。発行済みの端末鍵の失効は管理 API で行う。
 
