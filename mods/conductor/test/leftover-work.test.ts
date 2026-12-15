@@ -12,7 +12,7 @@ const PREV = "lse_9804759355534fb4";
 const TASK = "tsk_2dda2fe4a9904da4";
 const WORKDIR = "/Users/user/Documents/GitHub/demo";
 const PATCH = `/Users/user/.local/share/quartetto/salvage/${PREV}-20261205112000.patch`;
-const SESSION = "session_example";
+const SESSION = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,

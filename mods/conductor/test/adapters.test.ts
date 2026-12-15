@@ -339,7 +339,11 @@ describe("$.tool.call の戻り値のほどき方 (実物の形)", () => {
 
 describe("EX-05 検証", () => {
   it("parsePrRef", () => {
-    expect(parsePrRef("sample-team/demo#7")).toEqual({ owner: "sample-team", repo: "demo", number: 7 });
+    expect(parsePrRef("sample-team/demo#7")).toEqual({
+      owner: "sample-team",
+      repo: "demo",
+      number: 7,
+    });
     expect(parsePrRef("demo#7")).toBeNull();
     expect(parsePrRef("https://github.com/sample-team-org/color-journal/pull/365")).toEqual({
       owner: "sample-team-org",

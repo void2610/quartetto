@@ -44,7 +44,7 @@ import { type GuardContext, applyG01, isMergeCall, pushDeployDirs } from "./lib/
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
 import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { readHubToken } from "./lib/hub-token.js";
-import { readSessionConnection } from "./lib/hub-url.js";
+import { readSessionSettings, sessionConnection } from "./lib/hub-url.js";
 import { checkIdleStop, resetIdleStopBounce } from "./lib/idle-stop.js";
 import { fetchMergeGrant } from "./lib/merge-grant.js";
 import { closeLeftoverRelayStreams } from "./lib/relay-cleanup.js";
@@ -170,7 +170,7 @@ const reg = {
   restoringTools: false,
   wakeStarted: false,
   sessionModel: "haiku",
-  /** CM-04: sample-team/quartetto のセッションかどうか。session.start で判定する */
+  /** CM-04: 指定したリポジトリのセッションかどうか */
   active: false,
   /** セッションの作業コピーの root (G-04 の比較用)。session.start で記録する */
   sessionRoot: null as string | null,
@@ -186,12 +186,18 @@ const reg = {
  */
 async function activateSession($: EngineInterface, cwd: string): Promise<void> {
   reg.activationStarted = true;
-  // CM-04: quartetto のセッションでだけ有効にする。それ以外では何もしない
-  reg.active = await detectQuartettoSession($, cwd);
-  if (!reg.active) return;
+  reg.active = false;
+  const copy = await $.vcs.detect({ path: cwd }).catch(() => null);
+  reg.sessionRoot = copy?.root ?? null;
+  if (!copy?.remote) return;
   const caps = makeCaps($);
   try {
-    const target = await readSessionConnection(caps);
+    const settings = await readSessionSettings(caps);
+    if (!settings.operations || !isQuartettoRemote(copy.remote, settings.operations.repository))
+      return;
+    const target = sessionConnection(settings);
+    state.operations = settings.operations;
+    reg.active = true;
     reg.hubUrl = target.hubUrl;
     reg.hubTokenFile = target.tokenFile;
     reg.selfHost = detectSelfHost(caps.processRun).then((self) => ({
@@ -247,21 +253,7 @@ async function ensureActivated($: EngineInterface): Promise<void> {
   if (cwd) await activateSession($, cwd);
 }
 
-/**
- * CM-04 の判定。$.vcs.detect で作業コピーを取り、remote が sample-team/quartetto のときだけ有効にする。
- * 型定義は /plugin-types で作り直した 2.1.331 のものを使う (FIX-12)。
- */
-async function detectQuartettoSession($: EngineInterface, cwd: string): Promise<boolean> {
-  try {
-    const copy = await $.vcs.detect({ path: cwd });
-    reg.sessionRoot = copy?.root ?? null;
-    return copy !== null && isQuartettoRemote(copy.remote ?? "");
-  } catch {
-    return false;
-  }
-}
-
-/** G-09・G-11: コマンドの push・デプロイ先のうち、remote が sample-team/quartetto でないと分かったフォルダ */
+/** G-09・G-11: コマンドの push・デプロイ先のうち、remote が運用対象でないと分かったフォルダ */
 async function nonQuartettoDirsOf(
   $: EngineInterface,
   call: { tool: string; input: Record<string, unknown> },

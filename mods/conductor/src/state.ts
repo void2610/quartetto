@@ -1,7 +1,8 @@
+import type { ConsoleConversationItem } from "@quartetto/core/pure/console";
 // セッション内の状態 (旧 CM-03 の PluginState)。
 // 実物の $ には state という名詞はなく、モジュールの環境はセッション中維持されるため、
 // 状態はこのモジュールの値として持つ。セッションをまたぐ正は Hub 側にある (V-04)。
-import type { ConsoleConversationItem } from "@quartetto/core/pure/console";
+import type { Operations } from "@quartetto/core/pure/operations";
 import type { UtteranceRef } from "./utterances.js";
 
 export interface ContextCache {
@@ -100,6 +101,7 @@ export interface StatusFailure {
 }
 
 export interface ConductorState {
+  operations?: Operations;
   eventCursor: string;
   /** 起こす出来事の控えと送りかけ (wake-queue.ts) */
   wakeQueue: WakeQueueState;
@@ -336,3 +338,9 @@ export const state: ConductorState = {
   ghRateLimitUntil: null,
   ghRateLimitNotifiedUntil: null,
 };
+
+export function operationRepository() {
+  if (!state.operations)
+    throw new Error("connection.json の operations.repository または QT_REPOSITORY が必要です");
+  return state.operations.repository;
+}

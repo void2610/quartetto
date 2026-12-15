@@ -15,7 +15,7 @@ const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
 const ORIGINAL = "/Users/user/Documents/GitHub/demo";
 const CLONE = "/Users/user/.local/share/quartetto/workdirs/demo";
-const SESSION = "session_example";
+const SESSION = "session_01EQdUt6wFCtyjnYvabAQFLg";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,

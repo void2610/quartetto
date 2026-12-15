@@ -17,7 +17,7 @@ export interface GuardContext {
   dp02?: boolean;
   /** FIX-26 (G-06): repo (owner/name) → branch_policy の mode。session.start で Hub から引く */
   projectPolicies?: Record<string, "pr" | "direct">;
-  /** G-09・G-11: remote が sample-team/quartetto でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
+  /** G-09・G-11: remote が運用対象でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
   nonQuartettoDirs?: ReadonlySet<string>;
   /** G-15: Claude の契約枠の使用量の水準と、その数字 */
   usageLevel?: "ok" | "save" | "stop";

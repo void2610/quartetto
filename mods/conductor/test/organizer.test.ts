@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import {
-  ORGANIZER_ENVIRONMENT_ID,
   ORGANIZER_FILE,
   ORGANIZER_GATHER_MS,
   ORGANIZER_MAX_RUN_MS,
   ORGANIZER_QUIET_MS,
-  ORGANIZER_REPO_URL,
   noteConversation,
   organizerBrief,
   organizerRunTrigger,
@@ -14,6 +12,7 @@ import {
   organizerTick,
   resetOrganizer,
 } from "../src/organizer.js";
+import { state } from "../src/state.js";
 
 const HUB = "https://hub.example.org";
 // 日本時間 12/4 10:00
@@ -116,7 +115,14 @@ beforeEach(() => {
 });
 
 describe("記憶の整理役の起動", () => {
-  it("毎日1回、日本時間 0:30 を過ぎたら Default の環境で整理役のセッションを1つ起こす", async () => {
+  it("担当とクラウド環境が未指定ならセッションを作らない", async () => {
+    state.operations = { repository: "team/other" };
+    const w = world();
+    await organizerTick(w.caps, HUB, T0);
+    expect(created(w)).toHaveLength(0);
+  });
+
+  it("毎日1回、日本時間 0:30 を過ぎたら指定した環境で整理役のセッションを1つ起こす", async () => {
     const w = world();
     // 日本時間 12/4 0:10 はまだ dreaming の前
     await organizerTick(w.caps, HUB, Date.parse("2026-12-03T15:10:00Z"));
@@ -124,13 +130,15 @@ describe("記憶の整理役の起動", () => {
     const r = await organizerTick(w.caps, HUB, Date.parse("2026-12-03T15:40:00Z"));
     expect(r.started).toEqual({ sessionId: "session_1", trigger: "daily" });
     expect(created(w)[0]?.input).toMatchObject({
-      environment_id: ORGANIZER_ENVIRONMENT_ID,
+      environment_id: "env_demo",
       title: "[qt] 記憶の整理役",
       tags: ["quartetto", "memory-organizer"],
     });
     expect(String(created(w)[0]?.input.prompt)).toContain("# 記憶の整理役");
     // CLAUDE.md と仕組みに照らすため、リポジトリを読めるようにして起こす
-    expect(created(w)[0]?.input).toMatchObject({ source_url: ORGANIZER_REPO_URL });
+    expect(created(w)[0]?.input).toMatchObject({
+      source_url: "https://github.com/sample-team/quartetto",
+    });
   });
 
   it("設定の読み取りが404なら未設定としてクラウドで起こし、500なら起こさず待つ", async () => {

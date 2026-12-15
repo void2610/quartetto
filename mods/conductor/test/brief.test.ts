@@ -202,7 +202,9 @@ describe("起こす文に添えるいまの状態 (FIX-68)", () => {
               ok: true,
               status: 200,
               text: JSON.stringify({
-                items: [{ repo: "sample-team-org/demo", config: { ci_ignore_workflows: ["Format"] } }],
+                items: [
+                  { repo: "sample-team-org/demo", config: { ci_ignore_workflows: ["Format"] } },
+                ],
               }),
             }
           : (base as unknown as (u: string, i?: unknown) => Promise<unknown>)(

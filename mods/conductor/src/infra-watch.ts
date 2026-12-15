@@ -2,13 +2,13 @@
 // GitHub の API は1時間5000回をほかの道具と分け合うので、回数は洗う間隔と対象の PR を絞って抑える。
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
+import { state } from "./state.js";
 import type { OpenPrLike } from "./wake.js";
 
 /** 待ち続けていると見なす長さと、洗う間隔 */
 export const CI_QUEUED_MS = 15 * 60_000;
 export const CI_QUEUE_CHECK_EVERY_MS = 5 * 60_000;
 export const RUNNER_CHECK_EVERY_MS = 30 * 60_000;
-export const RUNNER_OWNERS = ["sample-team-org", "sample-team"];
 
 const QUEUED_STATUSES = ["queued", "waiting", "pending", "requested"];
 
@@ -77,13 +77,15 @@ interface RunnerLike {
 
 /** offline の self-hosted ランナー。組織の一覧が取れない owner (個人) は、Hub が追うその owner のリポジトリで見る */
 export async function offlineRunners(caps: Caps, hubUrl: string): Promise<string[]> {
+  const owners = state.operations?.runner_owners;
+  if (!owners?.length) return [];
   const down = new Set<string>();
   const repos = (
     (await hubGet(caps.fetch, hubUrl, "/v1/projects").catch(() => null)) as {
       items?: { repo?: string; status?: string }[];
     } | null
   )?.items;
-  for (const owner of RUNNER_OWNERS) {
+  for (const owner of owners) {
     const org = await ghJson<{ runners?: RunnerLike[] }>(
       caps,
       `orgs/${owner}/actions/runners?per_page=100`,

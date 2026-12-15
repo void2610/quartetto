@@ -11,8 +11,7 @@ import {
 import { parseCommitUrl } from "./adapters/verify.js";
 import type { Caps, HubFetch, ProcessRun } from "./caps.js";
 import { hubGet, hubPost, hubPut } from "./hub-client.js";
-
-export const QUARTETTO_REPO = "sample-team/quartetto";
+import { operationRepository } from "./state.js";
 
 export interface DeployClassification {
   sha: string;
@@ -47,7 +46,7 @@ export async function classifyCommit(
 ): Promise<DeployClassification | null> {
   const parsed = parseCommitUrl(ref);
   if (!parsed) return null;
-  if (`${parsed.owner}/${parsed.repo}`.toLowerCase() !== QUARTETTO_REPO) return null;
+  if (`${parsed.owner}/${parsed.repo}`.toLowerCase() !== operationRepository()) return null;
   if (!root) return { sha: parsed.sha, surfaces: null };
   let resolved = await git(processRun, root, ["rev-parse", "--verify", `${parsed.sha}^{commit}`]);
   if (!resolved || resolved.exitCode !== 0) {
@@ -173,7 +172,7 @@ function commitShaOf(item: LeaseCommitArtifact): string | null {
   const deploy = item.data?.deploy as Record<string, unknown> | undefined;
   if (typeof deploy?.sha === "string" && deploy.sha) return deploy.sha.toLowerCase();
   const parsed = parseCommitUrl(item.ref);
-  return parsed && `${parsed.owner}/${parsed.repo}`.toLowerCase() === QUARTETTO_REPO
+  return parsed && `${parsed.owner}/${parsed.repo}`.toLowerCase() === operationRepository()
     ? parsed.sha
     : null;
 }
@@ -281,7 +280,7 @@ export async function supersedeReplacedCommits(
     .map((ref) => parseCommitUrl(ref))
     .filter(
       (p): p is NonNullable<typeof p> =>
-        p !== null && `${p.owner}/${p.repo}`.toLowerCase() === QUARTETTO_REPO,
+        p !== null && `${p.owner}/${p.repo}`.toLowerCase() === operationRepository(),
     )
     .map((p) => p.sha);
   if (newShas.length === 0) return;
@@ -386,7 +385,7 @@ export async function syncDeployments(
   for (const task of waiting) {
     for (const commit of task.commits) {
       if (!commit.unclassified) continue;
-      const ref = `https://github.com/${QUARTETTO_REPO}/commit/${commit.sha}`;
+      const ref = `https://github.com/${operationRepository()}/commit/${commit.sha}`;
       const deploy = await classifyCommit(caps.processRun, root, ref);
       if (!deploy || deploy.surfaces === null) continue;
       const satisfied = await satisfiedSurfaces(caps.processRun, root, deploy, out.deployed);

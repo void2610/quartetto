@@ -481,7 +481,11 @@ describe("qt_exec_start (FIX-08)", () => {
           resourceBody(url, { id: "ex1", kind: "claude-cloud", capabilities: [], config: {} }),
         );
       if (url.includes("/v1/projects/"))
-        return jsonResponse(200, { id: "demo", repo: "https://github.com/sample-team/demo", config });
+        return jsonResponse(200, {
+          id: "demo",
+          repo: "https://github.com/sample-team/demo",
+          config,
+        });
       if (url.includes("/v1/tasks/"))
         return jsonResponse(200, { id: "tsk_aaaaaaaaaaaaaaaa", title: "タスク" });
       return jsonResponse(404, { error: { code: "not_found", message: url } });

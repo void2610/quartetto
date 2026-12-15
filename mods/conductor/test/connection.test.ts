@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { connect } from "../runner/connection.js";
-import { readSessionConnection } from "../src/hub-url.js";
+import { readSessionSettings, sessionConnection } from "../src/hub-url.js";
+
+async function readSessionConnection(caps: Parameters<typeof readSessionSettings>[0]) {
+  return sessionConnection(await readSessionSettings(caps));
+}
 
 const hub = "https://hub.example.org";
 const profile = {
