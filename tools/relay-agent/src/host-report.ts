@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 // ホスト情報の報告 (docs/design/agents-hosts.md)。人が台のラベルを書かず、入れた物は次の起動で台のラベルに出る
+import { findExecutable, isExecutable } from "@quartetto/connection/executable";
+import { AGENT_EXECUTABLES } from "@quartetto/core/pure/agent-catalog";
 import { providerKeyName } from "@quartetto/core/pure/agents-hosts";
 
 export interface HostReport {
@@ -73,23 +75,6 @@ function unityHubEditors(deps: HostProbeDeps): string[] {
   return found;
 }
 
-/** 台の上で起こすエージェントの CLI。見つかれば tool:<名前> を出す */
-const AGENT_CLIS = ["claude", "agy", "codex"] as const;
-
-function cliCandidates(deps: HostProbeDeps, cli: string): string[] {
-  const user = deps.env.USER ?? "";
-  const fromPath = (deps.env.PATH ?? "").split(":").filter(Boolean);
-  const known = [
-    join(deps.home, ".local/bin"),
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    join(deps.home, ".nix-profile/bin"),
-    user ? `/etc/profiles/per-user/${user}/bin` : "",
-    "/run/current-system/sw/bin",
-  ].filter(Boolean);
-  return [...new Set([...fromPath, ...known])].map((dir) => join(dir, cli));
-}
-
 // Claude API の Worker は、この台の claude-sdk-chat の設定から鍵を読む。鍵は有無だけを見て、値は報告に載せない
 const ANTHROPIC_KEY_FILE = ".config/claude-sdk-chat/config.json";
 
@@ -140,8 +125,8 @@ export async function probeHost(deps: HostProbeDeps): Promise<HostReport> {
       }
     }
   }
-  for (const cli of AGENT_CLIS) {
-    const found = cliCandidates(deps, cli).find((p) => deps.isExecutable(p));
+  for (const cli of AGENT_EXECUTABLES) {
+    const found = findExecutable(cli, deps.env, deps.home, deps.isExecutable);
     if (found) tools[cli] = [found];
   }
   for (const tool of Object.keys(tools).sort()) labels.push(`tool:${tool}`);
@@ -187,13 +172,7 @@ export function defaultProbeDeps(env: NodeJS.ProcessEnv = process.env): HostProb
         return null;
       }
     },
-    isExecutable: (path) => {
-      try {
-        return statSync(path).isFile();
-      } catch {
-        return false;
-      }
-    },
+    isExecutable,
     listFiles: (dir) => {
       try {
         return readdirSync(dir, { withFileTypes: true })
