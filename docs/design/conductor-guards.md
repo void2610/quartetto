@@ -1,6 +1,8 @@
 # Conductor のツール実行判定
 
-ツールを使う前の判定は `tool-policy.ts` の `toolRefusal` に集める。実行を断ったときも人間の発言が届くよう、`register.ts` はツールの結果と拒否理由を同じ経路で返す。ツール一覧の公開範囲は実行時の判定と独立している。
+ツールの判定は `packages/core/src/pure/guards.ts` の `checkToolCall` が行う。実行環境が運用対象のリポジトリ、作業場所、契約の状態、人間の許可、CI の問い合わせ方法を `GuardContext` で渡す。判定はセッションのグローバル変数を参照しない。同じプロセスで複数の作業場所を扱っても、あるリポジトリの許可が別のリポジトリに及ばないようにする。
+
+会話を使う判定は `tool-policy.ts` の `toolRefusal` が担う。実行を断ったときも人間の発言が届くよう、`register.ts` はツールの結果と拒否理由を同じ経路で返す。ツール一覧の公開範囲は実行時の判定と独立している。
 
 ## 判定の順序
 
@@ -18,9 +20,10 @@ Hub の `conductor.guard_denied` はルール ID だけを受け取る。詳細�
 
 | 判断の対象 | 定義 |
 |---|---|
-| リポジトリの方針、PR、マージ、push、デプロイ前の CI | `guard-git.ts` |
-| 生成物、環境の設定、常駐プロセス、署名環境 | `guard-environment.ts` |
-| 共有枠、委任理由、サブエージェント、担当するフォルダ | `guard-delegation.ts` |
+| リポジトリの方針、PR、マージ、push、デプロイ前の CI | `packages/core/src/pure/guard-git.ts` |
+| 生成物、環境の設定、常駐プロセス、署名環境 | `packages/core/src/pure/guard-environment.ts` |
+| 共有枠、委任理由、サブエージェント、担当するフォルダ | `packages/core/src/pure/guard-delegation.ts` |
+| 受け入れ条件とブランチ方針の重複 | `packages/core/src/pure/worker-guard.ts` |
 | エージェントごとに利用できる操作 | `packages/core/src/pure/agent-catalog.ts` |
 | 何を優先するか、成果をどう評価するか | `CLAUDE.md` |
 

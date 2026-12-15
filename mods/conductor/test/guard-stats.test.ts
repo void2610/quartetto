@@ -1,7 +1,7 @@
+import { checkToolCall } from "@quartetto/core/pure/guards";
 import { expect, it } from "vitest";
 import type { HubFetch } from "../src/caps.js";
 import { GuardStats } from "../src/guard-stats.js";
-import { checkToolCall } from "../src/guards.js";
 import { runHubTool } from "../src/tools.js";
 
 it("同じ対象の再拒否と、その後に許可した最後の1回を数える", () => {

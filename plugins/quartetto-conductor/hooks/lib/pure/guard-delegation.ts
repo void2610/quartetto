@@ -1,8 +1,4 @@
 import {
-  SUBAGENT_MODELS as G18_MODELS,
-  DELEGATED_DIRS as G20_DIRS,
-} from "@quartetto/core/pure/guard-rules";
-import {
   type GuardContext,
   type GuardDecision,
   type ToolCallLike,
@@ -10,8 +6,9 @@ import {
   deny,
   inputString,
 } from "./guard-context.js";
+import { SUBAGENT_MODELS as G18_MODELS, DELEGATED_DIRS as G20_DIRS } from "./guard-rules.js";
 import { bashWriteTargets } from "./shell-write-targets.js";
-import { workerUsagePolicy } from "./usage-policy.js";
+import { workerUsagePolicy } from "./usage.js";
 
 export function isWorkerStart(call: ToolCallLike): boolean {
   return /qt_exec_start$/.test(call.tool);

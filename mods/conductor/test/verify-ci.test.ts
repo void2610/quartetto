@@ -1,5 +1,5 @@
+import { checkG11 } from "@quartetto/core/pure/guards";
 import { describe, expect, it } from "vitest";
-import { checkG11 } from "../src/guards.js";
 import {
   VERIFY_STALE_MS,
   resultFromRecord,

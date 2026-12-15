@@ -2,8 +2,9 @@ import { type JsonSchema, validateJsonSchema } from "@quartetto/core/pure/json-s
 // qt_exec_* は Runner の依頼と、移行前から稼働中の lease の両方を扱う。
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
 import { type LeaseWithContext, WORK_KINDS } from "@quartetto/core/pure/worker";
+import { workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import type { Caps } from "./caps.js";
-import { acceptanceBranchLines, execSetBranch } from "./exec-branches.js";
+import { execSetBranch } from "./exec-branches.js";
 import { execCancelLease, execCloseLease } from "./exec-close.js";
 import { type Obj, adapterFor, fetchLeaseContext } from "./exec-context.js";
 import { execAssign, execStart } from "./exec-dispatch.js";
@@ -23,8 +24,8 @@ import {
 } from "./worker-instructions.js";
 
 export { fetchLeaseContext, adapterFor } from "./exec-context.js";
+export { acceptanceBranchLines } from "@quartetto/core/pure/worker-guard";
 export {
-  acceptanceBranchLines,
   PRE_COMMIT_BRIEF_CONSTRAINT,
   briefConstraintsFor,
   adoptReportedBranch,
@@ -198,15 +199,8 @@ export async function runExecTool(
   const fetch = caps.fetch;
   const input = rawInput;
   if (def.name === "qt_exec_start" || def.name === "qt_exec_assign") {
-    const lines = acceptanceBranchLines((input.acceptance as string[] | undefined) ?? []);
-    if (lines.length > 0) {
-      return {
-        error: {
-          code: "validation_failed",
-          message: `受け入れ条件にブランチや PR の出し方の行があります（${lines.join(" / ")}）。ブランチと PR の扱いは QT-BRANCH・QT-PR で渡り、direct のプロジェクトでは食い違うので、受け入れ条件から外して呼び直してください`,
-        },
-      };
-    }
+    const message = workerBriefRefusal((input.acceptance as string[] | undefined) ?? []);
+    if (message) return { error: { code: "validation_failed", message } };
   }
   try {
     switch (def.name) {

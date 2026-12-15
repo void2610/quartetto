@@ -1,4 +1,5 @@
 import { runtimeDirectory } from "./lib/pure/connection.js";
+import { type GuardContext, isMergeCall, pushDeployDirs } from "./lib/pure/guards.js";
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
 // 状態は state.ts のモジュール値として持つ (実物の $ に state という名詞はない)。
@@ -30,7 +31,7 @@ import { CONTEXT_SECTION_NAME, contextSectionText, refreshContextCache } from ".
 import { smokeAfterDeploy } from "./lib/deploy-smoke.js";
 import { EXEC_TOOLS, isExecToolName, runExecTool } from "./lib/exec-tools.js";
 import { checkForbiddenHumanWords } from "./lib/forbidden-words.js";
-import { type GuardContext, applyG01, isMergeCall, pushDeployDirs } from "./lib/guards.js";
+import { applyG01 } from "./lib/guards.js";
 import { type SelfHost, detectSelfHost } from "./lib/host-shell.js";
 import { createCurlHubFetch, hubGet } from "./lib/hub-client.js";
 import { readHubToken } from "./lib/hub-token.js";
@@ -543,6 +544,7 @@ export const register: Register = (on, _options) => {
     const input = toolArgs(e as unknown as Record<string, unknown>);
     const call = { tool: e.tool, input };
     const ctx: GuardContext = {
+      operationRepository: state.operations?.repository,
       // G-20: repo の根からの相対パスで対象を決める
       sessionRoot: reg.sessionRoot,
       projectPolicies: state.projectPolicies,

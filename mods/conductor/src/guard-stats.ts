@@ -1,4 +1,4 @@
-import type { ToolCallLike } from "./guard-context.js";
+import type { ToolCallLike } from "@quartetto/core/pure/guard-context";
 
 const WINDOW_MS = 10 * 60_000;
 const MAX_PENDING = 128;
