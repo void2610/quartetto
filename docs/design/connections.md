@@ -133,3 +133,9 @@ Hub が `Idempotency-Key` で保存する POST の応答は、認証の種類・
 ### 管理端末からの招待
 
 `./quartetto connection invite`、`list`、`revoke` は、管理端末の `instance.json` と `connection.json` が一致するときだけ保存済みの管理鍵を自動で選ぶ。新規の Worker には初回配信の確認も必要。`check` や日常の運用コマンドは用途別の端末鍵を使う。管理鍵を別の端末へ移す必要はない。
+
+## ローカルの実行記録
+
+標準の `~/.config/quartetto/connection.json` では、実行記録を `~/.local/share/quartetto` に保存する。
+別の環境を使うときは専用のディレクトリを作り、その中の `connection.json` を `QT_CONNECTION_FILE` に指定する。
+その環境の実行記録は設定ファイルと同じディレクトリの `runtime/` に置く。
