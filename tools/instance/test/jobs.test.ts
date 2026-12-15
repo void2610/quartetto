@@ -40,6 +40,20 @@ function setup(platform: "darwin" | "linux") {
   return { def, calls, api: controller(def, run) };
 }
 
+it("Runner にだけ Muse の操作先を渡し、鍵の値は常駐定義に出さない", () => {
+  const env = {
+    HOME: home,
+    QT_MUSE_CONTROL_HOST: "desk",
+    QT_MUSE_SSH_HOST: "muse-desk",
+    QT_MUSE_KEY: "secret-value",
+  };
+  const runner = job(env, "darwin", "runner", "work").text;
+  expect(runner).toContain("QT_MUSE_CONTROL_HOST");
+  expect(runner).toContain("muse-desk");
+  expect(runner).not.toContain("secret-value");
+  expect(job(env, "darwin", "relay", "work").text).not.toContain("QT_MUSE");
+});
+
 it("起動元のリポジトリを識別できるときだけ正規化した取得元を渡す", () => {
   const origin = vi.spyOn(config, "origin").mockReturnValue("example-team/fork");
   expect(jobEnvironment({ HOME: home }, "desk")).toMatchObject({

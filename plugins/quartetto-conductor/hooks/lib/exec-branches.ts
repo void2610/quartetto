@@ -3,6 +3,7 @@ import { isAcceptedReportBranch } from "./adapters/verify.js";
 import type { Caps } from "./caps.js";
 import { type Obj, fetchLeaseContext } from "./exec-context.js";
 import { hubGet, hubPatch, hubPost } from "./hub-client.js";
+import { controlRunner, workerLease } from "./runner-client.js";
 
 /** 受け入れ条件のうち、ブランチ名や PR の出し方を書いた行。QT-BRANCH・QT-PR と二重に決めると食い違う。
  *  「テスト」で始まる行は、テストの中身を書いた行であって出し方の指示ではないので対象から外す */
@@ -84,7 +85,15 @@ async function prBranchesOfTask(caps: Caps, hubUrl: string, taskId: string): Pro
 
 /** 途中でブランチを指示し直したとき、lease の QT-BRANCH (報告の検めの基準) を合わせる */
 export async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Promise<Obj> {
-  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, String(input.lease_id));
+  const current = await workerLease(caps.fetch, hubUrl, String(input.lease_id));
+  const requestId = current.external_ref?.runner_request_id;
+  const ctx = await fetchLeaseContext(
+    caps.fetch,
+    hubUrl,
+    String(input.lease_id),
+    typeof requestId === "string" ? requestId : undefined,
+    current,
+  );
   const policy = requireBranchPolicy(ctx.project.config, ctx.project.id);
   const branch = String(input.branch);
   // direct では QT-PR も合わせる (briefBranchFor と同じ決め方)
@@ -98,6 +107,11 @@ export async function execSetBranch(caps: Caps, hubUrl: string, input: Obj): Pro
               : await directBranchPr(caps, hubUrl, ctx.lease.task_id ?? null, branch),
         }
       : { brief_branch: branch };
+  if (requestId)
+    return {
+      ...(await controlRunner(caps.fetch, hubUrl, current, { action: "set_branch", ...patch })),
+      ...patch,
+    };
   const lease = (await hubPatch(caps.fetch, hubUrl, `/v1/leases/${String(input.lease_id)}`, {
     external_ref_patch: patch,
   })) as Obj;

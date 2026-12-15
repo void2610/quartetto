@@ -79,7 +79,7 @@ Hub は `0055_connection_keys.sql` の `connection_keys` に、端末名と用�
 | 用途 | 端末鍵で使える範囲 |
 | --- | --- |
 | `request` | 起動依頼の登録と依頼 ID による照会 |
-| `runner` | `START_RUNNER_HOST` と一致する登録ホストでの取得と報告。担当中の作業の照会・成果物の登録、配置や CI の確認に必要な情報の読み取り |
+| `runner` | `START_RUNNER_HOST` に含まれる自身の登録ホストでの取得と報告。担当中の作業の照会・成果物の登録、配置や CI の確認に必要な情報の読み取り |
 | `relay` | 登録したホストの Relay Agent の接続とホスト情報の報告 |
 | `hub` | Conductor の通常操作と中継の利用。接続用の鍵や Muse の鍵の管理、Runner の取得・報告は不可 |
 

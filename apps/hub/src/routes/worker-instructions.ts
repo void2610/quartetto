@@ -3,6 +3,7 @@ import type { AuthPrincipal } from "../auth.js";
 import { consoleInboxClient, notifyConsoleView } from "../console-inbox.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
+import { runnerHosts } from "../runner-hosts.js";
 import {
   claimBody,
   claimInstruction,
@@ -23,15 +24,17 @@ async function authorizeReceiver(
   body: { task_id: string; runner_request_id?: string },
 ) {
   const row =
-    await env.DB.prepare(`SELECT l.host_id,s.request_id FROM leases l LEFT JOIN worker_starts s ON s.lease_id=l.id
+    await env.DB.prepare(`SELECT s.host_id,s.request_id,s.status FROM leases l LEFT JOIN worker_starts s ON s.lease_id=l.id
     WHERE l.id=? AND l.task_id=? AND l.status='active'`)
       .bind(leaseId, body.task_id)
-      .first<{ host_id: string; request_id: string | null }>();
+      .first<{ host_id: string | null; request_id: string | null; status: string | null }>();
   if (!row || row.request_id !== (body.runner_request_id ?? null))
     throw new ApiError("stale_base", "担当する実行元と一致しません");
   if (
     row.request_id &&
-    (row.host_id !== env.START_RUNNER_HOST ||
+    (row.status === "queued" ||
+      !row.host_id ||
+      !runnerHosts(env).includes(row.host_id) ||
       !(
         principal.kind === "hub_token" ||
         (principal.kind === "relay_token" && principal.host === row.host_id) ||

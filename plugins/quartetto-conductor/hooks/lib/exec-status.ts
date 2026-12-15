@@ -6,9 +6,16 @@ import { adoptReportedBranch } from "./exec-branches.js";
 import { adapterFor, fetchLeaseContext } from "./exec-context.js";
 import { noteSent, noteSentAndPostWorking } from "./lease-motion.js";
 import { recordReportSeen, staleObservation } from "./report-seen.js";
+import { workerLease } from "./runner-client.js";
 import { acceptanceRefsFrom } from "./search-guard.js";
 import { state } from "./state.js";
-import { hasPending, submitInstruction, supportsInstructions } from "./worker-instructions.js";
+import {
+  enqueueInstruction,
+  hasPending,
+  runnerStatus,
+  submitInstruction,
+  supportsInstructions,
+} from "./worker-instructions.js";
 import { observeRun, recordWorkerOutputs } from "./worker-runtime.js";
 
 /** Worker が済んだと報告したか。見回りで見た状態が finished でなければ、閉じる前にいまの状態を引き直す */
@@ -88,7 +95,13 @@ export async function observeWorker(
 }
 
 /** WK-03 用: 起床ループからアダプターの status を引く */
-export async function execStatusForLease(caps: Caps, hubUrl: string, lease: { id: string }) {
+export async function execStatusForLease(
+  caps: Caps,
+  hubUrl: string,
+  lease: { id: string; external_ref?: { runner_request_id?: unknown } | null },
+) {
+  if (lease.external_ref?.runner_request_id)
+    return runnerStatus(caps.fetch, hubUrl, await workerLease(caps.fetch, hubUrl, lease.id));
   return (await observeWorker(caps, hubUrl, lease.id, "poll"))?.status ?? null;
 }
 
@@ -101,8 +114,13 @@ export async function execNudgeForLease(
   lease: { id: string },
   text: string,
 ): Promise<void> {
-  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
-  if (hasPending(ctx.lease)) return;
+  const current = await workerLease(caps.fetch, hubUrl, lease.id);
+  if (hasPending(current)) return;
+  if (current.external_ref?.runner_request_id) {
+    await enqueueInstruction(caps.fetch, hubUrl, current, text);
+    return;
+  }
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id, undefined, current);
   await adapterFor(caps, ctx).send(ctx, text);
   noteSent(lease.id, new Date(), { stage: false });
 }
@@ -113,7 +131,12 @@ export async function execSendForLease(
   lease: { id: string },
   text: string,
 ): Promise<void> {
-  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id);
+  const current = await workerLease(caps.fetch, hubUrl, lease.id);
+  if (current.external_ref?.runner_request_id) {
+    if (!hasPending(current)) await enqueueInstruction(caps.fetch, hubUrl, current, text);
+    return;
+  }
+  const ctx = await fetchLeaseContext(caps.fetch, hubUrl, lease.id, undefined, current);
   const adapter = adapterFor(caps, ctx);
   if (supportsInstructions(ctx.lease)) {
     if (hasPending(ctx.lease)) return;

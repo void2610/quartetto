@@ -1,5 +1,6 @@
 import { type ConsoleConversationItem, messageDeliveryState } from "@quartetto/core/pure/console";
 import { resolveAdapterKind, workerProfile } from "@quartetto/core/pure/worker-profile";
+import { runnerProfile } from "@quartetto/core/pure/worker-target";
 import { formatHm } from "./view-format.js";
 
 /** CN-14: 送信の直後に読み直しを待たず一覧へ足すための楽観的な1件 */
@@ -40,12 +41,16 @@ export function taskGoSentLabel(sent: TaskGoSent): string {
 
 /** Console の「止める」を出してよい lease か。エージェントの kind で決める */
 export function canInterruptLease(
-  lease: { agent_id: string | null } | null | undefined,
+  lease: { agent_id: string | null; external_ref?: Record<string, unknown> } | null | undefined,
   agents: readonly { id: string; kind: string }[] | undefined,
 ): boolean {
   if (!lease) return false;
   const kind = (agents ?? []).find((a) => a.id === lease.agent_id)?.kind;
-  return kind !== undefined && workerProfile(resolveAdapterKind(kind, kind))?.interrupt === true;
+  if (!kind) return false;
+  const profile = lease.external_ref?.runner_request_id
+    ? runnerProfile(kind)
+    : workerProfile(resolveAdapterKind(kind, kind));
+  return profile?.interrupt === true;
 }
 
 /** 担当の欄の「止める」「現状確認」。どちらも mod がその場で処理し、押した発言への返事を会話に出す */

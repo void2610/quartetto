@@ -74,6 +74,7 @@ export async function dispatchBrief(
 }
 
 export interface StartOwner {
+  previousRun?: Obj;
   save(ref: Obj): Promise<Obj>;
   release(code: string, reason: string): Promise<unknown>;
   beforeLaunch?(ref: Obj): Promise<void>;
@@ -119,9 +120,15 @@ export async function startLeasedWorker(
         ? workerModelFor(input.work_kind as string | undefined, input.model as string | undefined)
         : undefined;
     const beforeLaunch = owner.beforeLaunch;
+    if (owner.previousRun)
+      ctx.lease.external_ref = {
+        ...ctx.lease.external_ref,
+        assigned_from_lease_id: input.from_lease_id,
+      };
     const { external_ref } = await adapter.start(ctx, brief, {
       hubUrl,
       model,
+      ...(owner.previousRun ? { previousRun: owner.previousRun } : {}),
       ...(beforeLaunch
         ? {
             beforeLaunch: async (launch: Obj) => {

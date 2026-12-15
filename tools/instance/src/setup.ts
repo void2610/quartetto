@@ -160,7 +160,10 @@ export async function setup(env: Env, args: string[]) {
   if (control && control !== config.host && !(await hub.rows("hosts")).get(control)?.enabled)
     throw new Error("操作ホストを先に Hub に登録し、有効にしてください");
   const roles: ConnectionRole[] =
-    self.runner_host === config.host ? [...CONNECTION_ROLES] : ["hub", "relay"];
+    self.runner_host === config.host ||
+    (Array.isArray(self.runner_hosts) && self.runner_hosts.includes(config.host))
+      ? [...CONNECTION_ROLES]
+      : ["hub", "relay"];
   const needed: ConnectionRole[] = [];
   for (const role of roles) {
     if (profile.token_files?.[role]) await check(env, role, true);

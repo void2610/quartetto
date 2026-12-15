@@ -16,6 +16,7 @@ import {
 } from "../src/exec-tools.js";
 import { state } from "../src/state.js";
 import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { startFixtureWorker } from "./worker-start-fixture.js";
 
 const jsonResponse = (status: number, body: unknown) => ({
   ok: status >= 200 && status < 300,
@@ -39,13 +40,14 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
       posts.push({ url, body });
       if (url.endsWith("/v1/tasks"))
         return jsonResponse(201, { id: "tsk_aaaaaaaaaaaaaaaa", ...body });
-      if (url.endsWith("/v1/leases"))
+      if (url.endsWith("/v1/starts/dispatch"))
         return jsonResponse(201, {
           id: "lse_bbbbbbbbbbbbbbbb",
           agent_id: "ex1",
           host_id: "mac-a",
           project_id: "demo",
           task_id: body.task_id,
+          external_ref: { runner_request_id: "reserved" },
         });
     }
     if (url.includes("/v1/leases/"))
@@ -241,7 +243,7 @@ describe("qt_exec_start (FIX-08)", () => {
       acceptance: ["条件"],
       parallel: true,
     });
-    const body = posts.find((p) => p.url.endsWith("/v1/leases"))?.body;
+    const body = posts.find((p) => p.url.endsWith("/v1/starts/dispatch"))?.body;
     expect(body).toMatchObject({ exclude_pool_id: "claude-subscription", parallel: true });
     expect(body).not.toHaveProperty("agent_id");
   });
@@ -255,7 +257,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, patches, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "direct", base: "main" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -274,7 +276,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "direct", base: "main", worker_push: "task" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -292,7 +294,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "direct", base: "main" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -310,7 +312,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "direct", base: "main", worker_push: "task" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -331,7 +333,7 @@ describe("qt_exec_start (FIX-08)", () => {
       undefined,
       [{ data: { branch: "feat/windows-wsl-host" } }],
     );
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -350,7 +352,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "direct", base: "main" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -369,7 +371,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts } = fakeCapsWithPolicy({
       branch_policy: { mode: "pr", base: "main" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -388,7 +390,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, prompts } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [
       { data: { branch: "work/tsk_aaaaaaaaaaaaaaaa" } },
     ]);
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -404,7 +406,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG, undefined, [
       { data: { branch: "work/tsk_aaaaaaaaaaaaaaaa" } },
     ]);
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -546,7 +548,7 @@ describe("qt_exec_start (FIX-08)", () => {
 
   it("FIX-26: branch_policy が無ければ補わず、開始をエラーで止める", async () => {
     const { caps, prompts, patches } = fakeCapsWithPolicy({});
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -573,7 +575,7 @@ describe("qt_exec_start (FIX-08)", () => {
     "Worker のモデルは work_kind (既定 code) と明示の model で決まる: %j → %s",
     async (extra, want) => {
       const { caps, models } = fakeCapsWithPolicy(PROJECT_CONFIG);
-      const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+      const out = (await startFixtureWorker(caps, "https://hub.example", {
         project_id: "demo",
         agent_id: "ex1",
         host_id: "mac-a",
@@ -599,7 +601,7 @@ describe("qt_exec_start (FIX-08)", () => {
         model,
       },
     });
-    const out = await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -619,7 +621,7 @@ describe("qt_exec_start (FIX-08)", () => {
       capabilities: [],
       config: { ...AGENT_CONFIG.antigravity, platform: "linux", model: "gemini-4-neon-high" },
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -647,7 +649,7 @@ describe("qt_exec_start (FIX-08)", () => {
     const { caps, patches } = fakeCapsWithPolicy(PROJECT_CONFIG, {
       stdout: "QT_DIRTY changes=2\n",
     });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -670,7 +672,7 @@ describe("qt_exec_start (FIX-08)", () => {
       config: {},
       capabilities: [],
     });
-    await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       task_id: "tsk_aaaaaaaaaaaaaaaa",
@@ -691,7 +693,7 @@ describe("qt_exec_start (FIX-08)", () => {
       `101 2097152 ${BIN} -batchMode -projectPath /ci/b -runTests`,
     ].join("\n");
     const { caps, patches, prompts } = fakeCapsWithPolicy(PROJECT_CONFIG, { stdout });
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -727,7 +729,7 @@ describe("qt_exec_start (FIX-08)", () => {
     })) as { lease?: { id: string }; error?: unknown };
     const taskPost = posts.find((p) => p.url.endsWith("/v1/tasks"));
     expect(taskPost?.body.title).toBe("一行目のタイトル");
-    const leasePost = posts.find((p) => p.url.endsWith("/v1/leases"));
+    const leasePost = posts.find((p) => p.url.endsWith("/v1/starts/dispatch"));
     expect(leasePost?.body.task_id).toBe("tsk_aaaaaaaaaaaaaaaa");
     expect(out.lease?.id).toBe("lse_bbbbbbbbbbbbbbbb");
   });
@@ -740,9 +742,9 @@ describe("qt_exec_start (FIX-08)", () => {
       acceptance: ["条件1"],
     })) as { error?: { code?: string; message?: string } };
     expect(noTask.error?.code).toBe("not_asked_by_human");
-    expect(posts.some((p) => p.url.endsWith("/v1/tasks") || p.url.endsWith("/v1/leases"))).toBe(
-      false,
-    );
+    expect(
+      posts.some((p) => p.url.endsWith("/v1/tasks") || p.url.endsWith("/v1/starts/dispatch")),
+    ).toBe(false);
   });
 
   it("host_id を渡せば lease を取るときに Hub へ渡し、渡さなければ送らない", async () => {
@@ -761,7 +763,7 @@ describe("qt_exec_start (FIX-08)", () => {
       goal: "台を決めずに始める",
       acceptance: ["条件1"],
     });
-    const leasePosts = posts.filter((p) => p.url.endsWith("/v1/leases"));
+    const leasePosts = posts.filter((p) => p.url.endsWith("/v1/starts/dispatch"));
     expect(leasePosts.map((p) => p.body.host_id)).toEqual(["mac-b", undefined]);
   });
 });
@@ -1477,7 +1479,7 @@ describe("整理役の lease の開始と報告", () => {
       },
       { organizer: true },
     );
-    const out = (await runExecTool(caps, "https://hub.example", "qt_exec_start", {
+    const out = (await startFixtureWorker(caps, "https://hub.example", {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",
@@ -1497,8 +1499,7 @@ describe("整理役の lease の開始と報告", () => {
       brief_pr: "none",
       organizer_token_id: "tok_1",
     });
-    // 開始の途中で印を残し、最後に控えをまとめて残す
-    expect(patches[0]?.body).toEqual({ external_ref_patch: { organizer: true } });
+    expect(patches.at(-1)?.body).toMatchObject({ external_ref_patch: { organizer: true } });
   });
 
   it("コミットも PR も無い整理役の報告は、ブランチ base のままで検証を通る", async () => {

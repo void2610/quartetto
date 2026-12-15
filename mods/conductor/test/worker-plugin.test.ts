@@ -7,11 +7,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claudeApiSpec } from "../src/adapters/claude-api.js";
 import type { Caps } from "../src/caps.js";
-import { runExecTool } from "../src/exec-tools.js";
 import { state } from "../src/state.js";
 import { emptyWakeQueue } from "../src/wake-queue.js";
 import { parseWorkerPlugin, workerPluginNote, workerPluginScript } from "../src/worker-plugin.js";
 import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { startFixtureWorker } from "./worker-start-fixture.js";
 
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
 const PLUGIN_DIR =
@@ -194,7 +194,7 @@ describe("worker-plugin のスクリプト", () => {
   });
 });
 
-describe("worker-plugin の段 (qt_exec_start)", () => {
+describe("worker-plugin の起動前チェック", () => {
   const HUB = "https://hub.example";
   const TASK = "tsk_2dda2fe4a9904da4";
   const SESSION = "session_01EQdUt6wFCtyjnYvabAQFLg";
@@ -267,7 +267,7 @@ describe("worker-plugin の段 (qt_exec_start)", () => {
   }
 
   const start = (caps: Caps) =>
-    runExecTool(caps, HUB, "qt_exec_start", {
+    startFixtureWorker(caps, HUB, {
       project_id: "demo",
       agent_id: "ex1",
       host_id: "mac-a",

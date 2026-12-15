@@ -163,6 +163,12 @@ export async function capacities(db: D1Database, project: string, placements: Pl
   return results.map((row) => ({ ...row, error: failure(row) }));
 }
 
+type RunnerStart = {
+  requestId: string;
+  host: string;
+  input?: { kind: string; from_lease_id?: string; organizer_delivery?: string };
+};
+
 // 空き確認と書き込みを同じ SQL 文で行う。候補一覧の取得後に別の Worker が始まっている場合がある。
 export async function tryAcquire(
   db: D1Database,
@@ -170,23 +176,38 @@ export async function tryAcquire(
   placement: Placement,
   projectId: string,
   taskId: string | null,
-  requestId?: string,
+  start?: RunnerStart,
 ) {
   const ts = now();
-  const guard = requestId
+  const reservation = start?.input;
+  const requestId = start?.requestId;
+  const claim = !!start && !reservation;
+  const guard = claim
     ? `AND agent_kind IN (SELECT value FROM json_each(?)) AND EXISTS (
        SELECT 1 FROM worker_starts s JOIN tasks t ON t.id=s.task_id JOIN projects p ON p.id=t.project_id
-       WHERE s.request_id=? AND s.task_id=? AND s.status='queued' AND t.status='open'
+       WHERE s.request_id=? AND s.task_id=? AND s.status='queued' AND s.lease_id IS NULL AND t.status='open'
        AND p.id=decisions.project_id AND p.status!='archived'
        AND COALESCE(json_extract(s.input,'$.kind'),?)=decisions.agent_kind
        AND (json_extract(s.input,'$.provider_id') IS NULL OR json_extract(s.input,'$.provider_id')=decisions.provider_id))`
     : `AND (? IS NULL OR EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=decisions.project_id AND status NOT IN ('done','cancelled')))
        AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held'))`;
+  const previous = reservation?.from_lease_id;
+  const reserveGuard = reservation
+    ? `AND agent_kind=? AND NOT EXISTS (
+    SELECT 1 FROM leases WHERE task_id=? AND status='active')
+    AND (? IS NULL OR EXISTS (
+      SELECT 1 FROM worker_starts s JOIN leases l ON l.id=s.lease_id
+      WHERE s.lease_id=? AND s.status='finished' AND s.task_id<>? AND json_extract(s.input,'$.organizer_delivery') IS NULL AND s.host_id=? AND l.status='released'
+      AND l.project_id=decisions.project_id AND l.agent_id=decisions.agent_id
+      AND l.host_id IS decisions.host_id AND l.provider_id IS decisions.provider_id
+      AND NOT EXISTS (SELECT 1 FROM worker_starts r WHERE r.previous_lease_id=l.id)
+    ))`
+    : "";
   const insert = db
     .prepare(
       `${CAPACITY}
  INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard}`,
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard}`,
     )
     .bind(
       projectId,
@@ -194,19 +215,30 @@ export async function tryAcquire(
       JSON.stringify([{ ...placement, exclusive: Boolean(requestId) }]),
       leaseId,
       taskId,
-      JSON.stringify({ runner_request_id: requestId }),
-      ...(requestId
+      JSON.stringify({
+        runner_request_id: requestId,
+        organizer: reservation?.organizer_delivery ? true : undefined,
+      }),
+      ...(claim
         ? [JSON.stringify(RUNNER_KINDS), requestId, taskId, DEFAULT_RUNNER_KIND]
         : [taskId, taskId, taskId]),
+      ...(reservation
+        ? [reservation.kind, taskId, previous ?? null, previous ?? null, taskId, start.host]
+        : []),
     );
-  const result = requestId
+  const result = start
     ? (
         await db.batch([
           insert,
-          db
-            .prepare(`UPDATE worker_starts SET status='starting', lease_id=?,host_id=?,reason=NULL,updated_at=?
+          reservation
+            ? db
+                .prepare(`INSERT INTO worker_starts(request_id,task_id,input,status,host_id,lease_id,created_at,updated_at,previous_lease_id)
+              SELECT ?,task_id,?,'queued',?,id,acquired_at,acquired_at,? FROM leases WHERE id=?`)
+                .bind(requestId, JSON.stringify(reservation), start.host, previous ?? null, leaseId)
+            : db
+                .prepare(`UPDATE worker_starts SET status='starting', lease_id=?,host_id=?,reason=NULL,updated_at=?
       WHERE request_id=? AND status='queued' AND EXISTS (SELECT 1 FROM leases WHERE id=?)`)
-            .bind(leaseId, placement.hostId, ts, requestId, leaseId),
+                .bind(leaseId, start.host, ts, requestId, leaseId),
           db
             .prepare(`INSERT INTO events(task_id,lease_id,type,payload,created_at)
       SELECT task_id,id,'lease.acquired',json_object('agent_id',agent_id,'provider_id',provider_id,'host_id',host_id,'project_id',project_id),acquired_at FROM leases WHERE id=?`)

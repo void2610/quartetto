@@ -1,5 +1,5 @@
 import { type JsonSchema, validateJsonSchema } from "./pure/json-schemas.js";
-// qt_exec_* (7.4)。lease を取得してアダプターでエージェントを操作する。
+// qt_exec_* は Runner の依頼と、移行前から稼働中の lease の両方を扱う。
 // TL-03: タスクの状態ラベルは変えない。登録と受け付けは register.ts が行う。
 import { type LeaseWithContext, WORK_KINDS } from "./pure/worker.js";
 import type { Caps } from "./caps.js";
@@ -48,7 +48,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_start",
     description:
-      "Worker を開始する。通常は agent_id を省き、プライマリへ自動割り当てする。primary_busy なら空きの通知を待ち、同じ task_id で再試行する。並列実行を優先するときだけ parallel: true。ユーザーの担当指定は agent_id を使う。Claude の共有枠は明示指定と claude_reason が必要。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI はエージェントの設定を使う。アダプターが失敗したら lease とエラーを返す。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
+      "Worker を開始する。通常は agent_id を省き、プライマリへ自動割り当てする。primary_busy なら空きの通知を待ち、同じ task_id で再試行する。並列実行を優先するときだけ parallel: true。ユーザーの担当指定は agent_id を使う。Claude の共有枠は明示指定と claude_reason が必要。Claude は work_kind (code: sonnet / research・docs: opus、既定 code) か明示の model で選ぶ。互換 API と専用 CLI はエージェントの設定を使う。runner_status が queued なら起動待ち。実行結果は同じ lease の qt_exec_status で確認する。acceptance には成果を確かめる条件だけを書き、ブランチ名や PR の出し方は書かない (QT-BRANCH・QT-PR で渡る。書くと断る)",
     inputSchema: {
       type: "object",
       properties: {
@@ -106,7 +106,8 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   },
   {
     name: "qt_exec_cancel",
-    description: "Worker を中断し、lease を返却する",
+    description:
+      "Worker の停止を依頼する。タスクは取り消さない。pending が true なら Runner が停止を確認中で、lease の返却は qt_exec_status で確認できる",
     inputSchema: {
       type: "object",
       properties: { lease_id: { type: "string" } },
@@ -116,7 +117,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   {
     name: "qt_exec_assign",
     description:
-      "qt_candidates の operations.reuse が true の場合、同じプロジェクトの次のタスクを終了済みの Worker のセッションに渡す。false なら qt_exec_start を使う。lease はタスクごとに取り直し、旧 lease は reassigned で返却する。担当と経過は新しい lease で Console に出る。閉じるか使い続けるかは Conductor の判断であり、この道具は新しいセッションも Unity も開かない",
+      "qt_candidates の operations.reuse が true なら、正常に終了して lease を返した Runner の会話を同じプロジェクトの別タスクで再開する。担当・ホスト・提供先を維持し、新しい lease で予約する。起動は qt_exec_status で確認する。再利用できない場合は qt_exec_start を使う",
     inputSchema: {
       type: "object",
       properties: {
@@ -150,7 +151,8 @@ export const EXEC_TOOLS: ExecToolDef[] = [
   },
   {
     name: "qt_exec_close",
-    description: "Worker の後片付け (アーカイブ等) をして、lease を返却する",
+    description:
+      "Worker が終了し検収条件を満たしたら後片付けをして lease を返却する。pending が true なら処理中。中断には qt_exec_cancel を使う",
     inputSchema: {
       type: "object",
       properties: { lease_id: { type: "string" } },
@@ -176,7 +178,7 @@ function cancelledTaskError(ctx: LeaseWithContext): { code: string; message: str
 /** 返却済みの lease の説明。閉じた時刻・理由と、Worker の付け直し方 */
 export function releasedNote(ctx: LeaseWithContext): string {
   const l = ctx.lease as { released_at?: string | null; release_reason?: string | null };
-  return `この lease は ${l.released_at ?? "不明な時刻"} に閉じました (理由: ${l.release_reason ?? "不明"})。同じタスクに Worker を付け直すなら qt_exec_start (同じ Mac・同じプロジェクトの Worker が生きていれば qt_exec_assign) を使ってください`;
+  return `この lease は ${l.released_at ?? "不明な時刻"} に閉じました (理由: ${l.release_reason ?? "不明"})。同じタスクは qt_exec_start で依頼し直してください。正常終了した会話を同じプロジェクトの別タスクで再利用できる場合は qt_exec_assign を使えます`;
 }
 
 /** tool.call で届いた qt_exec_* の呼び出しを実行する */
@@ -209,9 +211,9 @@ export async function runExecTool(
   try {
     switch (def.name) {
       case "qt_exec_start":
-        return await execStart(caps, hubUrl, input);
+        return await execStart(caps, hubUrl, input, toolUseId);
       case "qt_exec_assign":
-        return await execAssign(caps, hubUrl, input);
+        return await execAssign(caps, hubUrl, input, toolUseId);
       case "qt_exec_set_branch":
         return await execSetBranch(caps, hubUrl, input);
       case "qt_exec_status": {

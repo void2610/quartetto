@@ -104,7 +104,7 @@ it("初期登録は実行に使う CLI とブラウザの操作先を区別す�
     if (!def?.profile) expect(agent).toBeNull();
     else if (def.profile.session === "browser") {
       expect(agent?.needs).toEqual(["reach:ssh"]);
-      expect(agent?.config).toEqual({ control_host: "desk" });
+      expect(agent?.config).toEqual({ control_host: "desk", mac_access: null });
     } else expect(agent).toEqual(localAgentDefaults(kind));
   }
   expect(initialAgent("constructor", "desk")).toBeNull();

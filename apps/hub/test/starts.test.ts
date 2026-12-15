@@ -1,143 +1,10 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { Miniflare } from "miniflare";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { createApp } from "../src/app.js";
+import { expect, it } from "vitest";
 import { taskQueries } from "../src/console-tasks.js";
-import type { Env } from "../src/env.js";
-import { projectBody } from "./fixtures.js";
-import { applyMigrations } from "./read-cost.js";
+import { call, env, fakeMuse, input, runner, withRunner } from "./runner-fixture.js";
 
-const app = createApp();
-const mf = new Miniflare({
-  modules: true,
-  script: "export default {}",
-  d1Databases: { DB: "starts" },
-});
-let env: Env;
-async function call(path: string, body?: unknown, token = "hub", method = body ? "POST" : "GET") {
-  const res = await app.request(
-    `/v1/${path}`,
-    {
-      method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    },
-    env,
-  );
-  return { status: res.status, body: JSON.parse(await res.text()) };
-}
-beforeAll(async () => {
-  const db = await mf.getD1Database("DB");
-  await applyMigrations(db);
-  env = {
-    DB: db,
-    HUB_TOKEN: "hub",
-    START_REQUEST_TOKEN: "dot",
-    START_RUNNER_HOST: "mac-a",
-    RELAY_AGENT_TOKENS: JSON.stringify({ "mac-a": "relay", other: "other" }),
-  } as Env;
-  const put = async (path: string, body: unknown) =>
-    expect((await call(path, body, "hub", "PUT")).status).toBe(200);
-  await put("projects/quartetto", projectBody("Quartetto", "example/quartetto"));
-  await put("projects/game", projectBody("Game", null));
-  await put("hosts/mac-a", {
-    name: "Mac A",
-    start: "relay",
-    max_concurrency: null,
-    one_lease_per_project: true,
-    access_policy: null,
-    config: { ssh_host: "mac-a", platform: "darwin", repo_root: "~/src" },
-    enabled: true,
-    sort_order: 10,
-  });
-  await db
-    .prepare("UPDATE hosts SET labels=? WHERE id='mac-a'")
-    .bind(
-      JSON.stringify([
-        "tool:codex",
-        "os:macos",
-        "reach:ssh",
-        "key:codex",
-        "tool:claude",
-        "tool:agy",
-        "key:provider-a",
-        "key:provider-b",
-      ]),
-    )
-    .run();
-  await put("agents/codex", {
-    kind: "codex",
-    name: "Codex",
-    pool_id: null,
-    needs: ["tool:codex"],
-    abilities: ["coding"],
-    max_concurrency: null,
-    config: { cli_path: "~/.local/bin/qt-test-codex", model: null },
-    enabled: true,
-    sort_order: 1,
-  });
-  for (const [kind, tool] of [
-    ["antigravity", "agy"],
-    ["claude-api", "claude"],
-    ["claude", "claude"],
-  ] as const) {
-    await put(`agents/${kind}`, {
-      kind,
-      name: kind,
-      pool_id: null,
-      needs: [`tool:${tool}`],
-      abilities: ["coding"],
-      max_concurrency: null,
-      config:
-        kind === "claude"
-          ? {}
-          : {
-              cli_path: `~/.local/bin/qt-test-${tool}`,
-              ...(kind === "antigravity" ? { model: null } : {}),
-            },
-      enabled: true,
-      sort_order: 2,
-    });
-  }
-  await put("agents/muse", {
-    kind: "muse",
-    name: "Muse",
-    pool_id: null,
-    needs: ["reach:ssh"],
-    abilities: ["coding"],
-    max_concurrency: null,
-    config: { control_host: "mac-a" },
-    enabled: true,
-    sort_order: 3,
-  });
-  for (const id of ["provider-a", "provider-b"]) {
-    await put(`providers/${id}`, {
-      name: id,
-      pool_id: null,
-      base_url: "https://example.org/api",
-      auth_env: "ANTHROPIC_AUTH_TOKEN",
-      api_key_file: id,
-      model: "model/test",
-      max_concurrency: 1,
-      enabled: true,
-      sort_order: 10,
-    });
-  }
-});
-afterAll(() => mf.dispose());
-
-const input = {
-  request_id: "example",
-  project_id: "quartetto",
-  goal: "確認",
-  acceptance: ["結果を報告"],
-};
-const runner = "runner/mac-a/";
 it("登録用の鍵と他ホストには起動権を渡さない", async () => {
   expect((await call("leases", undefined, "dot")).status).toBe(401);
   expect((await call(`${runner}poll`, undefined, "dot")).status).toBe(401);
@@ -284,137 +151,6 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await claim()).body.start).toBeNull();
 });
 
-interface RunnerTest {
-  home: string;
-  submit: () => Promise<{ task_id: string }>;
-  status: () => Promise<{
-    lease_id: string;
-    task_id: string;
-    status: string;
-    version: number;
-    reason: string | null;
-  }>;
-  poll: (kill?: boolean) => Promise<string>;
-  faults: { muse?: boolean; interruptAt: string; failContext: boolean; loseDelivery: boolean };
-}
-
-async function withRunner(
-  request: typeof input & { kind?: string; provider_id?: string },
-  run: (test: RunnerTest) => Promise<void>,
-) {
-  const home = await mkdtemp(join(tmpdir(), "qt-runner-"));
-  let interrupt: ChildProcess | undefined;
-  const faults: RunnerTest["faults"] = {
-    interruptAt: "running",
-    failContext: false,
-    loseDelivery: true,
-  };
-  const server = createServer(async (req, res) => {
-    let data = "";
-    for await (const chunk of req) data += chunk;
-    if (faults.failContext && req.url?.startsWith("/v1/leases/")) {
-      faults.failContext = false;
-      res.writeHead(503);
-      res.end(JSON.stringify({ error: { code: "test_offline", message: "起動前の照会を中断" } }));
-      return;
-    }
-    if (
-      interrupt &&
-      req.url?.endsWith("/report") &&
-      JSON.parse(data).status === faults.interruptAt
-    ) {
-      interrupt.kill("SIGKILL");
-      interrupt = undefined;
-      res.destroy();
-      return;
-    }
-    const response = await app.request(
-      req.url ?? "/",
-      {
-        method: req.method,
-        headers: {
-          Authorization: req.headers.authorization ?? "",
-          "Content-Type": "application/json",
-        },
-        body: data || undefined,
-      },
-      env,
-    );
-    if (faults.loseDelivery && req.url?.endsWith("/instructions/result") && response.ok) {
-      faults.loseDelivery = false;
-      res.destroy();
-      return;
-    }
-    res.writeHead(response.status);
-    res.end(await response.text());
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  try {
-    const addr = server.address();
-    if (!addr || typeof addr === "string") throw new Error("テスト用のポートがありません");
-    await mkdir(join(home, "src/quartetto"), { recursive: true });
-    await mkdir(join(home, ".local/bin"), { recursive: true });
-    for (const role of ["runner", "request"]) {
-      const invite = await call("connections/invite", { role, device: "mac-a" });
-      expect(invite.status).toBe(201);
-      const key = await call("connections/redeem", {}, invite.body.invitation);
-      expect(key.status).toBe(200);
-      await writeFile(join(home, role), key.body.token);
-    }
-    const exec = async (args: string[], kill = false) => {
-      const child = spawn(process.execPath, ["--import", "tsx", ...args], {
-        cwd: resolve("../.."),
-        env: {
-          PATH: process.env.PATH,
-          HOME: home,
-          QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
-          QT_RELAY_HOST: "mac-a",
-          QT_REPOSITORY: "sample-team/quartetto",
-          ...(faults.muse ? { QT_MUSE_CONTROL_HOST: "mac-a" } : {}),
-          QT_REQUEST_TOKEN_FILE: join(home, "request"),
-          QT_RUNNER_TOKEN_FILE: join(home, "runner"),
-          ...(request.kind === "claude"
-            ? {
-                ANTHROPIC_API_KEY: "other",
-                ANTHROPIC_BASE_URL: "https://example.invalid",
-                ANTHROPIC_AUTH_TOKEN: "other",
-                CLAUDE_CODE_OAUTH_TOKEN: "other",
-              }
-            : {}),
-        },
-      });
-      if (kill) interrupt = child;
-      let stdout = "";
-      let stderr = "";
-      child.stdout.on("data", (b) => {
-        stdout += b;
-      });
-      child.stderr.on("data", (b) => {
-        stderr += b;
-      });
-      child.stdin.end(args.includes("submit") ? JSON.stringify(request) : undefined);
-      const [code, signal] = await once(child, "close");
-      if (kill) {
-        const failure =
-          signal === "SIGKILL"
-            ? null
-            : (await call(`starts/${request.request_id}`, undefined, "dot")).body;
-        expect(signal, failure?.reason ?? stderr).toBe("SIGKILL");
-      } else expect(code, stderr).toBe(0);
-      return stdout;
-    };
-    const command = "mods/conductor/runner/request.ts";
-    const submit = async () => JSON.parse(await exec([command, "submit"]));
-    const status = async () => JSON.parse(await exec([command, "status", request.request_id]));
-    const poll = (kill = false) => exec(["mods/conductor/runner/main.ts", "--once"], kill);
-    await run({ home, submit, status, poll, faults });
-  } finally {
-    server.close();
-    await writeFile(join(home, "done"), "");
-    await rm(home, { recursive: true, force: true });
-  }
-}
 it("発行元と起動直後の Runner を終了しても、同じ Codex を引き継いで一度だけ結果を残す", async () => {
   await withRunner(
     { ...input, request_id: "cli" },
@@ -661,50 +397,6 @@ emit(type="result",subtype="success",result="qt-report\n"+json.dumps(report)+"\n
   30000,
 );
 
-const fakeMuse = String.raw`#!/usr/bin/env python3
-import json, sys, pathlib
-home=pathlib.Path.home()
-assert sys.argv[1:]==["runner"]
-request=json.load(sys.stdin)
-lease=request["lease_id"]
-task=request["task_id"]
-args=request["args"]
-name=args[0]
-url="https://muse.ai/thread/"+lease[4:]
-with (home/"operations").open("a") as log:
-    print(name,file=log)
-if name=="submit":
-    assert args[2].startswith("QT-LEASE: "+lease+"\nQT-TASK: "+task+"\n")
-    print(json.dumps(dict(task_url=url,state="running")))
-elif name=="lookup":
-    print(json.dumps(dict(task_url=url)))
-else:
-    assert args[2]==url
-    if name=="status":
-        if (home/"permission").exists():
-            print(json.dumps(dict(state="needs_approval",permission_request="確認が必要です")))
-        elif (home/"offline").exists():
-            print(json.dumps(dict(state="driver_error",error="一時停止")))
-            sys.exit(3)
-        elif (home/"stopped").exists():
-            print(json.dumps(dict(state="running",busy=False,stop_visible=False,last_messages=["停止済み"])))
-        elif (home/"received").exists():
-            report=dict(lease_id=lease,task_id=task,status="done",summary=(home/"received").read_text(),artifacts=[],questions=[])
-            print(json.dumps(dict(state="done",report=report)))
-        else:
-            print(json.dumps(dict(state="running",last_messages=["作業中"])))
-    elif name=="reply":
-        with (home/"received").open("x") as output:
-            output.write(args[4])
-        print('{"ok":true}')
-    elif name=="archive":
-        print('{"archived":true}')
-    elif name=="cancel":
-        print('{"ok":true}')
-    else:
-        raise ValueError(name)
-`;
-
 it("起動報告の前に Runner が止まっても Muse の会話を復旧し、許可を自動で押さずに追加指示と成果を渡す", async () => {
   await withRunner(
     { ...input, request_id: "muse-live", kind: "muse" },
@@ -768,29 +460,43 @@ it("起動報告の前に Runner が止まっても Muse の会話を復旧し�
   );
 }, 30000);
 
-it("取り消した Muse の停止が確認できるまで lease を保持する", async () => {
-  await withRunner(
-    { ...input, request_id: "cancel-muse", kind: "muse" },
-    async ({ home, submit, status, poll, faults }) => {
-      await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
-      faults.muse = true;
-      const { task_id } = await submit();
-      await poll();
-      const { lease_id } = await status();
-      expect(
-        (await call(`tasks/${task_id}`, { status: "cancelled" }, "hub", "PATCH")).body,
-      ).toMatchObject({ status: "cancelled" });
-      await poll();
-      await poll();
-      expect((await status()).status).toBe("held");
-      expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
-      await writeFile(join(home, "stopped"), "");
-      await poll();
-      expect(await status()).toMatchObject({ status: "failed", reason: "task_cancelled" });
-      expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
-      expect(await readFile(join(home, "operations"), "utf8")).toBe(
-        "submit\nstatus\ncancel\nstatus\nstatus\narchive\n",
-      );
-    },
-  );
-}, 30000);
+it.each(["task", "lease"])(
+  "取り消した Muse の停止が確認できるまで lease を保持する (%s)",
+  async (scope) => {
+    await withRunner(
+      { ...input, request_id: `cancel-muse-${scope}`, kind: "muse" },
+      async ({ home, submit, status, poll, faults }) => {
+        await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
+        faults.muse = true;
+        const { task_id } = await submit();
+        await poll();
+        const { lease_id } = await status();
+        if (scope === "task") {
+          expect(
+            (await call(`tasks/${task_id}`, { status: "cancelled" }, "hub", "PATCH")).body,
+          ).toMatchObject({ status: "cancelled" });
+        } else {
+          expect(
+            (await call(`starts/cancel-muse-${scope}/control`, { lease_id, action: "cancel" }))
+              .body,
+          ).toMatchObject({ control: "cancel" });
+        }
+        await poll();
+        await poll();
+        expect((await status()).status).toBe("held");
+        expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
+        await writeFile(join(home, "stopped"), "");
+        await poll();
+        expect(await status()).toMatchObject({
+          status: "failed",
+          reason: scope === "task" ? "task_cancelled" : "cancelled",
+        });
+        expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
+        expect(await readFile(join(home, "operations"), "utf8")).toBe(
+          "submit\nstatus\ncancel\nstatus\nstatus\narchive\n",
+        );
+      },
+    );
+  },
+  30000,
+);

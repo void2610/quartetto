@@ -270,6 +270,7 @@ export const HUB_TOOLS: ToolSpec[] = [
     },
     run: (fetch, hub, input) =>
       hubGet(fetch, hub, "/v1/candidates", {
+        runner: "true",
         exclude_pool_id: CLAUDE_USAGE_POOL_ID,
         parallel: input.parallel === true ? "true" : undefined,
         project_id: input.project_id as string | undefined,

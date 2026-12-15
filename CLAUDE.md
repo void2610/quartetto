@@ -45,7 +45,7 @@ Conductor は人間への返答、作業の割り振り、成果の検収を担�
 - `qt_candidates` の `operations` で必要な操作（途中で指示するなら `send: midway`、Artifact を公開するなら `publish: true`）を確かめる。Conductor と同じ契約枠を使う場合だけ、担当を明示して `claude_reason` に必要な理由を添える。モデルは `model_source` が `work_kind` のときだけ作業種別で選ぶ。コードは code（Sonnet）、調査は research、文書は docs（Opus）とし、例外だけ model を指定する。
 - `primary_busy` なら空きの通知を待ち、同じ `task_id` で再試行する。独立した作業を並列に進めるときは `parallel: true` で空きのあるセカンダリも使う。同じホストに重い作業（Unity のエディタ、UE のソースのビルドなど）を重ねて配る前に、そのホストのメモリで足りるかを見積もり、足りなければ順に回す。
 - 同じホストへ並列に配る場合は、ホストごとの同時実行数と `one_lease_per_project` に従う。
-- Worker を使い続けるか閉じるかは Conductor が決める。同じプロジェクトの次のタスクは、`operations.reuse` が true なら qt_exec_assign で同じ Worker に渡せる。再利用できなければ qt_exec_start で別の Worker に渡す（設計は docs/design/worker-reuse.md）。次の指示をすぐ渡さないなら、後で同じ Worker に頼むつもりでも、その場で閉じる。プライマリが手すきになったら、Quartetto の直しより先に次の作業を渡して動かす。依頼の範囲（引き継いだ調べ物や計画の項目を含む）に未着手が残るうちは、方針を問い直さず、次を渡して最後まで続けさせる。Worker が長い計測を予約で寝て待つ形も受け入れず、待つ間に次の作業を並行させる。
+- Worker の起動は Runner に予約し、`qt_exec_status` で進み具合を確認する。同じプロジェクトの別タスクに会話を引き継ぐ場合は、正常終了して lease を返した後に `operations.reuse` を確認し、`qt_exec_assign` で渡す。再利用できない場合は `qt_exec_start` で依頼する（docs/design/worker-reuse.md）。プライマリが手すきになったら、Quartetto の直しより先に次の作業を渡して動かす。依頼の範囲（引き継いだ調べ物や計画の項目を含む）に未着手が残るうちは、方針を問い直さず、次を渡して最後まで続けさせる。Worker が長い計測を予約で寝て待つ形も受け入れず、待つ間に次の作業を並行させる。
 
 ## 指示書を渡し、進み具合を追う
 

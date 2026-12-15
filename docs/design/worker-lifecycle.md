@@ -18,18 +18,18 @@ interface LifecycleStep {
 }
 ```
 
-`brief` はエージェントの準備ではなく指示書の中身なので、`prepare` と分ける。`qt_exec_start` では準備が通った後に、`qt_exec_assign` では新しいタスクを読んだ文脈で走り、返した `brief` は指示書の末尾に、`note` は結果の `prepare` に入る。断らず、投げたら読めなかったことを `note` に残して Worker を始める（載せられなかったことを Conductor が結果で知り、自分で書き足せる）。
+`brief` はタスクごとに準備の後で実行する。返した `brief` は指示書の末尾に、`note` は実行記録の `prepare` に入る。読み出しに失敗した場合は理由を `note` に残す。
 
 `reason` は `closed`（閉じた）・`cancelled`（止めた）・`start_failed`（起動に失敗した）のどれか。段はどの口を持ってもよく、持たない口は飛ばす。
 
-`prepare` が `{ external_ref, note, brief }` を返すと断らない。`external_ref` は lease の `external_ref` へ浅くマージし、`note` は `qt_exec_start` の結果の `prepare`（`{step, note}` の並び。断ったときと起動に失敗したときも出す）に、`brief` は指示書の末尾に入れる。後の段とアダプターの `start` は同じ lease から読み、`qt_exec_start` は start の結果と一緒に Hub へ残すので、閉じるときの片付けも読める（`served-folder` の `prepared_workdir`）。`appliesTo` は口ごとに当て先を変えたいときだけ `phase` を見る（用意したものがある lease だけを片付ける、など）。
+`prepare` が `{ external_ref, note, brief }` を返すと断らない。`external_ref` は lease の `external_ref` へ浅くマージし、`note` は Runner の結果の `prepare`（`{step, note}` の並び。断ったときと起動に失敗したときも出す）に、`brief` は指示書の末尾に入れる。後の段とアダプターの `start` は同じ lease から読み、Runner は start の結果と一緒に Hub へ残すので、閉じるときの片付けも読める（`served-folder` の `prepared_workdir`）。`appliesTo` は口ごとに当て先を変えたいときだけ `phase` を見る（用意したものがある lease だけを片付ける、など）。
 
 ## 2. 走らせ方
 
 | 場面 | 順序 |
 |---|---|
 | `qt_exec_start` | 段の `prepare` を登録順に走らせる → 段の `brief` を登録順に → アダプターの `start` |
-| `qt_exec_assign` | 段の `brief` を登録順に（新しいタスクで） → アダプターの `assign` |
+| `qt_exec_assign` | 前回の実行記録を照合 → 新しい lease で `prepare` → `brief` → アダプターの `start` で会話を再開 |
 | 準備で断られた | そこまでに準備した段だけを逆順に `cleanup` → lease を返す（code は段の `refuseCode`） |
 | `start` が失敗した | 当てはまる段をすべて逆順に `cleanup`（`start_failed`）→ lease を返す |
 | `qt_exec_close` | 段の `closeCheck` → 段の `cleanup` を逆順に → アダプターの `close` → lease を返す |
@@ -46,7 +46,7 @@ interface LifecycleStep {
 - **取り消されたタスクの lease は見回りが閉じる**（docs/design/task-state.md 7節）。
 - **返却済みの lease には送らない。** `qt_exec_send` は lease の `status` が `released` なら、アダプターを呼ばずに `lease_released` のエラーを返す。文に閉じた時刻（`released_at`）・理由（`release_reason`）と、「同じタスクに Worker を付け直すなら `qt_exec_start`（同じ Mac・同じプロジェクトの Worker が生きていれば `qt_exec_assign`）」を入れる。`ok: true` を返すと差し戻しが届いたように見え、誰も気づかないまま止まる。`qt_exec_status` は報告をそのまま返し（`state` は報告のまま）、別の項目 `lease_released: true`・`released_at`・`release_reason`・`lease_closed_note` で閉じていることを示す。
 - **「止める」（Console の stop）は段にしない。** lease を閉じずに Worker の今の動きだけを止め（アダプターの `interrupt`）、lease の状態も周りのもの（Unity、サブチャット）も変えないので、準備・後片付けの段の外に置く（`mods/conductor/src/console-stop.ts`）。止めた後は同じセッションへ `qt_exec_send` で続きを送る。閉じるのは `qt_exec_cancel` / `qt_exec_close` のまま。
-- **使い回し（`qt_exec_assign`）では片付けない。** Worker と一体のもの（Unity、サブチャット）は Worker を使い続ける間は残す（docs/design/worker-reuse.md）。
+- **会話を使い続ける場合もタスクごとに片付ける。** `qt_exec_assign` は次のタスクで会話 ID を引き継ぐ（[Worker の会話と作業環境](worker-reuse.md)）。
 
 ## 3. 組み込みの段
 
@@ -146,7 +146,7 @@ interface LifecycleStep {
 
 ## 起動と再利用の共通処理
 
-`exec-dispatch.ts` が Mod の依頼元を確認し、タスクと lease を用意する。`worker-start.ts` は取得済みの lease を受け取り、準備、指示書の組み立て、アダプターの起動、失敗時の片付けを行う。起動元が参照の保存と lease の返却を受け持つ。CLI の起動直前に実行場所を記録する場合、そこから先の通信エラーではプロセスが生きている可能性があるため、起動元に照合を任せる。作業ブランチの扱いは `exec-branches.ts`、エージェントとホストの解決は `exec-context.ts`、報告の確認と成果物の登録は `exec-status.ts` と `exec-artifacts.ts` が担当する。起動に固有の準備は再利用では実行しない。
+`exec-dispatch.ts` がタスクと指示を Hub に登録する。Runner が起動権を取得し、`worker-start.ts` で準備、指示書の組み立て、アダプターの起動、失敗時の片付けを行う。実行の参照と終了結果を Hub が lease に対応付ける。
 
 ## ホストでの作業環境
 

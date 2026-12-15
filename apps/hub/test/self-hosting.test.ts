@@ -127,7 +127,10 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
     const browser = await db
       .prepare("SELECT config,needs FROM agents WHERE id='muse'")
       .first<{ config: string; needs: string }>();
-    expect(JSON.parse(browser?.config ?? "null")).toEqual({ control_host: "desk" });
+    expect(JSON.parse(browser?.config ?? "null")).toEqual({
+      control_host: "desk",
+      mac_access: null,
+    });
     expect(JSON.parse(browser?.needs ?? "null")).toEqual(["reach:ssh"]);
     const ticket = join(home, "desk.invite");
     await run("connection", "invite", "request", "second", ticket);

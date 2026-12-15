@@ -4,6 +4,7 @@ import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";
 import { fetchLeaseContext } from "./exec-tools.js";
 import { hubGet, hubPost } from "./hub-client.js";
+import { runnerStatus } from "./worker-instructions.js";
 
 /** 最新の発言の長さの上限 (Console の会話で読める長さ) */
 export const CHECK_TEXT_MAX = 2000;
@@ -55,7 +56,10 @@ export function latestTextOf(status: ExecStatus, activityText: string | null): s
 }
 
 /** 1つの lease の現状を数行で書く */
-export function leaseCheckText(ctx: LeaseWithContext, status: ExecStatus): string {
+export function leaseCheckText(
+  ctx: { lease: LeaseWithContext["lease"]; worker: { id: string } },
+  status: ExecStatus,
+): string {
   const lease = ctx.lease as LeaseWithContext["lease"] & {
     last_activity_at?: string | null;
     activity_text?: string | null;
@@ -87,7 +91,7 @@ export async function checkTaskWorkers(
   const listed = (await hubGet(caps.fetch, hubUrl, "/v1/leases", {
     status: "active",
     task_id: msg.ref,
-  }).catch(() => null)) as { items?: { id: string; agent_id: string }[] } | null;
+  }).catch(() => null)) as { items?: (LeaseWithContext["lease"] & { agent_id: string })[] } | null;
   let reply: string;
   const states: string[] = [];
   if (!listed) {
@@ -98,6 +102,12 @@ export async function checkTaskWorkers(
     const sections: string[] = [];
     for (const row of listed.items ?? []) {
       try {
+        if (row.external_ref?.runner_request_id) {
+          const status = await runnerStatus(caps.fetch, hubUrl, row);
+          sections.push(leaseCheckText({ lease: row, worker: { id: row.agent_id } }, status));
+          states.push(`${row.id} ${STATE_LABEL[status.state] ?? status.state}`);
+          continue;
+        }
         const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.id);
         const adapter = createAdapter(caps, adapterKindOf(ctx));
         if (!adapter) throw new Error(`知らない Worker の種類 ${adapterKindOf(ctx)}`);

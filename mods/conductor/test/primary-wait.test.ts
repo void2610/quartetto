@@ -13,7 +13,7 @@ it("満員なら再起動後も同じタスクを待ち、空いたときに一�
   let status = "open";
   const add = vi.fn();
   const fetch = vi.fn(async (url: string) => {
-    const busy = url.endsWith("/v1/leases");
+    const busy = url.endsWith("/v1/starts/dispatch");
     const data = busy
       ? { error: { code: "primary_busy", message: "使用中", details: { task_id } } }
       : url.includes("/candidates?")

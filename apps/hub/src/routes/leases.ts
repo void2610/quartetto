@@ -9,12 +9,19 @@ import {
   leaseReleaseSchema,
   providerKeyLabel,
   satisfiesAll,
+  workerDispatchSchema,
   workerLabels,
 } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
-import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
-import { Hono } from "hono";
+import {
+  isRunnerKind,
+  resolveAdapterKind,
+  runnerAdapterKind,
+  workerOperations,
+} from "@quartetto/core/pure/worker-profile";
+import { runnerProfile } from "@quartetto/core/pure/worker-target";
+import { type Context, Hono } from "hono";
 import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import { delegation, exhausted, isBusy } from "../delegation.js";
@@ -22,6 +29,7 @@ import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { usesProviderSql } from "../pool-sql.js";
+import { runnerHostFor, runnerHosts } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { assertWorkerAdmission } from "../worker-admission.js";
 import { retimeInstructions } from "../worker-instructions.js";
@@ -248,6 +256,7 @@ export async function computeCandidates(
   db: D1Database,
   requires: string[],
   projectId: string,
+  runners?: string[],
 ): Promise<Candidate[]> {
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
@@ -264,6 +273,7 @@ export async function computeCandidates(
     placement: Placement,
     fixedReason: string | null,
   ) => {
+    if (runners && !runnerHostFor(runners, { host_id: placement.hostId, kind: agent.kind })) return;
     options.push({ agent, provider, placement, fixedReason });
   };
   const build = (
@@ -290,7 +300,10 @@ export async function computeCandidates(
     const agentActive = row.agent_active;
     const providerActive = provider ? (row.provider_active ?? 0) : null;
     const start = tables.hosts.find((h) => h.id === placement.hostId)?.start;
-    const adapter = resolveAdapterKind(agent.kind, agent.kind, start);
+    const adapter =
+      runners && isRunnerKind(agent.kind)
+        ? runnerAdapterKind(agent.kind)
+        : resolveAdapterKind(agent.kind, agent.kind, start);
     let reason = blocked;
     if (!agent.enabled) reason = "agent_disabled";
     else if (provider && !provider.enabled) reason = "provider_disabled";
@@ -374,6 +387,7 @@ export async function computeCandidates(
       agentId: agent.id,
       providerId: provider?.id ?? null,
       hostId: placement.hostId,
+      exclusive: !!runners,
     })),
   );
   for (const row of rows) {
@@ -486,7 +500,12 @@ export function leaseRoutes() {
       if (!project) throw notFound("project");
       requires = projectDefaultRequires(projectId, project.config);
     }
-    const candidates = await computeCandidates(c.env.DB, requires, projectId);
+    const candidates = await computeCandidates(
+      c.env.DB,
+      requires,
+      projectId,
+      url.searchParams.get("runner") === "true" ? runnerHosts(c.env) : undefined,
+    );
     const plan = delegation(candidates, {
       parallel: url.searchParams.get("parallel") === "true",
       exclude_pool_id: url.searchParams.get("exclude_pool_id") ?? undefined,
@@ -499,8 +518,16 @@ export function leaseRoutes() {
   });
 
   // lease の取得 (L-01, L-02, L-03)
-  app.post("/leases", async (c) => {
-    const input = leaseCreateSchema.parse(await c.req.json());
+  const acquire = async (
+    c: Context<{ Bindings: Env; Variables: HubVariables }>,
+    dispatch: boolean,
+  ) => {
+    const body = await c.req.json();
+    if (!dispatch && body && typeof body === "object" && "start" in body)
+      throw new ApiError("validation_failed", "起動依頼は /v1/starts/dispatch に登録してください");
+    const input = dispatch
+      ? workerDispatchSchema.parse(body)
+      : { ...leaseCreateSchema.parse(body), start: undefined };
     const db = c.env.DB;
     const project = await db
       .prepare("SELECT config, status FROM projects WHERE id = ?")
@@ -511,8 +538,16 @@ export function leaseRoutes() {
     if (project.status === "archived") {
       throw new ApiError("project_archived", "project is archived");
     }
+    let organizer = false;
     if (input.task_id) {
       const task = await getTask(db, input.task_id);
+      organizer = taskOut(task).data.organizer === true;
+      if (
+        input.start &&
+        organizer &&
+        (c.get("principal").kind !== "hub_token" || input.project_id !== "quartetto")
+      )
+        throw new ApiError("forbidden", "整理役の起動は管理者に限ります");
       await assertWorkerAdmission(
         db,
         input.project_id,
@@ -531,6 +566,9 @@ export function leaseRoutes() {
       });
     }
 
+    const hosts = runnerHosts(c.env);
+    if (input.start && !hosts.length)
+      throw new ApiError("agent_offline", "起動先の Runner が設定されていません");
     const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
       const leaseId = generateId("lease");
       const placement = {
@@ -538,20 +576,62 @@ export function leaseRoutes() {
         providerId: candidate.provider_id,
         hostId: candidate.host_id,
       };
-      const ok = await tryAcquire(db, leaseId, placement, input.project_id, input.task_id ?? null);
+      const host = runnerHostFor(hosts, candidate);
+      const profile = runnerProfile(candidate.kind);
+      if (input.start && organizer && (!profile?.organizerToken || input.start.from_lease_id))
+        throw new ApiError("validation_failed", "この担当は記憶の整理に対応していません");
+      const reserved =
+        input.start && host && profile
+          ? {
+              requestId: `start_${leaseId}`,
+              host,
+              input: {
+                ...input.start,
+                origin: "conductor",
+                organizer_delivery: organizer
+                  ? profile.organizerToken === "redeem"
+                    ? "redeem"
+                    : "direct"
+                  : undefined,
+                project_id: input.project_id,
+                kind: candidate.kind,
+                provider_id: candidate.provider_id ?? undefined,
+              },
+            }
+          : undefined;
+      if (input.start && !reserved)
+        throw new ApiError("agent_offline", "指定した担当を起動できる Runner が登録されていません");
+      if (input.start?.from_lease_id && (!reserved || !profile?.reuse))
+        throw new ApiError("validation_failed", "元の Runner が同じ担当で引き継げる作業に限ります");
+      const ok = await tryAcquire(
+        db,
+        leaseId,
+        placement,
+        input.project_id,
+        input.task_id ?? null,
+        reserved,
+      );
+      if (!ok && input.start?.from_lease_id)
+        throw new ApiError("stale_base", "引き継ぎ元か担当の空き状況が変わっています");
       if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
       // L-06: 取得のたびにイベントを記録する
-      await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
-        agent_id: candidate.agent_id,
-        provider_id: candidate.provider_id,
-        host_id: candidate.host_id,
-        project_id: input.project_id,
-      });
+      if (!reserved)
+        await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
+          agent_id: candidate.agent_id,
+          provider_id: candidate.provider_id,
+          host_id: candidate.host_id,
+          project_id: input.project_id,
+        });
       await recomputeTaskState(c.env, input.task_id);
       return getLease(db, leaseId);
     };
 
-    const candidates = await computeCandidates(db, requires, input.project_id);
+    const candidates = await computeCandidates(
+      db,
+      requires,
+      input.project_id,
+      input.start ? hosts : undefined,
+    );
     const busy = (id: string) =>
       new ApiError(
         "primary_busy",
@@ -587,6 +667,8 @@ export function leaseRoutes() {
           );
         }
       }
+      if (input.start && hostId && !hosts.includes(hostId))
+        throw new ApiError("agent_offline", "指定したホストには Runner が登録されていません");
       if (hostId) await assertHostFits(db, agent, provider, hostId);
       targets = candidates.filter(
         (candidate) =>
@@ -631,7 +713,9 @@ export function leaseRoutes() {
     throw new ApiError("no_agent_available", "no agent could take the lease", {
       reasons: failures,
     });
-  });
+  };
+  app.post("/leases", (c) => acquire(c, false));
+  app.post("/starts/dispatch", (c) => acquire(c, true));
 
   app.get("/leases", async (c) => {
     const url = new URL(c.req.url);

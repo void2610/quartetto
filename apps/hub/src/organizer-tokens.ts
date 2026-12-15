@@ -38,6 +38,7 @@ export async function issueOrganizerToken(
   db: D1Database,
   leaseId: string,
   delivery: "direct" | "redeem",
+  runner?: string,
 ): Promise<
   | { id: string; token: string; expires_at: string }
   | { id: string; redeem_code: string; expires_at: string }
@@ -45,24 +46,33 @@ export async function issueOrganizerToken(
   const id = generateOrganizerTokenId();
   const createdAt = now();
   const expiresAt = new Date(Date.parse(createdAt) + ORGANIZER_TOKEN_TTL_MS).toISOString();
-  if (delivery === "direct") {
-    const token = randomSecret("qto_");
-    await db
-      .prepare(
-        "INSERT INTO organizer_tokens (id, token_hash, lease_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-      )
-      .bind(id, await sha256Hex(token), leaseId, expiresAt, createdAt)
-      .run();
-    return { id, token, expires_at: expiresAt };
-  }
-  const redeemCode = randomSecret("qtr_");
-  await db
-    .prepare(
-      "INSERT INTO organizer_tokens (id, lease_id, expires_at, redeem_code_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+  const direct = delivery === "direct";
+  const secret = randomSecret(direct ? "qto_" : "qtr_");
+  // 整理役として予約された起動中の lease に対して、指定された渡し方で一度だけ発行する。
+  const guard = runner
+    ? ` WHERE EXISTS(
+    SELECT 1 FROM worker_starts s JOIN leases l ON l.id=s.lease_id JOIN tasks t ON t.id=s.task_id
+    WHERE s.host_id=? AND s.lease_id=? AND s.status='starting' AND s.control IS NOT 'cancel'
+      AND json_extract(s.input,'$.organizer_delivery')=? AND l.status='active'
+      AND json_extract(t.data,'$.organizer')=1 AND t.status NOT IN ('done','cancelled'))
+    AND NOT EXISTS (SELECT 1 FROM organizer_tokens WHERE lease_id=?)`
+    : "";
+  const result = await db
+    .prepare(`INSERT INTO organizer_tokens(id,${direct ? "token_hash" : "redeem_code_hash"},lease_id,expires_at,created_at)
+    SELECT ?,?,?,?,?${guard}`)
+    .bind(
+      id,
+      await sha256Hex(secret),
+      leaseId,
+      expiresAt,
+      createdAt,
+      ...(runner ? [runner, leaseId, delivery, leaseId] : []),
     )
-    .bind(id, leaseId, expiresAt, await sha256Hex(redeemCode), createdAt)
     .run();
-  return { id, redeem_code: redeemCode, expires_at: expiresAt };
+  if (!result.meta.changes) throw new ApiError("forbidden", "担当の整理作業にだけ一度発行できます");
+  return direct
+    ? { id, token: secret, expires_at: expiresAt }
+    : { id, redeem_code: secret, expires_at: expiresAt };
 }
 
 export async function redeemOrganizerToken(
@@ -94,11 +104,19 @@ export async function redeemOrganizerToken(
 export async function revokeOrganizerToken(
   db: D1Database,
   id: string,
+  runner?: string,
 ): Promise<{ id: string; revoked_at: string }> {
-  await db
-    .prepare("UPDATE organizer_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?")
-    .bind(now(), id)
+  const scope = runner
+    ? ` AND EXISTS(SELECT 1 FROM worker_starts s WHERE s.lease_id=organizer_tokens.lease_id
+    AND s.host_id=? AND json_extract(s.input,'$.organizer_delivery') IS NOT NULL AND s.status IN ('starting','running','held'))`
+    : "";
+  const result = await db
+    .prepare(
+      `UPDATE organizer_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?${scope}`,
+    )
+    .bind(now(), id, ...(runner ? [runner] : []))
     .run();
+  if (!result.meta.changes) throw notFound("organizer token");
   const row = await db
     .prepare("SELECT id, revoked_at FROM organizer_tokens WHERE id = ?")
     .bind(id)
@@ -154,12 +172,15 @@ export function organizerTokenRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
 
   app.post("/organizer/tokens", async (c) => {
-    // 発行は HUB_TOKEN を持つ側だけに限る
-    if (c.get("principal")?.kind !== "hub_token") {
-      throw new ApiError("forbidden", "整理役のトークンの発行は HUB_TOKEN でだけできます");
-    }
+    const principal = c.get("principal");
+    const runner =
+      principal.kind === "connection_key" && principal.role === "runner"
+        ? principal.device
+        : undefined;
+    if (principal.kind !== "hub_token" && !runner)
+      throw new ApiError("forbidden", "管理者または担当の Runner だけが扱えます");
     const body = issueSchema.parse(await c.req.json().catch(() => null));
-    const issued = await issueOrganizerToken(c.env.DB, body.lease_id, body.delivery);
+    const issued = await issueOrganizerToken(c.env.DB, body.lease_id, body.delivery, runner);
     c.header("Cache-Control", "no-store");
     return c.json(issued, 201);
   });
@@ -176,11 +197,14 @@ export function organizerTokenRoutes() {
   });
 
   app.post("/organizer/tokens/:id/revoke", async (c) => {
-    // 取り消しは HUB_TOKEN を持つ側だけに限る
-    if (c.get("principal")?.kind !== "hub_token") {
-      throw new ApiError("forbidden", "整理役のトークンの取り消しは HUB_TOKEN でだけできます");
-    }
-    return c.json(await revokeOrganizerToken(c.env.DB, c.req.param("id")));
+    const principal = c.get("principal");
+    const runner =
+      principal.kind === "connection_key" && principal.role === "runner"
+        ? principal.device
+        : undefined;
+    if (principal.kind !== "hub_token" && !runner)
+      throw new ApiError("forbidden", "管理者または担当の Runner だけが扱えます");
+    return c.json(await revokeOrganizerToken(c.env.DB, c.req.param("id"), runner));
   });
 
   return app;
