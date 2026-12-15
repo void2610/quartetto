@@ -12,7 +12,7 @@
 
 ## Dot や Codex から依頼する
 
-Hub の D1 には `0054_worker_starts.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID、シークレット `START_REQUEST_TOKEN` には依頼用の鍵を設定する。Runner の指定がない Hub は新規の起動依頼を受け付けない。
+Hub の D1 には `0055_connection_keys.sql` まで適用する。Hub の `START_RUNNER_HOST` には Runner を動かす Mac の登録済みホスト ID を指定する。依頼元には `request`、実行する Mac には `runner` の[端末鍵](connections.md)を発行する。共通の依頼用シークレット `START_REQUEST_TOKEN` も使える。Runner の指定がない Hub は新規の起動依頼を受け付けない。
 
 呼び出し元には [共通設定](connections.md) で `hub_url` と `token_files.request` を設定する。環境変数 `QT_HUB_URL` と `QT_REQUEST_TOKEN_FILE` も使える。鍵が使える範囲は依頼の登録と ID を指定した照会に限る。プロジェクトの設定変更やホストの操作には使えない。
 

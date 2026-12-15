@@ -1,4 +1,5 @@
 // Bearer トークン認証 (H-03)。比較は定数時間 (両者の SHA-256 を比較)。
+import type { ConnectionKey } from "./connection-keys.js";
 import { addEvent, parseJson } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
 import type { MuseKeyPrincipal } from "./muse-keys.js";
@@ -41,6 +42,8 @@ export function parseRelayAgentTokens(raw: string | undefined): Record<string, s
 
 export type AuthPrincipal =
   | { kind: "hub_token" }
+  | { kind: "request_token" }
+  | ConnectionKey
   | { kind: "relay_token"; host: string }
   | MuseKeyPrincipal
   | OrganizerTokenPrincipal;

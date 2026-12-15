@@ -4,7 +4,8 @@
 // index.ts がミドルウェアより前に agentRoutes() を登録する (RL-05)。
 import { hostReportSchema } from "@quartetto/core";
 import { Hono } from "hono";
-import { parseRelayAgentTokens, verifyBearer } from "../auth.js";
+import { parseRelayAgentTokens, sha256Hex, verifyBearer } from "../auth.js";
+import { findDevice, isDeviceToken } from "../connection-keys.js";
 import { now } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
@@ -15,24 +16,32 @@ function relayStub(env: Env, host: string): DurableObjectStub {
   return env.RELAY_HUB.getByName(host);
 }
 
+async function authenticateAgent(env: Env, host: string, auth?: string) {
+  const expected = parseRelayAgentTokens(env.RELAY_AGENT_TOKENS)[host];
+  if (expected && (await verifyBearer(auth, expected))) return null;
+  if (auth?.startsWith("Bearer ") && isDeviceToken(auth.slice(7))) {
+    const key = await findDevice(env.DB, await sha256Hex(auth.slice(7)));
+    if (key?.role === "relay" && key.device === host) return key.id;
+  }
+  throw new ApiError("unauthorized", "invalid or missing relay agent token");
+}
+
 /** GET /v1/relay/:host/agent — エージェントの接続口。Bearer はその Mac のトークン (定数時間比較) */
 export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
   app.get("/relay/:host/agent", async (c) => {
     const host = c.req.param("host");
-    const expected = parseRelayAgentTokens(c.env.RELAY_AGENT_TOKENS)[host];
-    if (!expected || !(await verifyBearer(c.req.header("Authorization"), expected))) {
-      throw new ApiError("unauthorized", "invalid or missing relay agent token");
-    }
-    return relayStub(c.env, host).fetch(c.req.raw);
+    const id = await authenticateAgent(c.env, host, c.req.header("Authorization"));
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete("Authorization");
+    headers.delete("X-Quartetto-Device");
+    if (id) headers.set("X-Quartetto-Device", id);
+    return relayStub(c.env, host).fetch(new Request(c.req.raw, { headers }));
   });
   // 台の報告 (docs/design/agents-hosts.md)。台の行は人が作るので、無い台の報告は受けない
   app.post("/relay/:host/report", async (c) => {
     const host = c.req.param("host");
-    const expected = parseRelayAgentTokens(c.env.RELAY_AGENT_TOKENS)[host];
-    if (!expected || !(await verifyBearer(c.req.header("Authorization"), expected))) {
-      throw new ApiError("unauthorized", "invalid or missing relay agent token");
-    }
+    await authenticateAgent(c.env, host, c.req.header("Authorization"));
     const input = hostReportSchema.parse(await c.req.json());
     const ts = now();
     const result = await c.env.DB.prepare(

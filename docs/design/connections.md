@@ -51,3 +51,16 @@ pnpm -s qt:connection export > connection.json
 ファイルの内容を差し替えれば、各ツールで設定を変更する必要はない。既存の relay 用トークンを Runner に使う場合は両方のパスに同じファイルを明示する。共通設定がないクラウドの Conductor は既定 URL とプロキシからの認証を使う。
 
 Nix の flake は `qt-connection`、`qt-relay`、`relay-agent`、`qt-request`、`qt-runner` を配布する。`nix build --no-link .#qt-connection .#qt-relay .#relay-agent .#qt-request .#qt-runner` でまとめてビルドできる。リポジトリのルートでは `pnpm -s qt:connection` のように呼べる。
+
+## 端末ごとの権限
+
+Hub は `0055_connection_keys.sql` の `connection_keys` に、端末名と用途、鍵 ID、招待と鍵のハッシュ、各操作の時刻を保存する。端末名だけでは認証しない。1 台の端末にも用途別に発行する。鍵を更新する間は同じ用途の新旧の鍵を並行して使える。
+
+| 用途 | 端末鍵で使える範囲 |
+| --- | --- |
+| `request` | 起動依頼の登録と依頼 ID による照会 |
+| `runner` | `START_RUNNER_HOST` と一致する登録ホストでの取得と報告。担当中の作業の照会・成果物の登録、配置や CI の確認に必要な情報の読み取り |
+| `relay` | 登録したホストの Relay Agent の接続とホスト情報の報告 |
+| `hub` | Conductor の通常操作と中継の利用。接続用の鍵や Muse の鍵の管理、Runner の取得・報告は不可 |
+
+`GET /v1/connections/self` は接続した鍵の用途を返す。招待の発行、鍵の一覧と失効は管理用の `HUB_TOKEN` に限る。`POST /v1/connections/redeem` は招待を Bearer で受け、15 分以内に一度だけ端末鍵を返す。応答をキャッシュしない。失効時は招待と鍵のハッシュを消し、Relay の接続には鍵 ID をタグとして付けて対象の接続だけを閉じる。旧方式の環境変数で渡した共通の鍵はそれぞれの管理先で失効させる。

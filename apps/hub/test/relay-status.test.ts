@@ -80,6 +80,7 @@ class FakeSocket {
 class FakeCtx implements RelayHubState {
   readonly id: { name: string };
   sockets: FakeSocket[] = [];
+  tags = new Map<WebSocket, string[]>();
   alarmAt: number | null = null;
   readonly storage = {
     getAlarm: async () => this.alarmAt,
@@ -95,12 +96,14 @@ class FakeCtx implements RelayHubState {
     this.id = { name: host };
   }
 
-  acceptWebSocket(ws: WebSocket): void {
+  acceptWebSocket(ws: WebSocket, tags: string[] = []): void {
+    this.tags.set(ws, tags);
     this.sockets.push(ws as unknown as FakeSocket);
   }
 
-  getWebSockets(): WebSocket[] {
-    return this.sockets as unknown as WebSocket[];
+  getWebSockets(tag?: string): WebSocket[] {
+    const all = this.sockets as unknown as WebSocket[];
+    return tag ? all.filter((s) => this.tags.get(s)?.includes(tag)) : all;
   }
 }
 
@@ -120,6 +123,7 @@ class TestResponse extends Response {
 async function acceptAgent(
   hub: RelayHub,
   host: string,
+  id?: string,
 ): Promise<{ status: number; server: FakeSocket }> {
   const g = globalThis as Record<string, unknown>;
   const originalPair = g.WebSocketPair;
@@ -132,7 +136,7 @@ async function acceptAgent(
   try {
     const res = await hub.fetch(
       new Request(`https://hub/v1/relay/${host}/agent`, {
-        headers: { Upgrade: "websocket" },
+        headers: { Upgrade: "websocket", ...(id && { "X-Quartetto-Device": id }) },
       }),
     );
     return {
@@ -363,4 +367,30 @@ describe("中継エージェントの接続の有無 (D1)", () => {
     expect(plan).toContain("SEARCH relay_agent_status");
     expect(plan).not.toContain("SCAN relay_agent_status");
   });
+});
+
+it("休止を挟んでも、失効した端末鍵と一致する接続だけを切断する", async () => {
+  const id = "dev_0011223344556677";
+  const host = "device";
+  await db
+    .prepare(
+      "INSERT INTO connection_keys(id,role,device,invitation_expires_at,created_at,redeemed_at) VALUES (?,'relay',?,?,?,?)",
+    )
+    .bind(id, host, TS, TS, TS)
+    .run();
+  const ctx = new FakeCtx(host);
+  const { status, server } = await acceptAgent(new RelayHub(ctx, env), host, id);
+  expect(status).toBe(101);
+  const hub = new RelayHub(ctx, env);
+  const disconnect = (body: string) =>
+    hub.fetch(
+      new Request(`https://relay/relay/${host}/disconnect-device`, { method: "POST", body }),
+    );
+  expect((await disconnect("dev_1122334455667788")).ok).toBe(true);
+  expect(server.closed).toBe(false);
+  await db.prepare("UPDATE connection_keys SET revoked_at=? WHERE id=?").bind(TS, id).run();
+  expect((await disconnect(id)).ok).toBe(true);
+  expect(server.closed).toBe(true);
+  expect((await statusRow(host))?.connected).toBe(0);
+  expect((await acceptAgent(hub, host, id)).status).toBe(401);
 });

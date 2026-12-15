@@ -1,7 +1,14 @@
 // Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
 import { Hono } from "hono";
 import { ZodError } from "zod";
-import { authenticate, createRelayAuthRecorder, d1RelayAuthStore, verifyBearer } from "./auth.js";
+import {
+  authenticate,
+  createRelayAuthRecorder,
+  d1RelayAuthStore,
+  sha256Hex,
+  verifyBearer,
+} from "./auth.js";
+import { connectionAllows, findDevice, isDeviceToken, isStartRequest } from "./connection-keys.js";
 import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
@@ -12,6 +19,7 @@ import {
   organizerTokenRoutes,
 } from "./organizer-tokens.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
+import { connectionRoutes, invitationRoutes } from "./routes/connections.js";
 import { consoleRoutes } from "./routes/console.js";
 import { deploymentRoutes } from "./routes/deployments.js";
 import { dreamingRoutes } from "./routes/dreaming.js";
@@ -63,6 +71,7 @@ export function createApp(): HubApp {
   // HUB_TOKEN のミドルウェアより前に登録する (6.13, RL-05)
   const agentV1 = new Hono<{ Bindings: Env }>();
   agentV1.route("/", relayAgentRoutes());
+  agentV1.route("/", invitationRoutes());
   app.route("/v1", agentV1);
 
   // GitHub webhook は HUB_TOKEN ではなく署名で認証するため前に登録する (H-09)
@@ -75,21 +84,34 @@ export function createApp(): HubApp {
 
   app.use("/v1/*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    const requestRoute =
-      (c.req.method === "POST" && path === "/v1/starts") ||
-      (c.req.method === "GET" && /^\/v1\/starts\/[a-zA-Z0-9_-]+$/.test(path));
+    const requestRoute = isStartRequest(c.req.method, path);
+    const auth = c.req.header("Authorization");
+    const token = auth?.startsWith("Bearer ") ? auth.slice(7) : "";
     if (
-      requestRoute &&
+      (requestRoute || path === "/v1/connections/self") &&
       c.env.START_REQUEST_TOKEN &&
-      (await verifyBearer(c.req.header("Authorization"), c.env.START_REQUEST_TOKEN))
-    )
+      (await verifyBearer(auth, c.env.START_REQUEST_TOKEN))
+    ) {
+      c.set("principal", { kind: "request_token" });
       return next();
-    const principal = await authenticate(
-      c.req.header("Authorization"),
-      c.env,
-      d1MuseKeyLookup(c.env.DB),
-      d1OrganizerTokenLookup(c.env.DB),
-    );
+    }
+    if (isDeviceToken(token)) {
+      const key = await findDevice(c.env.DB, await sha256Hex(token));
+      if (!key) throw new ApiError("unauthorized", "接続用の鍵が無効または失効しています");
+      if (!(await connectionAllows(c.env, key, c.req.raw)))
+        throw new ApiError("forbidden", "この用途またはホストの鍵では使えません");
+      c.set("principal", key);
+      // 権限の広い呼び出しの冪等キーから応答を取り出させない。
+      if (key.role !== "hub") return next();
+    }
+    const principal =
+      c.get("principal") ??
+      (await authenticate(
+        auth,
+        c.env,
+        d1MuseKeyLookup(c.env.DB),
+        d1OrganizerTokenLookup(c.env.DB),
+      ));
     if (principal.kind === "muse_key") {
       // Muse の鍵は証明書・中継・ホスト鍵・道具の取得・引換だけに限る
       const path = new URL(c.req.url).pathname;
@@ -120,14 +142,19 @@ export function createApp(): HubApp {
       });
     }
     // 平文を返す口は、冪等の保存に応答を残さないため除く
-    const secretPath = ["/v1/organizer/tokens", "/v1/organizer/token"].includes(
-      new URL(c.req.url).pathname,
-    );
+    const secretPath =
+      path.startsWith("/v1/connections/") ||
+      ["/v1/organizer/tokens", "/v1/organizer/token", "/v1/muse-keys"].includes(path);
     // H-06: POST の冪等キー
-    const idempotencyKey =
+    const headerKey =
       c.req.method === "POST" && !secretPath && !requestRoute && !path.startsWith("/v1/runner/")
         ? c.req.header("Idempotency-Key")
         : undefined;
+    // 制御文字は HTTP ヘッダーに入らないため、従来の鍵と端末別の名前空間が衝突しない。
+    const idempotencyKey =
+      principal.kind === "connection_key" && headerKey
+        ? `${principal.id}\u001f${path}\u001f${headerKey}`
+        : headerKey;
     if (idempotencyKey) {
       const stored = await findStoredResponse(c.env.DB, idempotencyKey);
       if (stored) {
@@ -160,6 +187,7 @@ export function createApp(): HubApp {
   v1.route("/", taskRoutes());
   v1.route("/", leaseRoutes());
   v1.route("/", startRoutes());
+  v1.route("/", connectionRoutes());
   v1.route("/", recordRoutes());
   v1.route("/", deploymentRoutes());
   v1.route("/", memoryReviewRoutes());

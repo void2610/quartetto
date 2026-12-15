@@ -21,7 +21,7 @@ import { Hono } from "hono";
 import { type AgendaStaleRef, staleRefsForAgenda } from "../agenda-stale.js";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
-import type { Env } from "../env.js";
+import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, registerHumanDoneArtifact, syncHumanWait } from "../task-state.js";
 import { writeWaiting } from "../waiting-write.js";
@@ -294,8 +294,8 @@ const eventOut = (r: EventRow) => ({
   created_at: r.created_at,
 });
 
-export function recordRoutes(): Hono<{ Bindings: Env }> {
-  const app = new Hono<{ Bindings: Env }>();
+export function recordRoutes() {
+  const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
 
   // --- utterances ---
   app.post("/utterances", async (c) => {
@@ -725,9 +725,11 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
       const prevData = parseJson<Record<string, unknown>>(existing.data, {});
       // data は渡した鍵だけを上書きする。一部の鍵だけを渡して、webhook が書いた repo や title を消さないため
       const nextData = input.data !== undefined ? { ...prevData, ...input.data } : prevData;
-      await db
+      const principal = c.get("principal");
+      const runner = principal?.kind === "connection_key" && principal.role === "runner";
+      const updated = await db
         .prepare(
-          "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
+          `UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?${runner ? " AND (task_id IS NULL OR task_id=?)" : ""}`,
         )
         .bind(
           nextState,
@@ -736,8 +738,11 @@ export function recordRoutes(): Hono<{ Bindings: Env }> {
           input.lease_id !== undefined ? input.lease_id : existing.lease_id,
           ts,
           existing.id,
+          ...(runner ? [input.task_id] : []),
         )
         .run();
+      if (runner && !updated.meta.changes)
+        throw new ApiError("forbidden", "別のタスクの成果物は変更できません");
       const taskId = input.task_id ?? existing.task_id;
       // PR や http(s) 成果物をタスクに結びつけたことも、状態の判定に使う出来事にする
       const linked = input.task_id != null && input.task_id !== existing.task_id;

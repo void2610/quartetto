@@ -257,6 +257,9 @@ export function startRoutes() {
       host !== c.env.START_RUNNER_HOST ||
       !(
         principal.kind === "hub_token" ||
+        (principal.kind === "connection_key" &&
+          principal.role === "runner" &&
+          principal.device === host) ||
         (principal.kind === "relay_token" && principal.host === host)
       )
     )

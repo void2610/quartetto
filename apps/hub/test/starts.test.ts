@@ -111,6 +111,20 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect(claims.filter((r) => r.body.start)).toHaveLength(1);
   const { lease_id, version } = await read();
   expect(lease_id).toBeTruthy();
+  const ticket = await call("connections/invite", { role: "runner", device: "mac-a" });
+  const key = (await call("connections/redeem", {}, ticket.body.invitation)).body.token;
+  expect((await call("leases?status=active", undefined, key)).body.items).toEqual([
+    { id: lease_id, project_id: "quartetto" },
+  ]);
+  const artifact = { kind: "url", ref: "https://example.org/check" };
+  expect(
+    (await call("artifacts", { ...artifact, task_id: ordinary.body.id }, "hub", "PUT")).status,
+  ).toBe(200);
+  const owned = { ...artifact, lease_id, task_id: a.body.task_id };
+  expect((await call("artifacts", owned, key, "PUT")).status).toBe(403);
+  expect(
+    (await call("artifacts", { ...owned, ref: "https://example.org/new" }, key, "PUT")).status,
+  ).toBe(200);
   expect((await call(`leases/${lease_id}/release`, {})).status).toBe(403);
   const report = (status: string, v = version) =>
     call(`${runner}example/report`, { lease_id, status, reason: "確認", version: v });
@@ -176,8 +190,13 @@ it("発行元と起動直後の Runner を終了しても、同じ Codex を引�
     if (!addr || typeof addr === "string") throw new Error("テスト用のポートがありません");
     await mkdir(join(home, "src/quartetto"), { recursive: true });
     await mkdir(join(home, ".local/bin"), { recursive: true });
-    await writeFile(join(home, "runner"), "relay");
-    await writeFile(join(home, "request"), "dot");
+    for (const role of ["runner", "request"]) {
+      const invite = await call("connections/invite", { role, device: "mac-a" });
+      expect(invite.status).toBe(201);
+      const key = await call("connections/redeem", {}, invite.body.invitation);
+      expect(key.status).toBe(200);
+      await writeFile(join(home, role), key.body.token);
+    }
     await writeFile(
       join(home, ".local/bin/qt-test-codex"),
       `#!/bin/sh
