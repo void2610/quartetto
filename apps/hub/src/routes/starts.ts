@@ -15,6 +15,7 @@ import { tryAcquire } from "../lease-capacity.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
+import { retimeInstructions } from "../worker-instructions.js";
 import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -263,6 +264,9 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
       ? activityLine(activity.activity_text)
       : row.activity_text;
   const last = activity?.last_activity_at ?? row.last_activity_at;
+  const schedule = terminal
+    ? []
+    : await retimeInstructions(db, update.lease_id, row.task_id, row.external_ref, ref, ts);
   // 終了報告の再送や古い監視結果で lease を二度返さないよう、出来事も同じ版に対して書く。
   const results = await db.batch([
     db
@@ -280,6 +284,7 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
         row.lease_id,
         ...params,
       ),
+    ...schedule,
     ...(onlyActivity
       ? []
       : [
@@ -308,7 +313,12 @@ async function record(env: Env, host: string, key: string, update: z.infer<typeo
   ]);
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
   if (!onlyActivity) await recomputeTaskState(env, row.task_id);
-  if (!onlyActivity || text !== row.activity_text || last !== row.last_activity_at)
+  if (
+    schedule.length ||
+    !onlyActivity ||
+    text !== row.activity_text ||
+    last !== row.last_activity_at
+  )
     await notifyConsoleView(env);
   return view(await find(db, key));
 }
