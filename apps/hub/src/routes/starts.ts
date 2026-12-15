@@ -1,6 +1,7 @@
 import { generateId, leasePatchSchema, workerBriefSchema } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
+import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import { runnerProfile, validRunnerTarget } from "@quartetto/core/pure/worker-target";
 import { Hono } from "hono";
@@ -14,12 +15,20 @@ import { runnerHostFor, runnerHosts } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
+import {
+  assertStartAllowed,
+  checkBrief,
+  recordGuard,
+  requiresSharedPool,
+  reservedSharedPool,
+  startRefusal,
+} from "../worker-guard.js";
 import { retimeInstructions } from "../worker-instructions.js";
 import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
 const request = workerBriefSchema
-  .pick({ goal: true, acceptance: true })
+  .pick({ goal: true, acceptance: true, claude_reason: true })
   .extend({
     request_id: id,
     project_id: id,
@@ -112,6 +121,7 @@ async function register(env: Env, input: z.infer<typeof request>) {
   };
   const prior = await find(db, key);
   if (prior) return existing(prior);
+  checkBrief(input.acceptance);
   if (!runnerHosts(env).length)
     throw new ApiError("agent_offline", "Runner のホストが設定されていません");
   const project = await db
@@ -127,6 +137,11 @@ async function register(env: Env, input: z.infer<typeof request>) {
       "validation_failed",
       "依頼元の人間の発言を human_message_id に指定してください",
     );
+  await assertStartAllowed(
+    db,
+    await requiresSharedPool(db, input.kind ?? DEFAULT_RUNNER_KIND, input.provider_id),
+    input.claude_reason,
+  );
   const taskId = generateId("task");
   const ts = now();
   try {
@@ -163,8 +178,24 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
   if (!row) throw notFound("start");
   if (row.status !== "queued") return null;
   const { input, kind } = view(row);
+  if (!isRunnerKind(kind) || !kinds.includes(kind) || (row.host_id && row.host_id !== host))
+    return null;
+  const reject = async (reason: string) => {
+    if (row.lease_id) await abortQueued(env, row, reason);
+    else {
+      const changed = await db
+        .prepare(
+          "UPDATE worker_starts SET status='failed',reason=?,updated_at=? WHERE request_id=? AND status='queued' AND version=?",
+        )
+        .bind(reason, now(), key, row.version)
+        .run();
+      if (changed.meta.changes) await notifyConsoleView(env);
+    }
+    return null;
+  };
+  if (workerBriefRefusal(input.acceptance)) return reject("brief_conflict");
   if (row.lease_id) {
-    if (row.host_id !== host || !isRunnerKind(kind) || !kinds.includes(kind)) return null;
+    if (row.host_id !== host) return null;
     const blocked =
       row.task_status === "cancelled"
         ? "task_cancelled"
@@ -173,9 +204,16 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
           : row.project_status === "archived"
             ? "project_archived"
             : null;
-    if (blocked) {
-      await abortQueued(env, row, blocked);
-      return null;
+    if (blocked) return reject(blocked);
+    const refusal = await startRefusal(
+      db,
+      await reservedSharedPool(db, row.lease_id),
+      input.claude_reason,
+    );
+    if (refusal) {
+      await recordGuard(db, refusal.rule);
+      // 予約で他の仕事を塞がないよう、担当が動き始める前に返す。
+      return reject(refusal.rule === "G-15" ? "usage_restricted" : "reason_required");
     }
     // 予約した lease はすでに容量に数えている。起動権だけを一度渡す。
     const taken = await db
@@ -197,7 +235,6 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
       .first();
     return { ...start, previous };
   }
-  if (!isRunnerKind(kind) || !kinds.includes(kind)) return null;
   const wait = async (reason: string) => {
     const updated = await db
       .prepare(
@@ -208,15 +245,7 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
     if (updated.meta.changes && row.reason !== reason) await notifyConsoleView(env);
     return null;
   };
-  if (row.task_status === "cancelled") {
-    await db
-      .prepare(
-        "UPDATE worker_starts SET status='failed',reason='task_cancelled',updated_at=? WHERE request_id=? AND status='queued'",
-      )
-      .bind(now(), key)
-      .run();
-    return null;
-  }
+  if (row.task_status === "cancelled") return reject("task_cancelled");
   if (row.task_status !== "open" || row.project_id !== input.project_id)
     return wait("task_changed");
   const project = await db
@@ -232,8 +261,16 @@ async function claim(env: Env, host: string, key: string, kinds: readonly string
       runnerHostFor(hosts, c) === host &&
       (!input.provider_id || c.provider_id === input.provider_id),
   );
-  const candidate = candidates.find((c) => c.available);
+  const candidate =
+    candidates.find(
+      (c) => c.available && (!sharesConductorPool(c) || !!input.claude_reason?.trim()),
+    ) ?? candidates.find((c) => c.available);
   if (!candidate) return wait(candidates[0]?.reason ?? `no_${kind}_candidate`);
+  const refusal = await startRefusal(db, sharesConductorPool(candidate), input.claude_reason);
+  if (refusal) {
+    if (row.reason !== "usage_restricted") await recordGuard(db, refusal.rule);
+    return refusal.rule === "G-15" ? wait("usage_restricted") : reject("reason_required");
+  }
   const leaseId = generateId("lease");
   const placement = {
     agentId: candidate.agent_id,

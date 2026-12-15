@@ -264,7 +264,17 @@ it.each(["claude-api", "antigravity", "claude"])(
   async (kind) => {
     const request_id = `run-${kind}`;
     const provider_id = kind === "claude-api" ? "provider-b" : undefined;
-    const result = await call("starts", { ...input, request_id, kind, provider_id }, "dot");
+    const result = await call(
+      "starts",
+      {
+        ...input,
+        request_id,
+        kind,
+        provider_id,
+        claude_reason: kind === "claude" ? "共有契約での動作確認" : undefined,
+      },
+      "dot",
+    );
     expect(result.status).toBe(200);
     const ticket = await call("connections/invite", { role: "runner", device: "mac-a" });
     const token = (await call("connections/redeem", {}, ticket.body.invitation)).body.token;
@@ -310,7 +320,13 @@ it.each(["claude-api", "claude"])(
   async (kind) => {
     const api = kind === "claude-api";
     await withRunner(
-      { ...input, request_id: `live-${kind}`, kind, provider_id: api ? "provider-b" : undefined },
+      {
+        ...input,
+        request_id: `live-${kind}`,
+        kind,
+        provider_id: api ? "provider-b" : undefined,
+        claude_reason: kind === "claude" ? "共有契約での動作確認" : undefined,
+      },
       async ({ home, submit, status, poll, faults }) => {
         const repo = join(home, "src/quartetto");
         const git = (...args: string[]) =>

@@ -168,11 +168,17 @@ interface RunnerTest {
     reason: string | null;
   }>;
   poll: (kill?: boolean) => Promise<string>;
-  faults: { muse?: boolean; interruptAt: string; failContext: boolean; loseDelivery: boolean };
+  faults: {
+    muse?: boolean;
+    interruptAt: string;
+    failContext: boolean;
+    loseDelivery: boolean;
+    claimInput?: Record<string, unknown>;
+  };
 }
 
 export async function withRunner(
-  request: typeof input & { kind?: string; provider_id?: string },
+  request: typeof input & { kind?: string; provider_id?: string; claude_reason?: string },
   run: (test: RunnerTest) => Promise<void>,
 ) {
   const home = await mkdtemp(join(tmpdir(), "qt-runner-"));
@@ -222,6 +228,12 @@ export async function withRunner(
       return;
     }
     res.writeHead(response.status);
+    if (faults.claimInput && req.url?.includes("/claim") && response.ok) {
+      const claim = (await response.json()) as { start?: { input: Record<string, unknown> } };
+      if (claim.start) Object.assign(claim.start.input, faults.claimInput);
+      res.end(JSON.stringify(claim));
+      return;
+    }
     res.end(await response.text());
   });
   server.listen(0, "127.0.0.1");

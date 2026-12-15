@@ -44,9 +44,7 @@ it("満員なら再起動後も同じタスクを待ち、空いたときに一�
   const tick = () => checkPrimaryWaits({ fetch, hubUrl, add });
   await tick();
   expect(add).not.toHaveBeenCalled();
-  expect(
-    fetch.mock.calls.some(([url]) => url.includes("requires=&exclude_pool_id=claude-subscription")),
-  ).toBe(true);
+  expect(fetch.mock.calls.some(([url]) => url.includes("requires=&runner=true"))).toBe(true);
   ready = true;
   await tick();
   await tick();

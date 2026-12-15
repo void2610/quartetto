@@ -1,5 +1,6 @@
 import { agentPoolId } from "@quartetto/core/pure/agent-catalog";
 import { type PoolUsage, usageAvailability } from "@quartetto/core/pure/usage";
+import { sharesConductorPool } from "@quartetto/core/pure/worker-guard";
 import { parseJson } from "./db/helpers.js";
 import type { Candidate } from "./routes/leases.js";
 
@@ -14,11 +15,12 @@ export function isBusy(reason: string | null) {
 
 export function delegation(
   candidates: Candidate[],
-  options: { parallel?: boolean; exclude_pool_id?: string },
+  options: { runner?: boolean; parallel?: boolean; exclude_pool_id?: string },
 ) {
   const workers = candidates.filter(
     (c) =>
       c.kind !== "conductor" &&
+      (!options.runner || !sharesConductorPool(c)) &&
       (!options.exclude_pool_id || agentPoolId(c) !== options.exclude_pool_id),
   );
   const available = workers.filter((c) => c.available);

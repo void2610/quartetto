@@ -1,4 +1,3 @@
-import { CLAUDE_USAGE_POOL_ID } from "./pure/usage.js";
 import { runnerProfile } from "./pure/worker-target.js";
 import type { Caps, HubFetch } from "./caps.js";
 import type { Obj } from "./exec-context.js";
@@ -87,11 +86,8 @@ export async function execStart(
     taskId,
     {
       ...(typeof input.agent_id === "string" && input.agent_id ? { agent_id: input.agent_id } : {}),
-      ...(!input.agent_id && !input.provider_id
-        ? {
-            exclude_pool_id: CLAUDE_USAGE_POOL_ID,
-            ...(input.parallel === true ? { parallel: true } : {}),
-          }
+      ...(!input.agent_id && !input.provider_id && input.parallel === true
+        ? { parallel: true }
         : {}),
       ...(typeof input.provider_id === "string" && input.provider_id
         ? { provider_id: input.provider_id }

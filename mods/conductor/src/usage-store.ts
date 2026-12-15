@@ -5,7 +5,7 @@ import {
   USAGE_REPORT_EVERY_MS,
   type UsageFailure,
   type UsageWindow,
-  usageLevelOf,
+  activeUsage,
   usageLimitUntilOf,
 } from "@quartetto/core/pure/usage";
 import type { AgentSummary } from "./adapters/usage-common.js";
@@ -101,12 +101,7 @@ export async function loadUsage(caps: Caps, hubUrl: string, poolId: string) {
 }
 
 export function activeClaudeUsage(now: Date) {
-  const usage = currentUsage(CLAUDE_USAGE_POOL_ID);
-  if (!usage) return null;
-  const windows = usage.windows.filter((w) => !w.resets_at || Date.parse(w.resets_at) > +now);
-  return windows.length === usage.windows.length
-    ? usage
-    : { ...usage, windows, level: usageLevelOf(windows) };
+  return activeUsage(currentUsage(CLAUDE_USAGE_POOL_ID), +now);
 }
 
 export async function restoreClaudeUsage(caps: Caps, hubUrl: string, now = new Date()) {

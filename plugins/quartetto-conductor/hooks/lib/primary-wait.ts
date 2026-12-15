@@ -1,4 +1,3 @@
-import { CLAUDE_USAGE_POOL_ID } from "./pure/usage.js";
 import type { Caps } from "./caps.js";
 import { HubRequestError, hubGet } from "./hub-client.js";
 import { waitsOutsideConductor } from "./task-waiting.js";
@@ -43,7 +42,6 @@ export async function checkPrimaryWaits({
       const query = {
         project_id: wait.projectId,
         requires: wait.requires,
-        exclude_pool_id: CLAUDE_USAGE_POOL_ID,
       };
       const key = JSON.stringify(query);
       let plan = plans.get(key);

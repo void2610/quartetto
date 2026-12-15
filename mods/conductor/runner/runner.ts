@@ -1,3 +1,6 @@
+import { agentPoolId } from "@quartetto/core/pure/agent-catalog";
+import { sharedStartRefusal } from "@quartetto/core/pure/guard-delegation";
+import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import {
   DEFAULT_RUNNER_KIND,
   RUNNER_KINDS,
@@ -137,6 +140,29 @@ async function runPass(
         reported = true;
         return await report(row, "failed", {
           reason: row.control === "cancel" ? "cancelled" : "task_cancelled",
+        });
+      }
+      const { acceptance, claude_reason } = row.input;
+      const shared = sharesConductorPool({
+        agent_pool_id: agentPoolId({
+          kind: ctx.agent?.kind,
+          pool_id: typeof ctx.agent?.pool_id === "string" ? ctx.agent.pool_id : null,
+        }),
+        pool_id: typeof ctx.provider?.pool_id === "string" ? ctx.provider.pool_id : null,
+      });
+      const conflict =
+        !Array.isArray(acceptance) ||
+        !acceptance.every((line) => typeof line === "string") ||
+        workerBriefRefusal(acceptance);
+      const refusal = sharedStartRefusal(
+        shared,
+        typeof claude_reason === "string" ? claude_reason : undefined,
+        {},
+      );
+      if (conflict || refusal) {
+        reported = true;
+        return await report(row, "failed", {
+          reason: conflict ? "brief_conflict" : "reason_required",
         });
       }
       let previousRun: Obj | undefined;
