@@ -477,7 +477,7 @@ function sendTaskNote(ref: string, input: HTMLTextAreaElement) {
 }
 
 const sendAction = createActionSender(refreshAll, (_command, error) =>
-  showToast(`送信できませんでした（${error}）`),
+  showToast(`送信できませんでした（${error}）`, "error"),
 );
 
 function noteTextarea(): HTMLTextAreaElement | null {
@@ -553,7 +553,10 @@ document.addEventListener("click", (event) => {
     })
       .then(refreshAll)
       .catch((err) =>
-        showToast(`保存できませんでした（${err instanceof Error ? err.message : String(err)}）`),
+        showToast(
+          `保存できませんでした（${err instanceof Error ? err.message : String(err)}）`,
+          "error",
+        ),
       );
     return;
   }

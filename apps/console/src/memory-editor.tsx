@@ -38,7 +38,7 @@ export function MemoryAddPanel({
       await onAdd({ content, kind, scope });
       showToast("記憶を足しました");
     } catch (err) {
-      showToast(`足せませんでした（${errorText(err)}）`);
+      showToast(`足せませんでした（${errorText(err)}）`, "error");
       setSending(false);
     }
   };
@@ -160,7 +160,7 @@ export function MemoryDetail({
       setText("");
       showToast("修正を依頼しました");
     } catch (err) {
-      showToast(`送れませんでした（${errorText(err)}）`);
+      showToast(`送れませんでした（${errorText(err)}）`, "error");
     } finally {
       setSending(false);
     }
