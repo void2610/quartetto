@@ -13,9 +13,9 @@ import {
   splitCommandSegments,
 } from "./guard-context.js";
 import { type PrRef, extractPrRefs, isMergeGranted } from "./merge-grant.js";
+import { operationRepository } from "./state.js";
 // --- G-06: direct のプロジェクトでは PR 作成を拒否 (R-35, FIX-26) ---
 // 先頭の語だけを見ると cd x && gh pr create や gh api で抜けるため、G-08 と同じく節ごとに見る
-const QUARTETTO_REPO = "sample-team/quartetto";
 
 /** 節が PR を作るなら、その repo (-R / --repo / API のパス)。repo が書かれていなければ ""、PR 作成でなければ null */
 function prCreateRepoOf(segment: string): string | null {
@@ -63,7 +63,7 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
     const written = prCreateRepoOf(segment);
     if (written === null) continue;
     // repo の指定が無ければ cd 先の remote で決め、quartetto でないと分かったフォルダだけ通す (GraphQL も同じ扱い)
-    const repo = written || (isOutsideQuartetto(dir, ctx) ? "" : QUARTETTO_REPO);
+    const repo = written || (isOutsideQuartetto(dir, ctx) ? "" : operationRepository());
     if (repo && policies?.[repo] === "direct") return denied(repo);
   }
   return null;
@@ -143,7 +143,7 @@ function mergeTargetOfSegment(
   if (url?.repo) return { repo: url.repo, number: url.number, written: segment };
   const number = arg && /^#?\d+$/.test(arg) ? Number(arg.replace("#", "")) : null;
   // repo の指定が無ければ cd 先で決め、quartetto でないと分かったフォルダと決められないフォルダは repo 不明にする
-  if (!repo && !unknownDir && !isOutsideQuartetto(dir, ctx)) repo = QUARTETTO_REPO;
+  if (!repo && !unknownDir && !isOutsideQuartetto(dir, ctx)) repo = operationRepository();
   return { repo, number, written: segment };
 }
 

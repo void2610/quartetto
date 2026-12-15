@@ -5,10 +5,9 @@ import { runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { shellQuote } from "./host-shell.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
+import { operationRepository } from "./state.js";
 import { armFlush, enqueue, persistWakeQueue } from "./wake-queue.js";
 
-/** プラグインの元 (quartetto の main)。台に clone し、コミットごとの置き場へ plugins/quartetto-worker だけ写す */
-export const WORKER_PLUGIN_REPO = "https://github.com/sample-team/quartetto.git";
 // clone / fetch を含むので ssh の既定より長く待つ
 const TIMEOUT_MS = 3 * 60_000;
 
@@ -20,7 +19,9 @@ export type WorkerPluginOutcome =
 // 置き場は ~/.local/share/quartetto/worker-plugin/<コミット>/plugins/quartetto-worker。
 // コミットごとに分けるので、ほかの Worker が動いていても置き場を書き換えずに新しい版を置ける。
 // user スコープ (~/.claude) には何も書かない
-export function workerPluginScript(repoUrl: string = WORKER_PLUGIN_REPO): string {
+export function workerPluginScript(
+  repoUrl = `https://github.com/${operationRepository()}.git`,
+): string {
   return [
     // launchd や ssh の非対話のシェルでは claude が PATH に無いことがある
     'export PATH="$PATH:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin:/opt/homebrew/bin:$HOME/.local/bin"',
@@ -34,6 +35,7 @@ export function workerPluginScript(repoUrl: string = WORKER_PLUGIN_REPO): string
     // 更新に失敗したときの控え: 前に置いた版があればそれを渡す (古くてもガードは効く)
     'existing=""; existing_sha=""',
     'if [ -d "$repo/.git" ]; then',
+    `  [ "$(git -C "$repo" config --get remote.origin.url)" = ${shellQuote(repoUrl)} ] || wp_fail "プラグインの取得元が運用設定と異なります"`,
     '  cur=$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)',
     '  if [ -n "$cur" ] && [ -f "$root/$cur/plugins/quartetto-worker/.claude-plugin/plugin.json" ]; then',
     '    existing="$root/$cur/plugins/quartetto-worker"; existing_sha="$cur"',

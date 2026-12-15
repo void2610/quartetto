@@ -61,7 +61,10 @@ function setup(on: On, remoteUrl = "git@github.com:sample-team/quartetto.git") {
   on("clock.every", () => ({ value: { cancel: () => undefined } }));
   on("process.run", (_$, e: { argv: string[] }) => {
     if (e.argv[0] === "printenv") {
-      // FIX-25: QT_HUB_URL は未設定として扱い、既定値を使わせる
+      if (e.argv[1] === "QT_HUB_URL")
+        return { value: { exitCode: 0, stdout: "https://hub.example", stderr: "" } };
+      if (e.argv[1] === "QT_REPOSITORY")
+        return { value: { exitCode: 0, stdout: "sample-team/quartetto", stderr: "" } };
       return { value: { exitCode: 1, stdout: "", stderr: "" } };
     }
     if (e.argv[0] === "curl") {

@@ -22,6 +22,11 @@ describe("Worker の指示書の判定", () => {
 });
 
 describe("CM-04 のリポジトリ判定", () => {
+  it("フォーク先だけに反応する", () => {
+    expect(isQuartettoRemote("git@github.com:team/new-fork.git", "team/new-fork")).toBe(true);
+    expect(isQuartettoRemote("git@github.com:other/new-fork.git", "team/new-fork")).toBe(false);
+    expect(isQuartettoRemote("https://evil.test/team/new-fork", "team/new-fork")).toBe(false);
+  });
   it("sample-team/quartetto の各形式を認める", () => {
     expect(isQuartettoRemote("https://github.com/sample-team/quartetto")).toBe(true);
     expect(isQuartettoRemote("https://github.com/sample-team/quartetto.git")).toBe(true);

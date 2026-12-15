@@ -122,6 +122,15 @@ describe("worker-plugin のスクリプト", () => {
     expect(existsSync(join(first.outcome.dir, ".claude-plugin/plugin.json"))).toBe(true);
   });
 
+  it("取得元の違う作業コピーを再利用しない", () => {
+    const env = setup();
+    expect(run(env).outcome.kind).toBe("ready");
+    expect(run(env, join(dir, "other-repo")).outcome).toMatchObject({
+      kind: "failed",
+      why: expect.stringContaining("取得元"),
+    });
+  });
+
   it("更新に失敗したら前に置いた版を渡し、その旨を出す", () => {
     const env = setup();
     const first = run(env);

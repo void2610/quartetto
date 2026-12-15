@@ -161,7 +161,10 @@ describe("G-08", () => {
   });
 
   it("#番号だけの言いつけは、それまでの返事に書かれた repo で補う", () => {
-    const items = [reply(10, "sample-team/demo#445 の CI が通りました"), human(17, "#445 マージして")];
+    const items = [
+      reply(10, "sample-team/demo#445 の CI が通りました"),
+      human(17, "#445 マージして"),
+    ];
     expect(g08("gh pr merge 445 -R sample-team/demo", items)).toBeNull();
     expect(g08("gh pr merge 445 -R sample-team/quartetto", items)?.action).toBe("deny");
   });
@@ -210,7 +213,9 @@ describe("G-08", () => {
 
   it("PR の書き方 (URL・owner/name#番号・#番号・PR 番号) を読む", () => {
     expect(
-      extractPrRefs("https://github.com/sample-team/demo/pull/3 と sample-team/quartetto#445、#12、PR 7"),
+      extractPrRefs(
+        "https://github.com/sample-team/demo/pull/3 と sample-team/quartetto#445、#12、PR 7",
+      ),
     ).toEqual([
       { repo: "sample-team/demo", number: 3 },
       { repo: "sample-team/quartetto", number: 445 },
@@ -239,10 +244,13 @@ describe("G-08", () => {
     expect(checkG08(bash("true || gh pr merge 7"))?.action).toBe("deny");
   });
   it("gh api の merge (REST の PUT と GraphQL の mutation) も拒否", () => {
-    expect(checkG08(bash("gh api -X PUT repos/sample-team/demo/pulls/7/merge"))?.action).toBe("deny");
+    expect(checkG08(bash("gh api -X PUT repos/sample-team/demo/pulls/7/merge"))?.action).toBe(
+      "deny",
+    );
     expect(
-      checkG08(bash("gh api --method=PUT repos/sample-team/demo/pulls/7/merge -f merge_method=squash"))
-        ?.action,
+      checkG08(
+        bash("gh api --method=PUT repos/sample-team/demo/pulls/7/merge -f merge_method=squash"),
+      )?.action,
     ).toBe("deny");
     expect(
       checkG08(

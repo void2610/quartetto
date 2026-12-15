@@ -5,6 +5,7 @@ import {
   profilePath,
   resolveConnection,
 } from "./pure/connection.js";
+import { resolveOperations } from "./pure/operations.js";
 import type { Caps } from "./caps.js";
 import { resolveHubTokenFile } from "./hub-token.js";
 
@@ -13,9 +14,7 @@ export function resolveHubUrl(envValue: string | null | undefined): string {
   return connectionUrl(envValue.trim());
 }
 
-export async function readSessionConnection(
-  caps: Pick<Caps, "fsRead" | "fsExists" | "processRun">,
-) {
+export async function readSessionSettings(caps: Pick<Caps, "fsRead" | "fsExists" | "processRun">) {
   const env: ConnectionEnv = {};
   // 鍵の値を含む環境変数を一括で取得しない。
   await Promise.all(
@@ -26,6 +25,8 @@ export async function readSessionConnection(
       "QT_HUB_URL",
       "QT_HUB_TOKEN_FILE",
       "QT_RELAY_HOST",
+      "QT_REPOSITORY",
+      "QT_ORGANIZER_ENVIRONMENT_ID",
     ].map(async (name) => {
       const result = await caps.processRun(["printenv", name]).catch(() => null);
       if (result?.exitCode === 0) env[name] = result.stdout.trim();
@@ -39,6 +40,13 @@ export async function readSessionConnection(
     });
     profile = parseProfile(text);
   }
+  return { env, profile, operations: resolveOperations(env, profile?.operations) };
+}
+
+export function sessionConnection({
+  env,
+  profile,
+}: Awaited<ReturnType<typeof readSessionSettings>>) {
   const { hubUrl, tokenFile, host } = resolveConnection("hub", env, profile);
   return { hubUrl: resolveHubUrl(hubUrl), tokenFile: resolveHubTokenFile(tokenFile), host };
 }

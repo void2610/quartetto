@@ -9,12 +9,9 @@ import { execStart } from "./exec-dispatch.js";
 import { observeWorker } from "./exec-status.js";
 import { HubRequestError, hubGet, hubPatch, hubPost, hubPut } from "./hub-client.js";
 import { organizerTokenFileBrief } from "./organizer-lease.js";
+import { state } from "./state.js";
 import { homeDir } from "./wake-queue.js";
 
-/** 整理役を走らせる環境 (Default)。Hub の鍵は環境のネットワークの秘密で自動で付く */
-export const ORGANIZER_ENVIRONMENT_ID = "env_example";
-/** 整理役に読ませるリポジトリ。記憶を CLAUDE.md と仕組み (ガード・フック・Hub) に照らすためで、整理役は読むだけ */
-export const ORGANIZER_REPO_URL = "https://github.com/sample-team/quartetto";
 /** 指示が来てから起こすまで待つ時間。間に次の指示が来たら、その時刻から数え直す */
 export const ORGANIZER_GATHER_MS = 5 * 60_000;
 /** 毎日の起こしは、Hub の dreaming (日本時間の日付が変わった最初の cron) の後にする */
@@ -788,11 +785,13 @@ export async function organizerTick(
     return result;
   }
 
+  const operations = state.operations;
+  if (!operations?.organizer_environment_id) return result;
   try {
     const created = asRecord(
       await callRemoteTool(caps, "create_session", {
-        environment_id: ORGANIZER_ENVIRONMENT_ID,
-        source_url: ORGANIZER_REPO_URL,
+        environment_id: operations.organizer_environment_id,
+        source_url: `https://github.com/${operations.repository}`,
         prompt: organizerBrief(hubUrl, jst.date, organizerRunTrigger(trigger, dreaming?.ref)),
         title: "[qt] 記憶の整理役",
         tags: ["quartetto", "memory-organizer"],

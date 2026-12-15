@@ -73,7 +73,9 @@ describe("runCiVerify", () => {
     }) as never;
     const r = await runCiVerify({ run, fetch, hubUrl: HUB });
     expect(r.ok).toBe(true);
-    expect(urls).toEqual([`https://hub.example/v1/ci/verify?repo=sample-team%2Fquartetto&sha=${SHA}`]);
+    expect(urls).toEqual([
+      `https://hub.example/v1/ci/verify?repo=sample-team%2Fquartetto&sha=${SHA}`,
+    ]);
   });
 
   it("結果の記録が無ければ一時ブランチを push して始め、待たずに断る", async () => {

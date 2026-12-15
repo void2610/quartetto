@@ -55,7 +55,11 @@ const ctx: LeaseWithContext = {
       one_lease_per_project: true,
     },
   },
-  project: { id: "demo", repo: "https://github.com/sample-team/demo", config: { ...PROJECT_CONFIG } },
+  project: {
+    id: "demo",
+    repo: "https://github.com/sample-team/demo",
+    config: { ...PROJECT_CONFIG },
+  },
   task: { id: "tsk_0123456789abcdef", title: "Fix the thing" },
 };
 

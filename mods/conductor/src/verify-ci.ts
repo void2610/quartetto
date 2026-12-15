@@ -4,6 +4,7 @@
 // フックの持ち時間 (自分の時間で10秒。$.clock.sleep も数える) の中で結果を待てないので、待たずに断って後でやり直させる。
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { hubGet } from "./hub-client.js";
+import { operationRepository } from "./state.js";
 
 export interface VerifyResult {
   ok: boolean;
@@ -13,7 +14,6 @@ export interface VerifyResult {
   refusal?: string;
 }
 
-export const VERIFY_REPO = "sample-team/quartetto";
 /** 一時ブランチを push してから結果が来ないまま、走らせ直すまでの時間 (install 込みの通常の実行は数分) */
 export const VERIFY_STALE_MS = 20 * 60_000;
 
@@ -96,7 +96,7 @@ export async function leftoverVerifyShas(
 const HISTORY_DEPTH = 2000;
 
 function retryHint(sha: string): string {
-  return `Hub の記録 (GET /v1/ci/verify?repo=${VERIFY_REPO}&sha=${sha}) が passed になってから、同じコマンドをやり直してください`;
+  return `Hub の記録 (GET /v1/ci/verify?repo=${operationRepository()}&sha=${sha}) が passed になってから、同じコマンドをやり直してください`;
 }
 
 /**
@@ -137,7 +137,7 @@ export async function runCiVerify(deps: RunCiVerifyDeps): Promise<VerifyResult> 
   let record: VerifyRecord | null = null;
   try {
     record = (await hubGet(deps.fetch, deps.hubUrl, "/v1/ci/verify", {
-      repo: VERIFY_REPO,
+      repo: operationRepository(),
       sha,
     })) as VerifyRecord | null;
   } catch (err) {

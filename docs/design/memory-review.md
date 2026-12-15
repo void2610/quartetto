@@ -118,7 +118,7 @@ mod（`mods/conductor/src/organizer.ts`）が、起こしの見回りの各回�
 
 契機が重なったときは、毎日・人間の指示・会話・dreaming の提案の順で1つを選ぶ。どの契機で起こしても、指示書とすることは同じ。
 
-- 設定が無いときは、セッションを claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、環境 `env_example` に、`source_url` を quartetto のリポジトリにして作る。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。起こした時点で、最後に起こした時刻と毎日の日付を進める。設定の読み取りが 404（設定の口が無い古い Hub）のときも未設定としてこの経路に進み、それ以外の読み取りの失敗は起こさず次の見回りで再試行する。
+- 担当の指定が無く、接続設定に `operations.organizer_environment_id` がある場合は、セッションを claude-code-remote の `create_session`（claude-cloud アダプターと同じ `$.tool.call` の口）で、その環境に、`source_url` を `operations.repository` の GitHub URL にして作る。どちらも無い場合は起動しない。指示書は `organizerBrief` で、Hub の URL と今日の日付を入れて渡す。起こした時点で、最後に起こした時刻と毎日の日付を進める。設定の読み取りが 404（設定の口が無い古い Hub）のときも未設定としてこの経路に進み、それ以外の読み取りの失敗は起こさず次の見回りで再試行する。
 - 設定があるときは、まず設定の組が `GET /v1/candidates?requires=` の候補に出て今すぐ起こせるかを見る。候補に出ない・空きが無い・まだ lease で起こせない種類（互換 API と Codex 以外）の回は起こさず、日付も進めず、次の見回りで再試行する。クラウドへは落とさない。
 - lease で起こすときは、`data.organizer` の印を付けた整理役のタスクを作り、`qt_exec_start` と同じ `execStart` で、プロジェクト quartetto・設定の組で lease を取る。QT-BRANCH は base のまま、QT-PR は `none` で、コミットも PR も無い。コード作業向けの準備の段（ブランチ切り替え・未 push の確認・進み具合の Artifact・指示書の決まりの追記）は当てない。
 - 整理役の段（`organizer`）が、台に整理役用の別の clone（`~/.local/share/quartetto/workdirs/<リポジトリ>-<lease_id>`）を用意し、人間の clone のブランチは切り替えない。トークンは `POST /v1/organizer/tokens`（`delivery: "direct"`、lease_id 付き）で発行し、台の状態フォルダに権限 600 のファイルで置く。置き場所は互換 API が `~/.local/share/quartetto/organizer-token-<タスクの ID>`、Codex が `~/.local/share/quartetto/organizer-tokens/<タスクの ID>/token`（フォルダは権限 700）で、Codex のアダプターはそのフォルダだけを `--add-dir` で sandbox の読める・書ける範囲に足す（状態フォルダ全体は足さない）。指示書には値ではなく、ファイルから読んで `Authorization` ヘッダーに使う手順だけを書く。閉じるときは段が必ずトークンを取り消し、ファイル（Codex はフォルダごと）と clone を消す。

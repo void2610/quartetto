@@ -8,7 +8,8 @@ import { normalizeArtifactKind } from "./pure/deliverable.js";
 import type { ExecStatus, LeaseWithContext } from "./pure/worker.js";
 import { commitShaOf, parseCommitUrl, parseRepoFull } from "./adapters/verify.js";
 import type { Caps, ProcessRun } from "./caps.js";
-import { VERIFY_REPO, type VerifyResult, runCiVerify, verifyBranchForSha } from "./verify-ci.js";
+import { operationRepository } from "./state.js";
+import { type VerifyResult, runCiVerify, verifyBranchForSha } from "./verify-ci.js";
 
 /** CI の結果を sha ごとに覚える。同じ sha の CI は始め直さず、決まった結果をそのまま返す */
 export type ReportCiOutcome =
@@ -53,7 +54,7 @@ const FULL_SHA_RE = /^[0-9a-f]{40}$/;
 /** このプロジェクトが CI verify を使うか。push の関門が verify/<sha> を流すのと同じ条件 */
 export function projectUsesCiVerify(project: LeaseWithContext["project"]): boolean {
   const repo = parseRepoFull(project.repo);
-  return repo !== null && `${repo.owner}/${repo.repo}`.toLowerCase() === VERIFY_REPO;
+  return repo !== null && `${repo.owner}/${repo.repo}`.toLowerCase() === operationRepository();
 }
 
 /** 報告のコミットのうち、このプロジェクトのリポジトリのもの (sha の並び。別のリポジトリは除く) */
@@ -299,7 +300,13 @@ export async function gateFinishedReport(
     return status;
   }
   if (!result.refusal) {
-    const questions = await failedCiQuestions(caps.processRun, cwd, VERIFY_REPO, sha, result);
+    const questions = await failedCiQuestions(
+      caps.processRun,
+      cwd,
+      operationRepository(),
+      sha,
+      result,
+    );
     cache.decided.set(sha, { kind: "failed", questions });
     return { state: "needs_input", questions };
   }

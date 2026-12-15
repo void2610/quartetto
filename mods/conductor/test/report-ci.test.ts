@@ -2,7 +2,7 @@ import type { ExecStatus, LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { failedJobTails, gateFinishedReport, newReportCiCache } from "../src/report-ci.js";
-import { VERIFY_REPO } from "../src/verify-ci.js";
+const VERIFY_REPO = "sample-team/quartetto";
 import { PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";

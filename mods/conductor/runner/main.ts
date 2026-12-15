@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { requireHost } from "@quartetto/connection";
+import { state } from "../src/state.js";
 import { connect } from "./connection.js";
 import { createRunner } from "./runner.js";
 import { localCaps } from "./runtime.js";
@@ -9,8 +10,9 @@ if (args.length > 1 || (args.length === 1 && args[0] !== "--once")) {
   console.log("使い方: qt-runner [--once]");
   process.exit(args.length === 1 && ["--help", "-h"].includes(args[0] ?? "") ? 0 : 1);
 }
-const { request, url, host: configured, tokenFile } = connect("runner");
+const { request, url, host: configured, tokenFile, operations } = connect("runner");
 const host = requireHost(configured);
+state.operations = operations;
 const poll = createRunner(localCaps(request, host, tokenFile), url, host);
 const stop = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop.abort());

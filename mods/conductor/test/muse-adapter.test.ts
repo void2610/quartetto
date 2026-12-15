@@ -102,7 +102,9 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(section).toBeLessThan(sent.indexOf("# 報告"));
     expect(sent).toContain("`git clone https://github.com/sample-team/quartetto.git`");
     expect(sent).toContain("`git remote get-url --push origin`");
-    expect(sent).toContain("`git remote set-url origin https://github.com/sample-team/quartetto.git`");
+    expect(sent).toContain(
+      "`git remote set-url origin https://github.com/sample-team/quartetto.git`",
+    );
     expect(sent).toContain(
       "`git remote set-url --push origin https://github.com/sample-team/quartetto.git`",
     );
