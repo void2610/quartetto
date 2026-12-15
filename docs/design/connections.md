@@ -37,6 +37,8 @@ pnpm -s qt:connection export > connection.json
 
 ## 優先順位
 
+Conductor は接続先を必ず明示する。クラウド上でも `hub_url` か `QT_HUB_URL` を設定する。許可したホストへの接続に必要な Muse の道具と整理用トークンの引き換えには、作業を開始した Hub のオリジンを使う。
+
 `QT_HUB_URL`、`QT_RELAY_HOST`、`QT_HUB_TOKEN_FILE`、`QT_RELAY_TOKEN_FILE`、`QT_RUNNER_TOKEN_FILE`、`QT_REQUEST_TOKEN_FILE` の明示指定を優先する。別の接続先やホストを指定した場合は、設定ファイルの鍵を流用しない。明示した設定ファイルや鍵を読み取れなければエラーにする。
 
 ## 接続するツール

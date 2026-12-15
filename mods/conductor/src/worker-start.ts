@@ -120,6 +120,7 @@ export async function startLeasedWorker(
         : undefined;
     const beforeLaunch = owner.beforeLaunch;
     const { external_ref } = await adapter.start(ctx, brief, {
+      hubUrl,
       model,
       ...(beforeLaunch
         ? {

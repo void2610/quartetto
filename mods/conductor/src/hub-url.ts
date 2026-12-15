@@ -1,5 +1,6 @@
 import {
   type ConnectionEnv,
+  connectionUrl,
   parseProfile,
   profilePath,
   resolveConnection,
@@ -7,13 +8,9 @@ import {
 import type { Caps } from "./caps.js";
 import { resolveHubTokenFile } from "./hub-token.js";
 
-// クラウドのセッションで接続先を設定しなくてもプロキシ経由で使えるようにする。
-export const DEFAULT_HUB_URL = "https://quartetto-hub.example.workers.dev";
-
-/** 環境変数 QT_HUB_URL の値から Hub の URL を決める。未設定・空・空白だけなら既定値 */
 export function resolveHubUrl(envValue: string | null | undefined): string {
-  const trimmed = (envValue ?? "").trim();
-  return trimmed.length > 0 ? trimmed : DEFAULT_HUB_URL;
+  if (!envValue?.trim()) throw new Error("接続設定の hub_url または QT_HUB_URL が必要です");
+  return connectionUrl(envValue.trim());
 }
 
 export async function readSessionConnection(

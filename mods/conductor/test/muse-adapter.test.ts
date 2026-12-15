@@ -136,7 +136,11 @@ describe("muse アダプター (9.4, MU-04)", () => {
       },
       host: { id: "mac-b", access_policy: "Unity と Xcode を使ってよい" },
     };
-    await createMuseAdapter(caps).start(onHost, "# 目的\nやる\n# 報告\n");
+    await expect(createMuseAdapter(caps).start(onHost, "作業")).rejects.toThrow("QT_HUB_URL");
+    expect(seen).toEqual([]);
+    await createMuseAdapter(caps).start(onHost, "# 目的\nやる\n# 報告\n", {
+      hubUrl: "https://my-hub.example/",
+    });
     const sent = seen[0]?.[4] ?? "";
     expect(sent).toContain(
       "この作業で接続してよいホストは mac-b だけで、次の範囲で許可されている：Unity と Xcode を使ってよい。ほかのホストには入らない",
@@ -174,14 +178,16 @@ describe("muse アダプター (9.4, MU-04)", () => {
         config: { ssh_host: "mac-b", platform: "darwin", repo_root: "~/Documents/GitHub" },
       },
     };
-    await createMuseAdapter(caps).start(allowed, "# 目的\nやる\n# 報告\n");
+    await createMuseAdapter(caps).start(allowed, "# 目的\nやる\n# 報告\n", {
+      hubUrl: "https://another.example/",
+    });
     expect(seen[0]?.[0]).toBe("mac-b");
     expect(workDirShell(allowed)).toBe("$HOME/Documents/GitHub/demo");
     const sent = seen[0]?.[4] ?? "";
     expect(sent).toContain("次の範囲で許可されている：mac-a・mac-b に入って Unity を使う");
     expect(sent).toContain("Tailscale の ssh を使わず、qt-muse-ssh で入る");
     expect(sent).toContain(
-      'curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" https://quartetto-hub.example.workers.dev/v1/muse/tool -o ~/qt-muse-ssh.cjs',
+      'curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" https://another.example/v1/muse/tool -o ~/qt-muse-ssh.cjs',
     );
     expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh <host> hostname");
     expect(sent).not.toContain("人間の Mac へ SSH しない");
