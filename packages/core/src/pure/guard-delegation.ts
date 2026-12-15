@@ -11,7 +11,7 @@ import { bashWriteTargets } from "./shell-write-targets.js";
 import { workerUsagePolicy } from "./usage.js";
 
 export function isWorkerStart(call: ToolCallLike): boolean {
-  return /qt_exec_start$/.test(call.tool);
+  return /qt_exec_(?:start|assign)$/.test(call.tool);
 }
 
 // 自動割り当てでは Hub に共有枠を除外させる。
@@ -21,31 +21,44 @@ export function usesSharedPool(call: ToolCallLike, ctx: GuardContext): boolean {
   return !!agent && (ctx.claudeAgentIds ?? []).includes(agent);
 }
 
-function workerDecision(call: ToolCallLike, ctx: GuardContext) {
-  return workerUsagePolicy(
-    usesSharedPool(call, ctx),
+type UsageContext = Pick<GuardContext, "usageLevel" | "usageGrantedUntil" | "nowMs" | "usageText">;
+
+export function sharedStartRefusal(shared: boolean, reason: string | undefined, ctx: UsageContext) {
+  const policy = workerUsagePolicy(
+    shared,
     ctx.usageLevel ?? "ok",
     ctx.usageGrantedUntil ?? null,
     ctx.nowMs ?? Date.now(),
   );
+  if (policy.restrictStart) {
+    const where = ctx.usageLevel === "stop" ? "上限の手前" : "節約の水準";
+    const detail = ctx.usageText ? `（${ctx.usageText}）` : "";
+    return {
+      rule: "G-15",
+      message: `Claude の使用量が${where}です${detail}。共有枠を使わない担当を選んでください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
+    } as const;
+  }
+  if (policy.needsReason && !reason?.trim())
+    return {
+      rule: "G-17",
+      message:
+        "Claude の共有枠を使う理由を claude_reason に書いてください。自動割り当てなら agent_id を省きます (G-17)",
+    } as const;
+  return null;
 }
 
-// --- G-15: 使用量が節約の水準なら、新しい Claude の Worker を立てない ---
 export function checkG15(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (!workerDecision(call, ctx).restrictStart) return null;
-  const where = ctx.usageLevel === "stop" ? "上限の手前" : "節約の水準";
-  return deny(
-    `Claude の使用量が${where}です（${ctx.usageText ?? ""}）。agent_id を省いて自動割り当てを使ってください。人間が Console で「Claude で進めろ」と言った後の1時間と、「使用量は気にするな」と言った後の12時間は通ります (G-15)`,
-  );
+  const refusal = sharedStartRefusal(usesSharedPool(call, ctx), undefined, ctx);
+  return refusal?.rule === "G-15" ? deny(refusal.message) : null;
 }
 
-// --- G-17: Claude の Worker は Conductor と使用量を取り合うので、必要な理由を確認する ---
 export function checkG17(call: ToolCallLike, ctx: GuardContext): GuardDecision | null {
-  if (!workerDecision(call, ctx).needsReason) return null;
-  if (inputString(call.input, "claude_reason").trim()) return null;
-  return deny(
-    "Claude の共有枠を使う理由を claude_reason に書いてください。自動割り当てなら agent_id を省きます (G-17)",
+  const refusal = sharedStartRefusal(
+    usesSharedPool(call, ctx),
+    inputString(call.input, "claude_reason"),
+    {},
   );
+  return refusal ? deny(refusal.message) : null;
 }
 
 // --- G-18: Conductor の裏のエージェントは、会話を引き継がず軽いモデルで走らせる ---

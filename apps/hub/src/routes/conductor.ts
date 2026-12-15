@@ -1,3 +1,4 @@
+import { mergeGrantOf } from "@quartetto/core/pure/merge-grant";
 import { Hono } from "hono";
 import {
   acceptMessage,
@@ -14,9 +15,11 @@ import {
   saveCheckpoint,
   staleOwner,
 } from "../conductor-monitor.js";
+import { getConversation } from "../console-conversation.js";
 import { consoleInboxClient, notifyConsoleView } from "../console-inbox.js";
 import type { Env } from "../env.js";
 import { ApiError } from "../errors.js";
+import { usageGrant } from "../worker-guard.js";
 
 async function notify(env: Env) {
   if (env.CONSOLE_INBOX)
@@ -27,6 +30,10 @@ async function notify(env: Env) {
 
 export function conductorRoutes() {
   const app = new Hono<{ Bindings: Env }>();
+  app.get("/conductor/grants/usage", async (c) => c.json({ until: await usageGrant(c.env.DB) }));
+  app.get("/conductor/grants/merge", async (c) =>
+    c.json(mergeGrantOf(await getConversation(c.env.DB, 20))),
+  );
   app.post("/monitor/claim", async (c) => {
     const { owner } = ownerSchema.parse(await c.req.json());
     return c.json(await readCheckpoint(c.env.DB, owner));

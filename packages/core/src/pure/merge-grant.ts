@@ -117,6 +117,7 @@ const USAGE_GRANTS: readonly { pattern: RegExp; ms: number }[] = [
 export function usageGrantedUntil(messages: readonly ConsoleMessageLike[]): number | null {
   let until: number | null = null;
   for (const m of messages) {
+    if (m.kind === "reply" || isModText(m.text ?? "")) continue;
     if (m.action !== "note" && m.action !== "go" && m.action !== "answer") continue;
     const at = Date.parse(m.created_at);
     if (!Number.isFinite(at)) continue;

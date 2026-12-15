@@ -123,6 +123,7 @@ export const EXEC_TOOLS: ExecToolDef[] = [
       type: "object",
       properties: {
         from_lease_id: { type: "string" },
+        claude_reason: { type: "string" },
         project_id: { type: "string" },
         task_id: { type: "string" },
         // エージェントの行。Claude API は provider_id で提供先も選べる。省くと Hub が優先の順に選ぶ

@@ -12,8 +12,9 @@ import {
   workerDispatchSchema,
   workerLabels,
 } from "@quartetto/core";
-import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
+import { agentPoolId, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
+import { sharesConductorPool } from "@quartetto/core/pure/worker-guard";
 import {
   isRunnerKind,
   resolveAdapterKind,
@@ -33,6 +34,7 @@ import { usesProviderSql } from "../pool-sql.js";
 import { runnerHostFor, runnerHosts } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { assertWorkerAdmission } from "../worker-admission.js";
+import { assertStartAllowed, checkBrief } from "../worker-guard.js";
 import { retimeInstructions } from "../worker-instructions.js";
 import type { ProviderRow } from "./agents-hosts.js";
 import { getTask, openSymptoms, taskOut } from "./tasks.js";
@@ -226,6 +228,7 @@ function placementsFor(
 }
 
 export interface Candidate {
+  agent_pool_id?: string | null;
   operations: ReturnType<typeof workerOperations>;
   kind: string;
   name: string;
@@ -319,6 +322,7 @@ export async function computeCandidates(
       kind: agent.kind,
       name: provider?.name ?? agent.name,
       pool_id: poolId,
+      ...(provider?.pool_id ? { agent_pool_id: agentPoolId(agent) } : {}),
       capabilities: placement.labels,
       available: reason === null,
       reason,
@@ -508,6 +512,7 @@ export function leaseRoutes() {
       url.searchParams.get("runner") === "true" ? runnerHosts(c.env) : undefined,
     );
     const plan = delegation(candidates, {
+      runner: url.searchParams.get("runner") === "true",
       parallel: url.searchParams.get("parallel") === "true",
       exclude_pool_id: url.searchParams.get("exclude_pool_id") ?? undefined,
     });
@@ -529,6 +534,7 @@ export function leaseRoutes() {
     const input = dispatch
       ? workerDispatchSchema.parse(body)
       : { ...leaseCreateSchema.parse(body), start: undefined };
+    if (input.start) checkBrief(input.start.acceptance);
     const db = c.env.DB;
     const project = await db
       .prepare("SELECT config, status FROM projects WHERE id = ?")
@@ -571,6 +577,8 @@ export function leaseRoutes() {
     if (input.start && !hosts.length)
       throw new ApiError("agent_offline", "起動先の Runner が設定されていません");
     const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
+      if (input.start)
+        await assertStartAllowed(db, sharesConductorPool(candidate), input.start.claude_reason);
       const leaseId = generateId("lease");
       const placement = {
         agentId: candidate.agent_id,
@@ -691,7 +699,7 @@ export function leaseRoutes() {
         });
       }
     } else {
-      const plan = delegation(candidates, input);
+      const plan = delegation(candidates, { ...input, runner: !!input.start });
       if (plan.waitFor) throw await busy(plan.waitFor);
       targets = plan.targets;
     }
@@ -703,6 +711,7 @@ export function leaseRoutes() {
         return c.json(leaseOut(await acquireFor(candidate)), 201);
       } catch (err) {
         if (!(err instanceof ApiError)) throw err;
+        if (err.details?.rule) throw err;
         // 候補を読んだ直後に別の Worker が最後の空きを使った場合も同じ待機方針にする。
         if (!agentId && !input.parallel && candidate.is_primary && isBusy(err.code)) {
           waitingFor = candidate.agent_id;

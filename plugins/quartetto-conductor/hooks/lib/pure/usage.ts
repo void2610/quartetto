@@ -209,3 +209,11 @@ export function workerUsagePolicy(
     needsReason: shared,
   };
 }
+
+export function activeUsage(usage: PoolUsage | null | undefined, now: number) {
+  if (!usage) return null;
+  const windows = usage.windows.filter((w) => !w.resets_at || Date.parse(w.resets_at) > now);
+  return windows.length === usage.windows.length
+    ? usage
+    : { ...usage, windows, level: usageLevelOf(windows) };
+}

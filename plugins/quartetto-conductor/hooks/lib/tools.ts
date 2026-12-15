@@ -10,7 +10,6 @@ import {
   validateJsonSchema,
 } from "./pure/json-schemas.js";
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
-import { CLAUDE_USAGE_POOL_ID } from "./pure/usage.js";
 import { acceptanceRefusal } from "./acceptance.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
@@ -272,7 +271,6 @@ export const HUB_TOOLS: ToolSpec[] = [
     run: (fetch, hub, input) =>
       hubGet(fetch, hub, "/v1/candidates", {
         runner: "true",
-        exclude_pool_id: CLAUDE_USAGE_POOL_ID,
         parallel: input.parallel === true ? "true" : undefined,
         project_id: input.project_id as string | undefined,
         requires: input.requires as string | undefined,

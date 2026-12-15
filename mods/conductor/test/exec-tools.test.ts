@@ -244,7 +244,8 @@ describe("qt_exec_start (FIX-08)", () => {
       parallel: true,
     });
     const body = posts.find((p) => p.url.endsWith("/v1/starts/dispatch"))?.body;
-    expect(body).toMatchObject({ exclude_pool_id: "claude-subscription", parallel: true });
+    expect(body).toMatchObject({ parallel: true });
+    expect(body).not.toHaveProperty("exclude_pool_id");
     expect(body).not.toHaveProperty("agent_id");
   });
 

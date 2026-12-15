@@ -10,7 +10,6 @@ import {
   validateJsonSchema,
 } from "@quartetto/core/pure/json-schemas";
 import { MEMORY_RULE_CONTENT_MAX } from "@quartetto/core/pure/memory-review";
-import { CLAUDE_USAGE_POOL_ID } from "@quartetto/core/pure/usage";
 import { acceptanceRefusal } from "./acceptance.js";
 import type { HubFetch, ProcessRun } from "./caps.js";
 import { attachmentsFromToolInput, extractImageMarkers } from "./console-images.js";
@@ -272,7 +271,6 @@ export const HUB_TOOLS: ToolSpec[] = [
     run: (fetch, hub, input) =>
       hubGet(fetch, hub, "/v1/candidates", {
         runner: "true",
-        exclude_pool_id: CLAUDE_USAGE_POOL_ID,
         parallel: input.parallel === true ? "true" : undefined,
         project_id: input.project_id as string | undefined,
         requires: input.requires as string | undefined,
