@@ -143,3 +143,22 @@ it("接続設定と鍵の相対パスは作業ディレクトリに依存しな�
     parseProfile(JSON.stringify({ ...data, token_files: { hub: "../outside" } })),
   ).toThrow("token_files");
 });
+
+it("配信用の招待は権限を絞って保存し、同じ場所への上書きや端末名の誤りを拒む", () => {
+  const env = home();
+  const dir = join(String(env.HOME), "invitations");
+  const prepare = (...targets: string[]) => run(env, ["prepare", hub_url, dir, ...targets]);
+  for (const target of ["../hub", "target/unknown", "desk/hub/other", "BAD/runner"])
+    expect(() => prepare(target)).toThrow();
+  expect(() => prepare("desk/hub", "desk/hub")).toThrow();
+  const output = prepare("desk/hub", "desk/runner");
+  expect(output).not.toMatch(/qti_|qtd_|dev_/);
+  expect(statSync(dir).mode & 0o777).toBe(0o700);
+  for (const name of ["desk-hub.invite", "desk-runner.invite", "hashes.json"])
+    expect(statSync(join(dir, name)).mode & 0o777).toBe(0o600);
+  const hashes = readFileSync(join(dir, "hashes.json"), "utf8");
+  expect(hashes).not.toMatch(/qti_|qtd_/);
+  expect(JSON.parse(hashes).items).toHaveLength(2);
+  expect(() => prepare("desk/relay")).toThrow();
+  expect(readFileSync(join(dir, "hashes.json"), "utf8")).toBe(hashes);
+});

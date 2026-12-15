@@ -220,7 +220,7 @@ it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、�
     let data = "";
     for await (const chunk of req) data += chunk;
     const result = await app.request(
-      req.url ?? "/",
+      `http://${req.headers.host}${req.url ?? "/"}`,
       {
         method: req.method,
         headers: {
@@ -263,6 +263,23 @@ it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、�
       expect(code, output).toBe(success ? 0 : 1);
       return output;
     };
+    const dir = join(root, "deployment");
+    await cli(other, ["prepare", hub, dir, "mac-a/hub", "mac-a/relay"]);
+    const manifest = await readFile(join(dir, "hashes.json"), "utf8");
+    expect(manifest).not.toMatch(/qti_|qtd_/);
+    const initial = { HOME: join(root, "initial") };
+    const invitation = join(dir, "mac-a-hub.invite");
+    expect(await cli(initial, ["join", invitation], false)).toContain("無効");
+    env.CONNECTION_INVITES = manifest;
+    try {
+      await cli(initial, ["join", invitation]);
+      expect(await cli(initial, ["check", "hub"])).toContain("確認");
+      await cli(initial, ["join", join(dir, "mac-a-relay.invite")]);
+      expect(await cli(initial, ["check", "relay"])).toContain("確認");
+    } finally {
+      env.CONNECTION_INVITES = undefined;
+    }
+    expect(await cli(initial, ["check", "hub"])).toContain("確認");
     const first = join(root, "ticket");
     const second = join(root, "new");
     const output = await cli(admin, ["invite", "request", "laptop", first]);

@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { parseProfile } from "@quartetto/core/pure/connection";
 import { check, invite, joinDevice, list, revoke } from "./devices.js";
+import { prepareInvitations } from "./prepare.js";
 import { installKey, requireProfile, roleOf, setKeyFile, storeProfile } from "./profile.js";
 
 const usage = `qt-connection init <Hub URL> [ホストID]
@@ -9,6 +10,7 @@ qt-connection export
 qt-connection import [ホストID] < connection.json
 qt-connection link <用途> <鍵ファイル>
 qt-connection put <用途> [--replace] < 鍵ファイル
+qt-connection prepare <Hub URL> <新しいフォルダ> <端末名/用途> ...
 qt-connection invite <用途> <端末名> <招待ファイル>
 qt-connection join <招待ファイル> [--replace]
 qt-connection check <用途>
@@ -19,6 +21,7 @@ qt-connection revoke <鍵ID>
 async function main(args: string[], env: NodeJS.ProcessEnv) {
   const [op, one, two, ...extra] = args;
   if (!op || op === "--help") return usage;
+  if (op === "prepare" && one && two && extra.length) return prepareInvitations(one, two, extra);
   if (op === "invite" && two && extra.length === 1 && extra[0])
     return invite(env, roleOf(one), two, extra[0]);
   if (extra.length) throw new Error(usage);
