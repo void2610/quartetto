@@ -701,6 +701,15 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
     expect(activityLine("  \n  最初の行です")).toBe("最初の行です");
     expect(activityLine("")).toBeNull();
     expect(activityLine(null)).toBeNull();
+    for (const line of [
+      "Authorization: Bearer example",
+      "qtd_abc123",
+      "export QT_HUB_TOKEN=example",
+      "API_KEY=example",
+      "ghp_example",
+    ]) {
+      expect(activityLine(line)).toBe("認証情報を含む操作");
+    }
     expect(activityLine("あ".repeat(130))).toHaveLength(120);
   });
   it("最後の動きから15分を超えたら stale、15分ちょうどはまだ stale ではない", () => {

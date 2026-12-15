@@ -169,6 +169,12 @@ export function activityLine(text: string | null | undefined): string | null {
     .map((line) => line.replace(/\s+/g, " ").trim())
     .find((line) => line.length > 0);
   if (!cleaned) return null;
+  if (
+    /\b(?:qtd_|qti_|sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]+|\b(?:authorization\s*:|bearer\s+|[a-z0-9_]*(?:token|password|secret|api_key)\s*[=:])|-----BEGIN .*PRIVATE KEY/i.test(
+      cleaned,
+    )
+  )
+    return "認証情報を含む操作";
   const chars = [...cleaned];
   return chars.length > ACTIVITY_TEXT_MAX_LENGTH
     ? chars.slice(0, ACTIVITY_TEXT_MAX_LENGTH).join("")

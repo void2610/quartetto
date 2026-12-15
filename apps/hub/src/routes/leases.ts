@@ -11,6 +11,7 @@ import {
   satisfiesAll,
   workerLabels,
 } from "@quartetto/core";
+import { activityLine } from "@quartetto/core/pure/console";
 import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
@@ -697,7 +698,9 @@ export function leaseRoutes() {
       .bind(
         stringifyJson(mergedRef),
         input.task_id !== undefined ? input.task_id : lease.task_id,
-        input.activity_text !== undefined ? input.activity_text : (lease.activity_text ?? null),
+        input.activity_text !== undefined
+          ? activityLine(input.activity_text)
+          : (lease.activity_text ?? null),
         input.last_activity_at !== undefined
           ? input.last_activity_at
           : (lease.last_activity_at ?? null),

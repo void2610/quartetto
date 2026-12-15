@@ -236,7 +236,12 @@ export const leasePatchSchema = z.object({
     .nullable()
     .optional(),
   /** Worker の「いまの作業の1行」(mod の見回りが送る) */
-  activity_text: z.string().max(120).nullable().optional(),
+  activity_text: z
+    .string()
+    .max(240)
+    .refine((v) => [...v].length <= 120)
+    .nullable()
+    .optional(),
   /** Worker が最後に動いた時刻 (ISO 8601) */
   last_activity_at: z.string().nullable().optional(),
 });
