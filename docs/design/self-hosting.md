@@ -1,0 +1,19 @@
+# セルフホスト
+
+利用者ごとに Hub、D1、Console、Cloudflare Access と端末の設定を用意する。Hub の中で複数の所有者を区別する仕組みはない。同じ Hub に接続する端末は一人の利用者が管理する。
+
+## 管理端末の設定
+
+`./quartetto init` は [接続設定](connections.md) と同じディレクトリに `instance.json` を作る。標準の置き場所は `~/.config/quartetto/`。別の環境は `QT_CONNECTION_FILE` でディレクトリごと切り替える。どちらのファイルもリポジトリに含めない。
+
+- `connection.json` は端末の Hub、ホスト名、用途別の鍵への参照、Conductor と Runner の運用設定を持つ。
+- `instance.json` は配信先と初期登録に使う値を持つ。`hub_url` と `host` が端末の接続先と違う場合、管理操作は止まる。
+- `private/admin` は新規構築時の管理鍵。接続する端末には各用途の鍵を渡す。既存の管理鍵を使う場合は `QT_ADMIN_TOKEN_FILE` に所有者だけが読めるファイルを指定する。
+
+| モード | 初期化の例 | 管理鍵 |
+| --- | --- | --- |
+| `local` | `./quartetto init` | 新規生成 |
+| `create` | `./quartetto init --account <ID> --subdomain <名前>` | 新規生成 |
+| `existing` | `./quartetto init --existing --hub https://hub.example.org` | 生成しない |
+
+既存の Workers を配信対象にする場合は `--account` と `--database-id` を指定する。`--name` は Worker 名の接頭辞と D1 の名前に使う。Access は `--access-team` と `--access-aud` の組で設定する。リポジトリは `origin` から求め、`--repo owner/name` で明示できる。`--repo-root` はホストでリポジトリを置く親ディレクトリ。指定がなければこの作業コピーの親を使う。

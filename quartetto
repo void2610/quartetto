@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if ! command -v node >/dev/null 2>&1 || [ "$(node -p 'process.versions.node.split(".")[0]')" != 24 ]; then
+  echo 'Node.js 24 が必要です。' >&2
+  exit 1
+fi
+if [ ! -x node_modules/.bin/tsx ] || ! command -v pnpm >/dev/null 2>&1; then
+  echo 'pnpm 10 を用意し、リポジトリのルートで pnpm install --frozen-lockfile を実行してください。' >&2
+  exit 1
+fi
+exec ./node_modules/.bin/tsx tools/instance/src/cli.ts "$@"
