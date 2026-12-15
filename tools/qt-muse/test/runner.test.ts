@@ -1,0 +1,96 @@
+import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isMuseThread } from "@quartetto/core/pure/muse-run";
+import { afterEach, expect, it, vi } from "vitest";
+import { runMuseRequest } from "../src/runner.js";
+
+const owner = { lease_id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" };
+const goal = `QT-LEASE: ${owner.lease_id}\nQT-TASK: ${owner.task_id}\n非公開の依頼本文`;
+const url = "https://muse.ai/thread/abc-01";
+const dirs: string[] = [];
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "muse-"));
+  dirs.push(dir);
+  const driver = {
+    submit: vi.fn().mockResolvedValue({ state: "running", task_url: url }),
+    status: vi.fn(),
+    cancel: vi.fn(),
+    history: vi.fn(),
+    reply: vi.fn(),
+    archive: vi.fn(),
+  };
+  const run = (args: string[], override: Record<string, unknown> = {}) =>
+    runMuseRequest(driver, JSON.stringify({ ...owner, args, ...override }), dir);
+  return { driver, run, receipt: join(dir, `${owner.lease_id}.json`) };
+}
+
+it("起動応答を取り直しても同じサイドチャットを返し本文を記録しない", async () => {
+  const { driver, run, receipt } = setup();
+  await expect(run(["submit", "--goal", goal])).resolves.toMatchObject({ task_url: url });
+  expect(statSync(receipt).mode & 0o777).toBe(0o600);
+  expect(readFileSync(receipt, "utf8")).not.toContain("非公開");
+  await expect(run(["lookup"])).resolves.toEqual({ task_url: url });
+  await expect(run(["submit", "--goal", goal])).resolves.toMatchObject({ task_url: url });
+  await expect(run(["submit", "--goal", `${goal}変更`])).rejects.toThrow("指示書");
+  expect(driver.submit).toHaveBeenCalledOnce();
+  await run([
+    "status",
+    "--task",
+    url,
+    "--lease-id",
+    owner.lease_id,
+    "--task-id",
+    owner.task_id,
+    "--identity-token",
+    "repo",
+  ]);
+  expect(driver.status).toHaveBeenCalledWith(url, owner, ["repo"]);
+  await run(["reply", "--task", url, "--text", "別の条件"]);
+  expect(driver.reply).toHaveBeenCalledWith(url, "別の条件");
+  for (const action of ["history", "cancel", "archive"] as const) {
+    await run([action, "--task", url]);
+    expect(driver[action]).toHaveBeenCalledWith(url);
+  }
+});
+
+it("送信の成否が分からないときは依頼を増やさない", async () => {
+  const { driver, run } = setup();
+  driver.submit.mockRejectedValue(new Error("通信中断"));
+  await expect(run(["submit", "--goal", goal])).rejects.toThrow("通信中断");
+  await expect(run(["submit", "--goal", goal])).rejects.toThrow("保留");
+  await expect(run(["lookup"])).rejects.toThrow("保留");
+  expect(driver.submit).toHaveBeenCalledOnce();
+});
+
+it("別の作業の操作、権限の承認、任意の引数、メインチャットを受け付けない", async () => {
+  const { driver, run } = setup();
+  for (const input of [
+    "https://muse.ai/",
+    "https://muse.ai/thread/x?y",
+    "https://other/thread/x",
+    "https://muse.ai/thread/../etc",
+    "https://muse.ai/thread/x\n",
+  ])
+    expect(isMuseThread(input)).toBe(false);
+  await expect(run(["submit", "--goal", goal], { lease_id: "../fake" })).rejects.toThrow();
+  await expect(run(["submit", "--goal", "no"])).rejects.toThrow("指示書");
+  await run(["submit", "--goal", goal]);
+  await expect(run(["lookup"], { task_id: "tsk_123456789abcdef0" })).rejects.toThrow("一致");
+  for (const args of [
+    ["approve", "--task", url],
+    ["deny", "--task", url],
+    ["api", "GET", "/"],
+    ["history", "--task", url, "--dir", "/tmp"],
+    ["cancel", "--task", `${url}1`],
+    ["status", "--task", url, "--lease-id", "other", "--task-id", owner.task_id],
+    ["reply", "--task", url, "--text", "ok", "--extra", "2"],
+    ["files", "--task", url],
+  ])
+    await expect(run(args)).rejects.toThrow();
+  for (const action of ["history", "status", "cancel", "reply", "archive"] as const)
+    expect(driver[action]).not.toHaveBeenCalled();
+});
