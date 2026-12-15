@@ -16,7 +16,7 @@ const usage = `Quartetto
     Console を使うときは --access-team チーム名 --access-aud AUD を指定します。
     既存の Hub は --existing --hub URL、配信もする場合は --account ID --database-id UUID を指定します。
     --name で Worker 名の接頭辞を変更できます（既定は quartetto）。
-  ./quartetto setup [--agents claude,codex] [--project owner/name]  端末と AI の初期登録
+  ./quartetto setup [--agents claude,codex] [--control-host ID] [--project owner/name]  端末と AI の初期登録
   ./quartetto doctor [--offline]  接続、鍵、実行環境の診断
   ./quartetto start|stop|status [relay|runner|conductor ...]  ログイン時の自動起動を管理
   ./quartetto attach  常駐中の Conductor を開く

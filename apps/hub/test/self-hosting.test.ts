@@ -118,6 +118,17 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
         .prepare("SELECT api_key_file,model,auth_env FROM providers WHERE id='example-api'")
         .first(),
     ).toEqual({ api_key_file: "example-api", model: "sample", auth_env: "ANTHROPIC_AUTH_TOKEN" });
+    await expect(run("setup", "--agents", "muse", "--control-host", "missing")).rejects.toThrow(
+      "操作ホスト",
+    );
+    expect(await run("setup", "--agents", "muse", "--control-host", "desk")).toContain(
+      "新規登録 2 件",
+    );
+    const browser = await db
+      .prepare("SELECT config,needs FROM agents WHERE id='muse'")
+      .first<{ config: string; needs: string }>();
+    expect(JSON.parse(browser?.config ?? "null")).toEqual({ control_host: "desk" });
+    expect(JSON.parse(browser?.needs ?? "null")).toEqual(["reach:ssh"]);
     const ticket = join(home, "desk.invite");
     await run("connection", "invite", "request", "second", ticket);
     const id = JSON.parse(await readFile(ticket, "utf8")).id;
