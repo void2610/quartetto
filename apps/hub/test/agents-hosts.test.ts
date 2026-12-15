@@ -647,3 +647,63 @@ describe("migration 0036 (作業の条件を tool: の言葉にする)", () => {
     expect(await config("none")).toEqual({});
   });
 });
+
+it("初期登録は競合時に既存のホスト・AI・提供先・契約・プロジェクトを更新しない", async () => {
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {}",
+    d1Databases: { DB: "registration" },
+  });
+  try {
+    const db = await mf.getD1Database("DB");
+    await applyMigrations(db);
+    const { req, put } = client(() => ({ DB: db, HUB_TOKEN: TOKEN }) as unknown as Env);
+    const common = { name: "元の設定", max_concurrency: 2, sort_order: 2, enabled: true };
+    const entries: Record<string, Record<string, unknown>> = {
+      pools: { capacity: 2, description: "元の設定", paused_until: null },
+      projects: projectBody("元の設定", "example/demo"),
+      hosts: {
+        ...common,
+        start: "relay",
+        one_lease_per_project: true,
+        access_policy: null,
+        config: { ssh_host: "desk", platform: "darwin", repo_root: "~/src" },
+      },
+      agents: {
+        ...common,
+        kind: "claude",
+        needs: [],
+        abilities: ["coding"],
+        pool_id: "demo",
+        config: {},
+      },
+      providers: {
+        ...common,
+        base_url: null,
+        auth_env: "ANTHROPIC_API_KEY",
+        api_key_file: "sample",
+        model: null,
+        pool_id: null,
+      },
+    };
+    for (const [table, body] of Object.entries(entries)) {
+      const path = `/v1/${table}/demo`;
+      const send = (value: unknown) =>
+        req(path, {
+          method: "PUT",
+          headers: { "If-None-Match": "*" },
+          body: JSON.stringify(value),
+        });
+      const key = table === "pools" ? "description" : "name";
+      const [one, two] = await Promise.all([send(body), send(body)]);
+      expect([one.status, two.status].sort()).toEqual([200, 412]);
+      const changed = { ...body, [key]: "変更" };
+      expect((await send(changed)).status).toBe(412);
+      const items = (await req(`/v1/${table}`)).body.items;
+      expect(items[0]?.[key]).toBe("元の設定");
+      expect((await put(path, changed)).body[key]).toBe("変更");
+    }
+  } finally {
+    await mf.dispose();
+  }
+});

@@ -21,13 +21,17 @@ Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わ�
 - `branch_policy` を読む側は `requireBranchPolicy` を使い、無ければ投げる。`mode` で QT-PR（pr → open、direct → none）を、`base` で作業フォルダを戻す先と direct の報告を確かめる先を決める（[worker-branch.md](worker-branch.md)）。
 - `default_requires` は `POST /v1/leases` と `GET /v1/candidates` で `requires` を渡さないときに使う。無いプロジェクトでは 400 で断る。`GET /v1/candidates` は `requires`（空の `requires=` は「条件なし」）か `project_id` のどちらかが要る。
 
+## 初期登録
+
+`projects`、`hosts`、`agents`、`pools`、`providers` の PUT に `If-None-Match: *` を付けると、同じ ID の行がある場合は 412 を返す。D1 の INSERT と競合時の更新判定を一文で行うため、ほかの端末と同時に初期化しても登録済みの値は残る。
+
 ## agents・hosts・providers
 
 Worker のもとはエージェントと台の2つで、組の行は持たない（[agents-hosts.md](agents-hosts.md)）。どれも行をまるごと置き換え、項目はすべて必須（「無し」は `null` や `[]`）。
 
 - `PUT /v1/agents/:id`（`qt_agent_put`）: `kind`・`name`・`pool_id`・`needs`（台に要るラベル）・`abilities`（できること）・`max_concurrency`・`config`・`enabled`・`sort_order`（優先の順。小さいほど先）。エージェントを1つ足すのはこの1行だけで、組める台は `needs` と台の `labels` の計算で決まる。Codex は `kind: codex`・`needs: ["tool:codex"]`・`abilities: ["coding"]`・`config: {cli_path, model}`（`model` が `null` なら既定のモデル）。
 - `PUT /v1/hosts/:id`（`qt_host_put`）: `name`・`start`（`relay` / `container`）・`max_concurrency`・`one_lease_per_project`・`access_policy`・`config`・`enabled`・`sort_order`。`labels` は台の報告が書くので受けない。
-- `PUT /v1/providers/:id`（`qt_provider_put`）: Claude API エージェントの下の API 提供先。`name`・`pool_id`・`base_url`（`null` は Anthropic 本体。あれば `model` 必須）・`auth_env`・`api_key_file`（鍵のファイルの名前。値は台の `~/.config/quartetto/keys/` に置く）・`model`・`max_concurrency`・`enabled`・`sort_order`。提供先を1つ足すのは鍵のファイルとこの1行だけ。
+- `PUT /v1/providers/:id`（`qt_provider_put`）: Claude API エージェントの下の API 提供先。`name`・`pool_id`・`base_url`（`null` は Anthropic 本体。あれば `model` 必須）・`auth_env`・`api_key_file`（鍵のファイルの名前。値は台の `~/.config/quartetto/providers/` に置く）・`model`・`max_concurrency`・`enabled`・`sort_order`。提供先を1つ足すのは鍵のファイルとこの1行だけ。
 
 `config` の必須の鍵は kind ごとに [agents-hosts.md](agents-hosts.md) の表のとおり。台の `config` は `relay` なら `ssh_host`・`platform`・`repo_root`、`container` なら `environment_id`。SSH の準備（証明書の principal・known_hosts）に使う `ssh_user`・`ssh_host_key` も台の行から引く。
 
