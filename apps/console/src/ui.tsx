@@ -114,14 +114,17 @@ export function AppView(props: AppProps) {
   // スマホでは要対応 (判断と作業) を下から出る1枚で扱う (Waiting.dc.html)
   const [waitingOpen, setWaitingOpen] = React.useState(false);
   // FIX-58: 「名前と目印を変える」画面 (メニューと見出しの鉛筆から CustomEvent で開く)
-  const [labelProjectId, setLabelProjectId] = React.useState<string | null>(null);
+  const [editor, setEditor] = React.useState({ id: "", open: false, session: 0 });
   React.useEffect(() => {
-    const onLabel = (e: Event) => setLabelProjectId((e as CustomEvent<string>).detail);
+    const onLabel = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      setEditor((prev) => ({ id, open: true, session: prev.session + 1 }));
+    };
     window.addEventListener("qt-project-label", onLabel);
     return () => window.removeEventListener("qt-project-label", onLabel);
   }, []);
-  const labelProject = labelProjectId
-    ? (snapshot.projects ?? []).find((p) => p.id === labelProjectId)
+  const labelProject = editor.id
+    ? (snapshot.projects ?? []).find((p) => p.id === editor.id)
     : undefined;
   // FIX-56: 判断の進み具合は AppView で持ち、パネルとシートの DecisionStack で共有する
   const decisionSession = useDecisionSession(vm.questions);
@@ -295,10 +298,11 @@ export function AppView(props: AppProps) {
       </div>
       {labelProject ? (
         <ProjectLabelDialog
-          key={labelProject.id}
+          key={editor.session}
+          open={editor.open}
           project={labelProject}
           onSave={props.onSaveProjectLabel}
-          onClose={() => setLabelProjectId(null)}
+          onClose={() => setEditor((prev) => ({ ...prev, open: false }))}
         />
       ) : null}
       {waitingOpen ? (

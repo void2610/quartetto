@@ -865,22 +865,20 @@ a.chip-project-link:hover {
   color: var(--text);
 }
 /* FIX-58: 名前と目印を変える画面 (デスクトップは中央、スマホは下から) */
-.project-label-wrap {
+.editor-scrim {
   position: fixed;
   inset: 0;
   z-index: var(--z-dialog);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: var(--scrim);
 }
-.project-label-wrap .ctx-backdrop {
-  position: absolute;
+.editor-dialog {
+  position: fixed;
   inset: 0;
-  z-index: 0;
-}
-.project-label-dialog {
-  position: relative;
-  z-index: var(--z-raised);
+  z-index: var(--z-dialog);
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   width: 400px;
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
@@ -923,6 +921,11 @@ a.chip-project-link:hover {
   flex: 1;
   min-width: 0;
 }
+.pl-title,
+.pl-sub {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .pl-title {
   font-size: var(--fs-16);
   font-weight: var(--fw-semibold);
@@ -932,7 +935,6 @@ a.chip-project-link:hover {
   font-size: var(--fs-12);
   line-height: var(--lh-18);
   color: var(--muted);
-  overflow-wrap: anywhere;
 }
 .pl-field {
   display: flex;
@@ -1052,15 +1054,12 @@ a.chip-project-link:hover {
   font-family: inherit;
 }
 @media (max-width: 640px) {
-  .project-label-wrap {
-    align-items: flex-end;
-    justify-content: stretch;
-  }
-  .project-label-dialog {
+  .editor-dialog {
+    margin-bottom: 0;
     width: 100%;
     max-width: none;
     border-radius: var(--radius-24) var(--radius-24) 0 0;
-    padding: 10px 16px 24px;
+    padding: 10px 16px max(24px, env(safe-area-inset-bottom));
     /* 塊どうしの間は PC のダイアログと同じ 16px にする */
     gap: var(--space-16);
   }
@@ -1105,26 +1104,10 @@ a.chip-project-link:hover {
     font-size: var(--fs-15);
   }
 }
-.instruction-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-dialog);
-  background: var(--scrim);
-}
-.instruction-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-dialog);
-  margin: auto;
-  width: 480px;
-  height: fit-content;
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-}
-.instruction-dialog .pl-title,
-.instruction-dialog .pl-sub {
-  margin: 0;
-  overflow-wrap: anywhere;
+@media (min-width: 641px) {
+  .instruction-dialog {
+    width: 480px;
+  }
 }
 .instruction-dialog form {
   display: flex;
@@ -1140,17 +1123,12 @@ a.chip-project-link:hover {
   field-sizing: content;
   max-height: min(34dvh, 260px);
 }
-.instruction-dialog .pl-save:disabled {
+.pl-save:disabled {
   background: var(--surface-strong);
   color: var(--faint);
   cursor: default;
 }
 @media (max-width: 640px) {
-  .instruction-dialog {
-    width: 100%;
-    margin-bottom: 0;
-    padding-bottom: max(24px, env(safe-area-inset-bottom));
-  }
   .pl-actions .pl-cancel,
   .pl-actions .pl-save {
     white-space: nowrap;
@@ -5728,27 +5706,27 @@ button.decision-rest-title::after {
   transform-origin: top right;
   animation: qt-menu-in var(--dur-200) var(--ease-out);
 }
-.project-label-dialog {
+.editor-dialog {
   animation: qt-palette-in var(--dur-200) var(--ease-out);
 }
 /* タッチ用のタスクメニューは既に同じ背景を敷いている。 */
 @media (pointer: fine) {
-  .instruction-scrim[data-state="open"] {
+  .editor-scrim[data-state="open"] {
     animation: qt-fade-in var(--dur-200) var(--ease-out);
   }
 }
-.instruction-scrim[data-state="closed"],
-.instruction-dialog[data-state="closed"] {
+.editor-scrim[data-state="closed"],
+.editor-dialog[data-state="closed"] {
   animation: qt-fade-out var(--dur-140) var(--ease-in);
 }
 @media (max-width: 640px) {
-  .instruction-dialog[data-state="open"] {
+  .editor-dialog[data-state="open"] {
     animation: qt-sheet-up var(--dur-280) var(--ease-out);
   }
-  .instruction-dialog[data-state="closed"] {
+  .editor-dialog[data-state="closed"] {
     animation: qt-sheet-down var(--dur-200) var(--ease-in);
   }
-  .instruction-scrim[data-state="closed"] {
+  .editor-scrim[data-state="closed"] {
     animation-duration: var(--dur-200);
   }
 }
@@ -5989,15 +5967,15 @@ button.decision-rest-title::after {
   .pl-cancel:not(:disabled):active {
     scale: none;
   }
-  .instruction-dialog[data-state="open"] {
+  .editor-dialog[data-state="open"] {
     animation: qt-fade-in var(--dur-100) linear;
   }
-  .instruction-scrim[data-state="open"] {
+  .editor-scrim[data-state="open"] {
     animation-duration: var(--dur-100);
     animation-timing-function: linear;
   }
-  .instruction-dialog[data-state="closed"],
-  .instruction-scrim[data-state="closed"],
+  .editor-dialog[data-state="closed"],
+  .editor-scrim[data-state="closed"],
   .exec-menu[data-state="closed"],
   .exec-scrim[data-state="closed"] {
     animation: qt-fade-out var(--dur-100) linear;
@@ -6028,7 +6006,7 @@ button.decision-rest-title::after {
   .artifact-row,
   .art-item,
   .more-pop,
-  .project-label-dialog {
+  .editor-dialog {
     animation: qt-fade-in var(--dur-100) linear;
   }
   .sidebar-sheet[data-state="open"],

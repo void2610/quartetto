@@ -4453,12 +4453,16 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
     const { container } = render(<AppView snapshot={snap58} now={now} route="#/projects/proj-a" />);
     expect(container.querySelector(".project-head .task-title")?.textContent).toBe("粒子培養");
     fireEvent.click(container.querySelector("[data-project-label-open]") as HTMLElement);
-    const dialog = container.querySelector(".project-label-dialog");
+    const dialog = document.querySelector(".project-label-dialog");
     expect(dialog).not.toBeNull();
     expect(dialog?.textContent).toContain("id proj-a");
     expect(dialog?.textContent).toContain("sample-team/proj-a");
     const nameInput = dialog?.querySelector("[data-project-label-name]") as HTMLInputElement;
     expect(nameInput.value).toBe("粒子培養");
+    expect(document.activeElement).toBe(nameInput);
+    expect(dialog?.getAttribute("aria-labelledby")).toBe(dialog?.querySelector(".pl-title")?.id);
+    fireEvent.keyDown(nameInput, { key: "Escape" });
+    expect(document.querySelector(".project-label-dialog")).toBeNull();
     // 絵文字の候補は24個、選ばれているものに selected が付く
     const options = [...(dialog?.querySelectorAll("[data-emoji-option]") ?? [])];
     expect(options).toHaveLength(24);
@@ -4522,13 +4526,13 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
     ) as HTMLElement;
     expect(item).toBeDefined();
     fireEvent.click(item);
-    expect(container.querySelector(".project-label-dialog")).not.toBeNull();
+    expect(document.querySelector(".project-label-dialog")).not.toBeNull();
   });
 
   it("任意の絵文字は1つだけ入り、目印を外すと空になる", () => {
     const { container } = render(<AppView snapshot={snap58} now={now} route="#/projects/proj-b" />);
     fireEvent.click(container.querySelector("[data-project-label-open]") as HTMLElement);
-    const dialog = () => container.querySelector(".project-label-dialog") as HTMLElement;
+    const dialog = () => document.querySelector(".project-label-dialog") as HTMLElement;
     const custom = dialog().querySelector("[data-project-label-custom]") as HTMLInputElement;
     fireEvent.change(custom, { target: { value: "🦊🦊" } });
     expect(custom.value).toBe("🦊");
