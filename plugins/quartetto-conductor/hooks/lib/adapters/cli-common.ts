@@ -18,6 +18,7 @@ import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import { hostPlatformOf, residentStopShell } from "./host-platform.js";
+import { InstructionRejected } from "./instruction-error.js";
 import { verifyFinished } from "./verify.js";
 import { projectLocalOf, workDirShell } from "./workspace.js";
 
@@ -142,6 +143,7 @@ interface RunSnapshot {
   exitCode: number | null;
   mtimeMs: number | null;
   eventsText: string;
+  firstEvents: string;
   lastText: string;
   stderrTail: string;
   savedSessionId: string;
@@ -244,7 +246,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       ...binaryResolve(lease),
       ...(fixedPath ? fixedPathProbe(fixedPath) : []),
       `${command} >${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,
-      `echo $? > ${shellQuote(`${dir}/exit_code`)}`,
+      `echo $? > ${shellQuote(`${dir}/exit_code.tmp`)}`,
+      `mv ${shellQuote(`${dir}/exit_code.tmp`)} ${shellQuote(`${dir}/exit_code`)}`,
       "",
     ].join("\n");
   };
@@ -260,19 +263,28 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
   ): Promise<void> => {
     const host = hostOf(lease);
     const script = [
+      "set -e",
+      "umask 077",
       `mkdir -p ${shellQuote(dir)}`,
+      // 同じターンの終了記録を消費できる送信元は一つだけ。
+      ...(resumeSessionId
+        ? [`mv ${shellQuote(`${dir}/exit_code`)} ${shellQuote(`${dir}/previous_exit`)} || exit 75`]
+        : []),
       writeFileB64(`${dir}/${promptFile}`, prompt),
       writeFileB64(`${dir}/run.sh`, await runScript(lease, dir, resumeSessionId, model)),
       // 続きの実行は events.jsonl を上書きするので、続きが失敗しても会話を見失わないよう控える
       ...(resumeSessionId ? [writeFileB64(`${dir}/session_id`, resumeSessionId)] : []),
       `chmod +x ${shellQuote(`${dir}/run.sh`)}`,
-      `rm -f ${shellQuote(`${dir}/exit_code`)}`,
+      // 再開時に古い報告やエラーを次のターンの結果として読ませない。
+      `rm -f ${["exit_code", "last.txt", "events.jsonl", "stderr.log"].map((name) => shellQuote(`${dir}/${name}`)).join(" ")}`,
       startLine(lease, dir),
       `echo $! > ${shellQuote(`${dir}/pid`)}`,
       `cat ${shellQuote(`${dir}/pid`)}`,
     ].join("\n");
     await beforeLaunch?.(dir);
     const { result } = await runShellOnHost(caps, host, script, { timeoutMs: 60_000 });
+    if (result.exitCode === 75 && resumeSessionId)
+      throw new InstructionRejected("別の送信元がこのターンを再開しています");
     if (result.exitCode !== 0) {
       throw new Error(
         `${spec.label} を起動できませんでした: ${result.stderr.trim().slice(0, 300)}`,
@@ -280,7 +292,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     }
   };
 
-  const readRun = async (lease: LeaseWithContext): Promise<RunSnapshot> => {
+  const readRun = async (lease: LeaseWithContext, includeStart = false): Promise<RunSnapshot> => {
     const dir = refOf(lease);
     const script = [
       `DIR=${shellQuote(dir)}`,
@@ -290,6 +302,14 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       // GNU の stat は -f をファイルシステムの表示と取り、数でない行を出すので、GNU の書き方を先に試す
       `MT=$(stat -c %Y "$DIR/events.jsonl" 2>/dev/null || stat -f %m "$DIR/events.jsonl" 2>/dev/null || echo 0)`,
       `echo "QT_MTIME:$MT"`,
+      // 長いログでは末尾だけを読んでも会話 ID が含まれない。
+      ...(includeStart
+        ? [
+            "echo QT_HEAD_BEGIN",
+            `head -c 65536 "$DIR/events.jsonl" 2>/dev/null`,
+            "echo QT_HEAD_END",
+          ]
+        : []),
       "echo QT_EVENTS_BEGIN",
       `tail -c 262144 "$DIR/events.jsonl" 2>/dev/null`,
       "echo QT_EVENTS_END",
@@ -309,11 +329,12 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     const mtimeMatch = out.match(/^QT_MTIME:(\d+)$/m);
     const mtimeSec = mtimeMatch ? Number(mtimeMatch[1]) : 0;
     return {
-      // 終了記録があれば、回収待ちの PID や再利用された PID を Runner が監視し続ける必要はない。
-      alive: /^QT_ALIVE$/m.test(out) && !(lease.lease.external_ref?.runner_request_id && exitMatch),
+      // 終了記録があれば、回収待ちの PID や再利用された PID を監視し続ける必要はない。
+      alive: /^QT_ALIVE$/m.test(out) && !exitMatch,
       exitCode: exitMatch ? Number(exitMatch[1]) : null,
       mtimeMs: mtimeSec > 0 ? mtimeSec * 1000 : null,
       eventsText: section(out, "QT_EVENTS_BEGIN", "QT_EVENTS_END"),
+      firstEvents: section(out, "QT_HEAD_BEGIN", "QT_HEAD_END"),
       lastText: section(out, "QT_LAST_BEGIN", "QT_LAST_END"),
       stderrTail: section(out, "QT_ERR_BEGIN", "QT_ERR_END"),
       savedSessionId: section(out, "QT_SID_BEGIN", "QT_SID_END"),
@@ -383,13 +404,20 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     },
 
     async send(lease, text) {
-      const run = await readRun(lease);
+      const run = await readRun(lease, true);
       if (run.alive) {
-        throw new Error(`${spec.label} の実行中は送れません (終わってから送ってください)`);
+        throw new InstructionRejected(
+          `${spec.label} の実行中は送れません (終わってから送ってください)`,
+        );
       }
-      const sessionId = spec.parseEvents(run.eventsText).sessionId || run.savedSessionId;
+      if (run.exitCode === null)
+        throw new InstructionRejected("終了記録が見つからないため、会話を再開できません");
+      const sessionId =
+        spec.parseEvents(run.eventsText).sessionId ||
+        spec.parseEvents(run.firstEvents).sessionId ||
+        run.savedSessionId;
       if (!sessionId) {
-        throw new Error(`${spec.label} のセッション ID が分からず、続きを送れません`);
+        throw new InstructionRejected(`${spec.label} のセッション ID が分からず、続きを送れません`);
       }
       await launch(lease, refOf(lease), "followup.txt", text, sessionId, leaseModel(lease));
     },
@@ -398,7 +426,8 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       const dir = refOf(lease);
       const script = [
         `PID=$(cat ${shellQuote(`${dir}/pid`)} 2>/dev/null || echo "")`,
-        `if [ -n "$PID" ]; then pkill -TERM -P "$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; fi`,
+        `case "$PID" in ""|*[!0-9]*|0|1) exit 0;; esac`,
+        `if [ ! -f ${shellQuote(`${dir}/exit_code`)} ]; then pkill -TERM -P "$PID" 2>/dev/null; kill -TERM "$PID" 2>/dev/null; fi`,
         ...(onMacGui(lease) ? residentStopShell("darwin", guiLabelOf(lease)) : []),
         "true",
       ].join("\n");

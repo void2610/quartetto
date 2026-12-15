@@ -22,6 +22,7 @@ import {
   readEventPage,
   unreachableMessage,
   usageLimitedStatus,
+  workingSessionStatus,
 } from "./session-events.js";
 import { verifyFinished } from "./verify.js";
 
@@ -107,7 +108,9 @@ export function createClaudeCloudAdapter(caps: Caps): AgentAdapter {
       const bucket = normalizeBucket(session.status_bucket ?? session.status);
       switch (bucket) {
         case "working":
-          return { state: "working" };
+          return workingSessionStatus((kinds, limit) =>
+            call("list_events", { session_id: sessionId(lease), kinds, limit }),
+          );
         case "failed":
           return failedSessionStatus(session);
         case "blocked": {

@@ -99,6 +99,28 @@ describe("claude-cloud アダプター (9.2)", () => {
     expect((await createClaudeCloudAdapter(caps).status(ctx)).state).toBe("working");
   });
 
+  it("作業中はクラウドの最新の発言と更新時刻を返す", async () => {
+    const at = "2026-01-20T00:00:00Z";
+    const caps = fakeCaps((tool) =>
+      tool.endsWith("get_session")
+        ? { status_bucket: "working" }
+        : {
+            data: [
+              {
+                created_at: at,
+                assistant: {
+                  message: { content: [{ type: "text", text: "依存関係を調べています" }] },
+                },
+              },
+            ],
+          },
+    );
+    expect(await createClaudeCloudAdapter(caps).status(ctx)).toMatchObject({
+      state: "working",
+      note: "依存関係を調べています",
+      last_activity_at: at,
+    });
+  });
   it("cancel と close は session_id の無い lease では道具を呼ばずに返す", async () => {
     const seen: string[] = [];
     const caps = fakeCaps((tool) => {

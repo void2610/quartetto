@@ -30,7 +30,7 @@ export function parseCodexEvents(text: string): CliEvents {
       const item = ev.item as { type?: unknown; text?: unknown; command?: unknown } | undefined;
       if (item?.type === "agent_message" && typeof item.text === "string") {
         out.finalText = item.text;
-        out.note = null;
+        out.note = item.text.trim().slice(0, 240) || out.note;
       } else if (item?.type === "command_execution" && typeof item.command === "string") {
         out.note = item.command.slice(0, 120);
       }
@@ -103,7 +103,7 @@ export const codexSpec: HeadlessCliSpec = {
         "--json",
         "-o",
         shellQuote(`${opts.dir}/last.txt`),
-        `"$(cat ${shellQuote(`${opts.dir}/followup.txt`)})"`,
+        `- < ${shellQuote(`${opts.dir}/followup.txt`)}`,
       ].join(" ");
     }
     // run.sh が cd 済みなので -C はその場所。network_access は push と依存取得のため、--ephemeral は resume のため付けない
