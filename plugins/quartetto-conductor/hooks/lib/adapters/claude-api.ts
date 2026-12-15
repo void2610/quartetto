@@ -119,11 +119,12 @@ export const claudeApiSpec: HeadlessCliSpec = {
     }),
     idField: "uuid",
     acknowledgements: [
-      {
-        match: { type: "command_lifecycle", state: ["queued", "started", "completed"] },
+      ...(["queued", "started", "completed"] as const).map((phase) => ({
+        match: { type: "command_lifecycle", state: phase },
         idField: "command_uuid",
-      },
-      { match: { type: "user", isReplay: true }, idField: "uuid" },
+        phase,
+      })),
+      { match: { type: "user", isReplay: true }, idField: "uuid", phase: "started" },
     ],
     complete: { type: "result" },
   },

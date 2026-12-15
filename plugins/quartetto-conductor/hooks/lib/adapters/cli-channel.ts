@@ -6,7 +6,11 @@ type EventMatch = Record<string, string | boolean | readonly string[]>;
 export interface CliInputProtocol {
   message(text: string): Record<string, unknown>;
   idField: string;
-  acknowledgements: readonly { match: EventMatch; idField: string }[];
+  acknowledgements: readonly {
+    match: EventMatch;
+    idField: string;
+    phase: "queued" | "started" | "completed";
+  }[];
   complete: EventMatch;
 }
 
@@ -29,6 +33,8 @@ async def run():
     first = json.load(sys.stdin.buffer)
     protocol = first["protocol"]
     pending = {}
+    waiting = set()
+    close_timer = None
     with contextlib.suppress(FileNotFoundError):
         os.unlink("input.sock")
     process = await asyncio.create_subprocess_exec(
@@ -43,6 +49,10 @@ async def run():
         message = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
         process.stdin.write((message + "\n").encode("utf-8"))
 
+    def close_input():
+        server.close()
+        process.stdin.close()
+
     async def accept(reader, writer):
         key = str(uuid.uuid4())
         try:
@@ -54,6 +64,7 @@ async def run():
                 received = loop.create_future()
                 pending[key] = (writer, received)
                 write(key, body["message"])
+                waiting.add(key)
                 await process.stdin.drain()
                 await asyncio.wait_for(received, 12)
             await writer.drain()
@@ -81,7 +92,14 @@ async def run():
                 for rule in protocol["acknowledgements"]:
                     if matches(event, rule["match"]):
                         accepted = event.get(rule["idField"])
-                        entry = pending.get(accepted) if isinstance(accepted, str) else None
+                        if not isinstance(accepted, str):
+                            continue
+                        if accepted in waiting and rule["phase"] != "queued":
+                            waiting.remove(accepted)
+                            if close_timer and rule["phase"] == "started":
+                                close_timer.cancel()
+                                close_timer = None
+                        entry = pending.get(accepted)
                         if entry and not entry[1].done():
                             # 受領直後に CLI が終了しても応答を残せるよう、同じ処理の中で書き込む。
                             client, received = entry
@@ -89,11 +107,17 @@ async def run():
                                 client.write(b"accepted\n")
                             received.set_result(True)
                 if server.is_serving() and matches(event, protocol["complete"]):
-                    # stdin を閉じても受理済みの入力が続くことがあるので、最終行まで読み切る。
-                    server.close()
-                    process.stdin.close()
+                    # 未着手の指示が次の応答に回る場合は同じ入力先を保つ。開始通知が欠けても待ち続けない。
+                    if close_timer:
+                        close_timer.cancel()
+                    if waiting:
+                        close_timer = loop.call_later(2, close_input)
+                    else:
+                        close_input()
             return await process.wait()
     finally:
+        if close_timer:
+            close_timer.cancel()
         if process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGTERM)

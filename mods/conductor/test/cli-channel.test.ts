@@ -32,10 +32,31 @@ with open(home+"/got", "w") as f:
 mode=os.environ["TEST_MODE"]
 if mode=="replay" or mode=="immediate":
     emit(type="user", isReplay=True, uuid=message["uuid"])
-else:
-    emit(type="command_lifecycle",state="queued",command_uuid=message["uuid"] if mode=="queue" else "wrong")
+elif mode!="late-replay":
+    emit(type="command_lifecycle",state="queued",command_uuid="wrong" if mode=="missing" else message["uuid"])
 if mode=="missing":
     sys.exit(1)
+if mode in ("follow", "late-replay"):
+    emit(type="result",subtype="success",result="最初の結果",session_id="session")
+    emit(type="command_lifecycle",state="completed",command_uuid=first["uuid"])
+    if mode=="follow":
+        emit(type="command_lifecycle",state="started",command_uuid=message["uuid"])
+    else:
+        emit(type="user",isReplay=True,uuid=message["uuid"])
+    emit(type="system",subtype="init",session_id="session")
+    emit(type="assistant",message={"content":[{"type":"text","text":"続けて確認中"}]})
+    follow = json.loads(sys.stdin.readline())
+    assert follow["uuid"] not in (first["uuid"], message["uuid"])
+    with open(home+"/follow", "w") as f:
+        f.write(follow["message"]["content"])
+    emit(type="command_lifecycle",state="started",command_uuid=follow["uuid"])
+if mode=="queue":
+    emit(type="command_lifecycle",state="started",command_uuid=message["uuid"])
+if mode=="last":
+    emit(type="result",subtype="success",result="追加条件を確認しました",session_id="session")
+    emit(type="command_lifecycle",state="completed",command_uuid=message["uuid"])
+    assert sys.stdin.read()==""
+    sys.exit(0)
 while mode!="immediate" and not os.path.exists(home+"/end"):
     time.sleep(0.02)
 emit(type="result",subtype="success",result="追加条件を確認しました",session_id="session")
@@ -90,8 +111,10 @@ function fixture(mode: string) {
     const body = JSON.parse(init.body ?? "{}");
     if (pathname.endsWith("/instructions")) {
       if (init.method === "GET") return row({ items: [item] });
-      item ??= { ...body, lease_id: lease.id, timing: "midway", state: "queued" };
-      lease.instruction_revision = 1;
+      if (item?.request_id !== body.request_id) {
+        item = { ...body, lease_id: lease.id, timing: "midway", state: "queued" };
+        lease.instruction_revision++;
+      }
       return row(item);
     }
     if (pathname.endsWith("/claim")) return row({ item: { ...item, delivery_id: "delivery" } });
@@ -144,7 +167,7 @@ function fixture(mode: string) {
   };
 }
 
-it.each(["queue", "replay", "missing", "immediate"])(
+it.each(["queue", "replay", "missing", "immediate", "last"])(
   "qt_exec_send は同じプロセスへ送り、入力 ID の受領を照合する (%s)",
   async (mode) => {
     const f = fixture(mode);
@@ -169,7 +192,7 @@ it.each(["queue", "replay", "missing", "immediate"])(
       expect(f.read("got")).toBe(text);
       expect(await f.call("qt_exec_send", { text })).toEqual(result);
       expect(f.read("starts").trim().split("\n")).toHaveLength(1);
-      if (mode !== "missing" && mode !== "immediate") {
+      if (!["missing", "immediate", "last"].includes(mode)) {
         expect(existsSync(f.path("exit_code"))).toBe(false);
         expect(await f.call("qt_exec_status")).toMatchObject({
           state: "working",
@@ -184,6 +207,41 @@ it.each(["queue", "replay", "missing", "immediate"])(
         expect(
           parseClaudeStreamEvents(readFileSync(f.path("events.jsonl"), "utf8")).finalText,
         ).toBe("追加条件を確認しました");
+    } finally {
+      await f.clean();
+    }
+  },
+  20000,
+);
+
+it.each(["follow", "late-replay"])(
+  "応答の区切りをまたいだ指示の作業中にも同じ CLI に送れる (%s)",
+  async (mode) => {
+    const f = fixture(mode);
+    try {
+      const { external_ref } = await f.adapter.start(f.ctx, "最初の依頼");
+      Object.assign(f.ctx.lease.external_ref ?? {}, external_ref);
+      await f.waitFile("input.sock");
+      const delivered = { ok: true, instruction: { state: "delivered", timing: "midway" } };
+      expect(await f.call("qt_exec_send", { text: "追加" })).toMatchObject(delivered);
+      await vi.waitFor(
+        async () => {
+          expect(await f.call("qt_exec_status")).toMatchObject({
+            state: "working",
+            note: "続けて確認中",
+          });
+        },
+        { timeout: 5000 },
+      );
+      const next = { text: "さらに追加", request_id: "follow" };
+      expect(await f.call("qt_exec_send", next)).toMatchObject(delivered);
+      expect(f.read("got")).toBe("追加");
+      expect(f.read("follow")).toBe(next.text);
+      expect(f.read("starts").trim().split("\n")).toHaveLength(1);
+      f.put("end", "");
+      await f.waitFile("exit_code");
+      expect(readFileSync(f.path("exit_code"), "utf8").trim()).toBe("0");
+      expect(existsSync(f.path("input.sock"))).toBe(false);
     } finally {
       await f.clean();
     }
