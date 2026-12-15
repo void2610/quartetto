@@ -102,6 +102,7 @@ export interface StatusFailure {
 
 export interface ConductorState {
   operations?: Operations;
+  runtimeDir?: string;
   eventCursor: string;
   /** 起こす出来事の控えと送りかけ (wake-queue.ts) */
   wakeQueue: WakeQueueState;
@@ -338,6 +339,10 @@ export const state: ConductorState = {
   ghRateLimitUntil: null,
   ghRateLimitNotifiedUntil: null,
 };
+
+export function runtimeFile(home: string, name: string) {
+  return `${state.runtimeDir ?? `${home}/.local/share/quartetto`}/${name}`;
+}
 
 export function operationRepository() {
   if (!state.operations)

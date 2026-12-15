@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { init, readAdmin, readInstance, saveInstance } from "../src/config.js";
-import { checkVacant, deploy, deployTargets, provisionDatabase, uploadHub } from "../src/deploy.js";
+import {
+  checkVacant,
+  deploy,
+  deployTargets,
+  provisionDatabase,
+  recordDeployment,
+  uploadHub,
+} from "../src/deploy.js";
 import * as wrangler from "../src/wrangler.js";
 import type { Command } from "../src/wrangler.js";
 
@@ -27,6 +34,17 @@ afterEach(() => {
 });
 const response = (stdout = "", code = 0, stderr = "") => ({ stdout, code, stderr });
 const db = { name: "quartetto", uuid: "00000000-0000-4000-8000-000000000002" };
+
+it("別の環境へ配信しても標準の版を上書きしない", () => {
+  const { env } = fresh();
+  const other = { ...env, QT_CONNECTION_FILE: join(env.HOME, "test/connection.json") };
+  recordDeployment(env, "console", "first");
+  recordDeployment(other, "hub", "second");
+  recordDeployment(other, "console", "third");
+  const read = (p: string) => JSON.parse(readFileSync(join(env.HOME, p, "deployed.json"), "utf8"));
+  expect(read(".local/share/quartetto")).toEqual({ console: "first" });
+  expect(read("test/runtime")).toEqual({ hub: "second", console: "third" });
+});
 
 it("同名のリソースと認証エラーを初回配信と取り違えない", async () => {
   await expect(checkVacant(async () => response("[]"), "hub")).rejects.toThrow("同名");

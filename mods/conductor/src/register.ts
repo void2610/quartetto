@@ -1,3 +1,4 @@
+import { runtimeDirectory } from "@quartetto/core/pure/connection";
 import type { AutoPermissionApproval } from "@quartetto/core/pure/permission-approval";
 // Quartetto Conductor mod の入口 (F-30)。各機能を登録する。
 // $ の呼び出しはこのファイルに閉じ、機能ファイルへは caps.ts の関数だけを渡す (MR-08)。
@@ -197,6 +198,8 @@ async function activateSession($: EngineInterface, cwd: string): Promise<void> {
       return;
     const target = sessionConnection(settings);
     state.operations = settings.operations;
+    state.runtimeDir = runtimeDirectory(settings.env) ?? undefined;
+    if (state.runtimeDir) await caps.processRun(["mkdir", "-p", "-m", "700", state.runtimeDir]);
     reg.active = true;
     reg.hubUrl = target.hubUrl;
     reg.hubTokenFile = target.tokenFile;

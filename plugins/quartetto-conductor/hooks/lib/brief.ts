@@ -4,11 +4,11 @@ import type { Caps } from "./caps.js";
 import { deployWaitingText, fetchDeployWaiting, syncDeployments } from "./deploy-gate.js";
 import { deploymentArgs, splitCommandSegments } from "./guard-context.js";
 import { hubGet } from "./hub-client.js";
-import { state } from "./state.js";
+import { runtimeFile, state } from "./state.js";
 import type { SummaryShape } from "./ui.js";
 
-/** 最後にデプロイした版の記録 (ホームの下)。デプロイのコマンドが通ったときに mod が書く */
-export const DEPLOYED_FILE = ".local/share/quartetto/deployed.json";
+/** 最後にデプロイした版の記録。デプロイのコマンドが通ったときに mod が書く */
+export const DEPLOYED_FILE = "deployed.json";
 
 interface ActiveLease {
   id: string;
@@ -37,7 +37,7 @@ export async function readDeployed(caps: Caps): Promise<Record<string, string>> 
   const h = await home(caps);
   if (!h) return {};
   try {
-    return JSON.parse(await caps.fsRead(`${h}/${DEPLOYED_FILE}`)) as Record<string, string>;
+    return JSON.parse(await caps.fsRead(runtimeFile(h, DEPLOYED_FILE))) as Record<string, string>;
   } catch {
     return {};
   }
@@ -61,7 +61,7 @@ export async function recordDeployed(
   if (!h) return;
   const current = await readDeployed(caps);
   for (const t of targets) current[t] = head.stdout.trim();
-  await caps.fsWrite(`${h}/${DEPLOYED_FILE}`, JSON.stringify(current)).catch(() => undefined);
+  await caps.fsWrite(runtimeFile(h, DEPLOYED_FILE), JSON.stringify(current)).catch(() => undefined);
   // 本番のデプロイの記録を Hub にも入れる。含む待ちコミットは祖先判定で決める
   if (hubUrl) await syncDeployments(caps, hubUrl, root, current).catch(() => undefined);
 }

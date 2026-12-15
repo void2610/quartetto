@@ -23,7 +23,7 @@ describe("デプロイの面とパスの対応", () => {
       surfacesForPaths([
         "mods/conductor/src/wake.ts",
         "docs/design/task-state.md",
-        "tools/record-deployed/record.mjs",
+        "tools/instance/src/deploy.ts",
         "apps/console-old/src/ui.tsx",
         "packages/core-extra/src/index.ts",
       ]),
