@@ -44,6 +44,9 @@ Hub と Console を別々に配信した場合も、Conductor は同じ環境の
 
 ## 端末の登録
 
+運用リポジトリのプロジェクト ID は `quartetto` を使う。
+フォークの所有者名やリポジトリ名が異なっても同じ ID で扱う。
+
 管理端末の `./quartetto setup` は初期状態でホスト、Claude の契約、Conductor、Claude、Quartetto プロジェクトを登録する。自己運用リポジトリに対する作業は既定で PR を作る。`--agents claude,codex,antigravity` のようにローカルで使う種類を選べる。`--project owner/name` を指定すると、そのプロジェクトを登録する。作業コピーは `repo_root` の直下にリポジトリ名で置く。
 
 登録は不足分だけ行い、登録済みの優先順位や無効化は維持する。`--agents` の指定から外しても削除しない。`hub` と `relay` の端末鍵を発行し、Hub の `START_RUNNER_HOST` とホスト ID が一致する場合は `runner` と `request` も発行する。管理鍵は初期登録のみに使い、通常の起動では端末鍵を使う。登録後に CLI を追加した場合は Relay がホスト情報を報告した時点で割り当て候補に反映する。

@@ -7,7 +7,7 @@ const OLD_RULE =
 const NEW_RULE =
   "pnpm verify は流さない（報告のコミットの CI は Conductor の側で流す）。代わりに、報告と push の前に pnpm test:verify（mods を含む全 workspace）を流す";
 
-it("quartetto の決まりの文だけを全 workspace のテストを流す文に替え、ほかのプロジェクトは変えない", async () => {
+it("リポジトリ名によらずプロジェクト ID が quartetto の場合だけテストの指示を適用する", async () => {
   const mf = new Miniflare({
     modules: true,
     script: "export default { fetch() { return new Response('ok'); } }",
@@ -23,14 +23,19 @@ it("quartetto の決まりの文だけを全 workspace のテストを流す文�
       insert.bind(
         "quartetto",
         "Quartetto",
-        "sample-team/quartetto",
+        "example-team/fork",
         JSON.stringify({
           branch_policy: { mode: "direct", base: "main" },
           default_requires: [],
           brief_rules: [OLD_RULE, "確かめ甲を行う", "確かめ乙を行う"],
         }),
       ),
-      insert.bind("demo", "Demo", "sample-team/demo", JSON.stringify({ brief_rules: [OLD_RULE] })),
+      insert.bind(
+        "demo",
+        "Demo",
+        "another-team/quartetto",
+        JSON.stringify({ brief_rules: [OLD_RULE] }),
+      ),
     ]);
     await applyMigrations(db, (f) => f.startsWith("0051"));
     const configOf = async (id: string) =>
