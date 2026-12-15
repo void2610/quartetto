@@ -14,8 +14,8 @@
   "name": "@quartetto/hub",
   "private": true,
   "scripts": {
-    "dev": "wrangler dev",
-    "migrate:local": "wrangler d1 migrations apply quartetto --local",
+    "dev": "../../quartetto dev",
+    "migrate:local": "../../quartetto dev --migrate-only",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "deploy": "../../quartetto deploy hub"
