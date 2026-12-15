@@ -1,4 +1,12 @@
-import type { ConnectionKeyInfo, ConnectionRole } from "@quartetto/core/pure/connection";
+import {
+  CONNECTION_INVITATION_TTL_MS,
+  CONNECTION_ROLES,
+  type ConnectionKeyInfo,
+  type ConnectionRole,
+  MAX_DEPLOYMENT_INVITATIONS,
+} from "@quartetto/core/pure/connection";
+import { SLUG_RE } from "@quartetto/core/pure/ids";
+import { z } from "zod";
 import { sha256Hex } from "./auth.js";
 import { now } from "./db/helpers.js";
 import type { Env } from "./env.js";
@@ -11,15 +19,16 @@ export interface ConnectionKey {
   role: ConnectionRole;
 }
 
+const INSERT_INVITE =
+  "INSERT INTO connection_keys (id,role,device,invitation_hash,invitation_expires_at,created_at) VALUES (?,?,?,?,?,?)";
 const META = "id,device,role,created_at,redeemed_at,revoked_at,invitation_expires_at";
 export const isDeviceToken = (token: string) => /^qtd_[a-f0-9]{64}$/.test(token);
-const invitationTtlMs = 15 * 60_000;
 
 function secret(prefix: string) {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return prefix + Array.from(bytes, (n) => n.toString(16).padStart(2, "0")).join("");
 }
-export async function inviteDevice(env: Env, role: ConnectionRole, device: string) {
+async function validateDevice(env: Env, role: ConnectionRole, device: string) {
   const db = env.DB;
   if (role === "runner" && device !== env.START_RUNNER_HOST)
     throw new ApiError("validation_failed", "Runner の登録先とホスト ID が一致しません");
@@ -28,32 +37,90 @@ export async function inviteDevice(env: Env, role: ConnectionRole, device: strin
     !(await db.prepare("SELECT 1 FROM hosts WHERE id=?").bind(device).first())
   )
     throw notFound("host");
+}
+
+export async function inviteDevice(env: Env, role: ConnectionRole, device: string) {
+  await validateDevice(env, role, device);
+  const db = env.DB;
   const id = `dev_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const invitation = secret("qti_");
   const ts = now();
-  const expires = new Date(Date.parse(ts) + invitationTtlMs).toISOString();
+  const expires = new Date(Date.parse(ts) + CONNECTION_INVITATION_TTL_MS).toISOString();
   await db
-    .prepare(
-      "INSERT INTO connection_keys (id,role,device,invitation_hash,invitation_expires_at,created_at) VALUES (?,?,?,?,?,?)",
-    )
+    .prepare(INSERT_INVITE)
     .bind(id, role, device, await sha256Hex(invitation), expires, ts)
     .run();
   return { id, role, device, invitation, invitation_expires_at: expires };
 }
 
+const deploymentInvites = z
+  .object({
+    hub_url: z.string(),
+    created_at: z.string().datetime(),
+    items: z
+      .array(
+        z
+          .object({
+            id: z.string().regex(/^dev_[0-9a-f]{16}$/),
+            device: z.string().regex(SLUG_RE),
+            role: z.enum(CONNECTION_ROLES),
+            invitation_hash: z.string().regex(/^[a-f0-9]{64}$/),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(MAX_DEPLOYMENT_INVITATIONS),
+  })
+  .strict();
+
+// 管理用の鍵を端末へ配らず、デプロイ側で指定した招待だけを通常の引換処理へ渡す。
+async function stageDeploymentInvite(env: Env, origin: string, hash: string, ts: string) {
+  if (!env.CONNECTION_INVITES) return;
+  let data: unknown;
+  try {
+    data = JSON.parse(env.CONNECTION_INVITES);
+  } catch {
+    return;
+  }
+  const bundle = deploymentInvites.safeParse(data);
+  if (!bundle.success || bundle.data.hub_url !== origin) return;
+  const { created_at, items } = bundle.data;
+  const expires = Date.parse(created_at) + CONNECTION_INVITATION_TTL_MS;
+  if (Date.parse(created_at) > Date.parse(ts) || expires <= Date.parse(ts)) return;
+  const matches = items.filter((item) => item.invitation_hash === hash);
+  const item = matches[0];
+  if (matches.length !== 1 || !item || items.some((i) => i !== item && i.id === item.id)) return;
+  await validateDevice(env, item.role, item.device);
+  // 使用済み・失効済みの ID も行が残るので、同じ招待を再登録できない。
+  return env.DB.prepare(`${INSERT_INVITE} ON CONFLICT DO NOTHING`).bind(
+    item.id,
+    item.role,
+    item.device,
+    hash,
+    new Date(expires).toISOString(),
+    created_at,
+  );
+}
+
 // 引換コードの消去と鍵の登録を分けると、同時に届いた引換が両方通る。
-export async function redeemDevice(db: D1Database, authorization: string | undefined) {
+export async function redeemDevice(env: Env, authorization: string | undefined, origin: string) {
+  const db = env.DB;
   const code = authorization?.match(/^Bearer (qti_[a-f0-9]{64})$/)?.[1];
   const invalid = () => new ApiError("unauthorized", "招待が無効、期限切れ、または使用済みです");
   if (!code) throw invalid();
   const token = secret("qtd_");
   const ts = now();
-  const row = await db
+  const hash = await sha256Hex(code);
+  const stage = await stageDeploymentInvite(env, origin, hash, ts);
+  const exchange = db
     .prepare(`UPDATE connection_keys SET key_hash=?,invitation_hash=NULL,redeemed_at=?
     WHERE invitation_hash=? AND revoked_at IS NULL AND redeemed_at IS NULL AND invitation_expires_at>?
     RETURNING id,role,device`)
-    .bind(await sha256Hex(token), ts, await sha256Hex(code), ts)
-    .first<Pick<ConnectionKeyInfo, "id" | "role" | "device">>();
+    .bind(await sha256Hex(token), ts, hash, ts);
+  type Issued = Pick<ConnectionKeyInfo, "id" | "role" | "device">;
+  const row = stage
+    ? (await db.batch<Issued>([stage, exchange]))[1]?.results[0]
+    : await exchange.first<Issued>();
   if (!row) throw invalid();
   return { ...row, token };
 }

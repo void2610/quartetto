@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -302,5 +303,62 @@ it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、�
   } finally {
     server.close();
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("デプロイで登録した招待は同じ Hub と端末と用途で一度だけ使え、失効後も復活しない", async () => {
+  const code = `qti_${randomBytes(32).toString("hex")}`;
+  const item = {
+    id: "dev_1234567812345678",
+    device: "mac-a",
+    role: "runner",
+    invitation_hash: createHash("sha256").update(code).digest("hex"),
+  };
+  const bundle = {
+    hub_url: "http://localhost",
+    created_at: new Date().toISOString(),
+    items: [item],
+  };
+  const redeem = () => call("connections/redeem", code, {});
+  const configure = (changes: Record<string, unknown>) => {
+    env.CONNECTION_INVITES = JSON.stringify({ ...bundle, ...changes });
+  };
+  try {
+    expect((await redeem()).status).toBe(401);
+    for (const invalid of [
+      { hub_url: "https://other.example" },
+      { created_at: new Date(Date.now() - 901000).toISOString() },
+      { created_at: new Date(Date.now() + 901000).toISOString() },
+      { items: [item, item] },
+      { items: [{ ...item, role: "admin" }] },
+      { items: [{ ...item, invitation_hash: "0".repeat(64) }] },
+      { items: [{ ...item, invitation: code }] },
+    ]) {
+      configure(invalid);
+      expect((await redeem()).status).toBe(401);
+    }
+    configure({ items: [{ ...item, device: "mac-b" }] });
+    expect((await redeem()).status).toBe(400);
+    configure({ items: [{ ...item, device: "mac-b", role: "relay" }] });
+    expect((await redeem()).status).toBe(404);
+    configure({});
+    const results = await Promise.all([redeem(), redeem()]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    const issued = results.find((r) => r.status === 200);
+    expect(issued?.body).toMatchObject({ id: item.id, device: "mac-a", role: "runner" });
+    expect(issued?.cache).toBe("no-store");
+    const token = issued?.body.token;
+    expect((await call("connections/self", token)).body).toMatchObject({
+      role: "runner",
+      runner_host: "mac-a",
+    });
+    expect(
+      (await call("connections/invite", token, { device: "laptop", role: "hub" })).status,
+    ).toBe(403);
+    expect((await call(`connections/keys/${item.id}/revoke`, "admin", {})).status).toBe(200);
+    expect((await redeem()).status).toBe(401);
+    expect((await call("connections/self", token)).status).toBe(401);
+  } finally {
+    env.CONNECTION_INVITES = undefined;
   }
 });

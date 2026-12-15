@@ -14,7 +14,9 @@ export function invitationRoutes() {
   const app = new Hono<{ Bindings: Env }>();
   app.post("/connections/redeem", async (c) => {
     c.header("Cache-Control", "no-store");
-    return c.json(await redeemDevice(c.env.DB, c.req.header("Authorization")));
+    return c.json(
+      await redeemDevice(c.env, c.req.header("Authorization"), new URL(c.req.url).origin),
+    );
   });
   return app;
 }

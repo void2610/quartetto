@@ -3,6 +3,7 @@ import type { AuthPrincipal } from "./auth.js";
 export interface Env {
   DB: D1Database;
   HUB_TOKEN?: string;
+  CONNECTION_INVITES?: string;
   START_RUNNER_HOST?: string;
   START_REQUEST_TOKEN?: string;
   VERSION?: string;

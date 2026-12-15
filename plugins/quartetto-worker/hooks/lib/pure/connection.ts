@@ -1,5 +1,8 @@
 import { isSlug } from "./ids.js";
 
+export const CONNECTION_INVITATION_TTL_MS = 15 * 60_000;
+export const MAX_DEPLOYMENT_INVITATIONS = 12;
+
 export const CONNECTION_ROLES = ["hub", "relay", "runner", "request"] as const;
 export type ConnectionRole = (typeof CONNECTION_ROLES)[number];
 
