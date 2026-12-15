@@ -124,6 +124,6 @@ Conductor が自分で進める作業（Quartetto の中核など）も、Worker
 
 取り消されたタスクでは、実行中の Worker を停止して lease を閉じる。
 
-- 取り消しの入口は2つ（Conductor の `qt_task_update`、Console での人間の操作）。どちらから来ても、mod の見回り（`cancelled-leases.ts` の `closeCancelledTaskLeases`。10分おき）が、active な lease の一覧と `cancelled` のタスクの一覧（新しい順の200件）を1回ずつ引いて突き合わせ、取り消されたタスクの lease を、段の片付け（`cancelled`）→ アダプターの `close` → lease の返却（`release_reason: task_cancelled`）で閉じる。閉じたことは起こしの「お知らせ」に1行出る。取り消されていないタスクの lease には触れない。
+- Conductor の `qt_task_update` と Console のどちらで取り消しても、Runner がタスクの `cancelled` を確認する。未起動の予約は解放し、実行中なら停止を確認してから後片付けと終了報告を行う。Runner が管理していない lease は監視プロセスの `closeCancelledTaskLeases` が 10 分ごとに調べる。
 - `qt_exec_send` は、lease のタスクが `cancelled` なら、アダプターへ送らず `task_cancelled` のエラー（取り消された時刻つき）を返す。再開は人間の判断。
 - 段は `worker-lifecycle.md` の `LIFECYCLE_STEPS` をそのまま使う。取り消し用の具体の処理は足していない。

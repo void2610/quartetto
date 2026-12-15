@@ -160,7 +160,7 @@ const SETTINGS_PY = [
   '        f"Bash(git push origin HEAD:{base})",',
   "    ]",
   // 同期で入った古いプラグインの think ガード (G-04・G-05) に書き込みを拒まれないよう無効にする (FIX-48)
-  // Conductor の mod は指示書が届く前の session.start で起こしと Console の待ち受けを始めてしまうので、Worker では読み込まない
+  // Worker のセッションが Conductor 宛ての通知を受け取らないよう、会話用の Mod を除く。
   "lean = json.loads(LEAN)",
   'settings = {"permissions": {"deny": deny + lean["deny"]}, "enabledPlugins": {**lean["enabledPlugins"], "quartetto-conductor@synced": False, "quartetto-conductor@quartetto": False}}',
   "if plugin_dir:",

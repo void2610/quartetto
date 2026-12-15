@@ -283,7 +283,7 @@ export const leasePatchSchema = z.object({
     .regex(/^tsk_[0-9a-f]{16}$/)
     .nullable()
     .optional(),
-  /** Worker の「いまの作業の1行」(mod の見回りが送る) */
+  /** Runner が報告した作業の要約 */
   activity_text: z
     .string()
     .max(240)

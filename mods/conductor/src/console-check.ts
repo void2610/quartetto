@@ -1,4 +1,4 @@
-// Console の「現状確認」: Conductor のターンを待たず、mod がその場で status を引いて Console に返す
+// Console の「現状確認」: Conductor が停止中でも監視プロセスが進捗を返せるようにする
 import { type ExecStatus, type LeaseWithContext, adapterKindOf } from "@quartetto/core/pure/worker";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps } from "./caps.js";

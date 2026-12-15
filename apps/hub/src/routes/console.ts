@@ -119,7 +119,7 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     return c.json(await pickConsoleMessage(c.env.DB, c.req.param("id")));
   });
 
-  // mod が「Conductor の会話に入った」と確かめた時刻を記録する。Console の待ち受けを解く
+  // 会話側が配信を確認した時刻を記録する。Console の待ち受けを解く
   app.post("/console/messages/:id/delivered", async (c) => {
     const message = await markConsoleMessageDelivered(c.env.DB, c.req.param("id"));
     if (c.env.CONSOLE_INBOX) {
@@ -141,7 +141,7 @@ export function consoleRoutes(): Hono<{ Bindings: Env }> {
     return c.json(message);
   });
 
-  // CN-26: 添付の実体を返す (mod が pick のあとに取りに来る)
+  // CN-26: 添付の実体を返す (会話側が通知を受けたあとに取得する)
   app.on("GET", ["/console/attachments/:id", "/conductor/session/attachments/:id"], async (c) => {
     const found = await getConsoleAttachment(c.env.DB, c.req.param("id"));
     if (!found) throw notFound("console attachment");
