@@ -1,5 +1,6 @@
 // エラー形式 (6.8): {"error": {"code", "message", "details"}}
 export type ErrorCode =
+  | "precondition_failed"
   | "unauthorized"
   | "forbidden"
   | "not_found"
@@ -27,6 +28,7 @@ export type ErrorCode =
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
+  precondition_failed: 412,
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,

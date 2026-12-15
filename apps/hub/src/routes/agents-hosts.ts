@@ -12,6 +12,7 @@ import {
 } from "@quartetto/core";
 import { Hono } from "hono";
 import { now, parseJson, stringifyJson } from "../db/helpers.js";
+import { registerRow } from "../db/registration.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 
@@ -182,16 +183,16 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
       if (!pool) throw notFound("pool");
     }
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
+    await registerRow(
+      db,
+      c.req.header("If-None-Match"),
+      `INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
            pool_id = excluded.pool_id, needs = excluded.needs, abilities = excluded.abilities,
            max_concurrency = excluded.max_concurrency, config = excluded.config,
            enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
-      )
-      .bind(
+      [
         id,
         input.kind,
         input.name,
@@ -204,8 +205,8 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
         input.sort_order,
         ts,
         ts,
-      )
-      .run();
+      ],
+    );
     const row = await db
       .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
       .bind(id)
@@ -276,16 +277,16 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
     );
     const db = c.env.DB;
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO hosts (id, name, start, labels, labels_reported_at, max_concurrency, one_lease_per_project, access_policy, config, enabled, sort_order, created_at, updated_at)
+    await registerRow(
+      db,
+      c.req.header("If-None-Match"),
+      `INSERT INTO hosts (id, name, start, labels, labels_reported_at, max_concurrency, one_lease_per_project, access_policy, config, enabled, sort_order, created_at, updated_at)
          VALUES (?, ?, ?, '[]', NULL, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, start = excluded.start,
            max_concurrency = excluded.max_concurrency, one_lease_per_project = excluded.one_lease_per_project,
            access_policy = excluded.access_policy, config = excluded.config,
            enabled = excluded.enabled, sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
-      )
-      .bind(
+      [
         id,
         input.name,
         input.start,
@@ -297,8 +298,8 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
         input.sort_order,
         ts,
         ts,
-      )
-      .run();
+      ],
+    );
     const row = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
     const active = await activeCounts(db, "host_id");
     return c.json(hostOut(row as HostRow, active.get(id) ?? 0));
@@ -362,17 +363,17 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
       if (!pool) throw notFound("pool");
     }
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO providers (id, name, pool_id, base_url, auth_env, api_key_file, model, max_concurrency, enabled, sort_order, created_at, updated_at)
+    await registerRow(
+      db,
+      c.req.header("If-None-Match"),
+      `INSERT INTO providers (id, name, pool_id, base_url, auth_env, api_key_file, model, max_concurrency, enabled, sort_order, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, pool_id = excluded.pool_id,
            base_url = excluded.base_url, auth_env = excluded.auth_env,
            api_key_file = excluded.api_key_file, model = excluded.model,
            max_concurrency = excluded.max_concurrency, enabled = excluded.enabled,
            sort_order = excluded.sort_order, updated_at = excluded.updated_at`,
-      )
-      .bind(
+      [
         id,
         input.name,
         input.pool_id,
@@ -385,8 +386,8 @@ export function agentHostRoutes(): Hono<{ Bindings: Env }> {
         input.sort_order,
         ts,
         ts,
-      )
-      .run();
+      ],
+    );
     const row = await db
       .prepare("SELECT * FROM providers WHERE id = ?")
       .bind(id)

@@ -10,6 +10,7 @@ import {
 import type { UsageFailure } from "@quartetto/core/pure/usage";
 import { Hono } from "hono";
 import { now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
+import { registerRow } from "../db/registration.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { checkAppInstallation } from "../github-app.js";
@@ -103,14 +104,14 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       }
     }
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    await registerRow(
+      db,
+      c.req.header("If-None-Match"),
+      `INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, repo = excluded.repo,
            config = excluded.config, status = excluded.status, updated_at = excluded.updated_at`,
-      )
-      .bind(id, input.name, input.repo, stringifyJson(input.config), input.status, ts, ts)
-      .run();
+      [id, input.name, input.repo, stringifyJson(input.config), input.status, ts, ts],
+    );
     const row = await db
       .prepare("SELECT * FROM projects WHERE id = ?")
       .bind(id)
@@ -236,9 +237,10 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     const measured = Number(input.usage_failed_at !== undefined || input.usage !== undefined);
     // 読み取り後に別の更新が入っても、渡されなかった列はその時点の値を保つ。
     const ts = now();
-    await db
-      .prepare(
-        `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, usage_failed_at, usage_failure, created_at, updated_at)
+    await registerRow(
+      db,
+      c.req.header("If-None-Match"),
+      `INSERT INTO pools (id, capacity, paused_until, usage_paused_until, description, usage, usage_failed_at, usage_failure, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
         capacity = CASE WHEN ? THEN excluded.capacity ELSE pools.capacity END,
@@ -249,8 +251,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         description = CASE WHEN ? THEN excluded.description ELSE pools.description END,
         usage = CASE WHEN ? THEN excluded.usage ELSE pools.usage END,
         updated_at = excluded.updated_at`,
-      )
-      .bind(
+      [
         id,
         input.capacity ?? null,
         manual ?? null,
@@ -268,8 +269,8 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
         measured,
         Number(!failureOnly && input.description !== undefined),
         Number(input.usage !== undefined),
-      )
-      .run();
+      ],
+    );
     const row = await db.prepare("SELECT * FROM pool_state WHERE id = ?").bind(id).first<PoolRow>();
     return c.json(poolOut(row as PoolRow, await poolActive(db, id)));
   });
