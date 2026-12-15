@@ -21,6 +21,8 @@
   "type": "module",
   "version": "0.1.0",
   "exports": {
-    ".": "./src/files.ts"
+    ".": "./src/files.ts",
+    "./devices": "./src/devices.ts",
+    "./profile": "./src/profile.ts"
   }
 }

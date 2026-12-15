@@ -1,0 +1,28 @@
+import { init, paths } from "./config.js";
+
+const usage = `Quartetto
+  ./quartetto init [--host desk] [--repo owner/name] [--repo-root ディレクトリ]
+    ローカルで試す場合は http://127.0.0.1:8787 を使います。
+    新しい Workers には --account ID --subdomain 名前 を指定します。
+    Console を使うときは --access-team チーム名 --access-aud AUD を指定します。
+    既存の Hub は --existing --hub URL、配信もする場合は --account ID --database-id UUID を指定します。
+    --name で Worker 名の接頭辞を変更できます（既定は quartetto）。
+  設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
+
+async function run([action, ...args]: string[]) {
+  const env = process.env;
+  if (!action || ["--help", "-h", "help"].includes(action)) return console.log(usage);
+  if (action === "init") {
+    const config = init(env, args);
+    console.log(
+      `${config.host} の接続先は ${config.hub_url} です。\n設定先は ${paths(env).dir} です。`,
+    );
+    return;
+  }
+  throw new Error(usage);
+}
+
+run(process.argv.slice(2)).catch((error) => {
+  console.error(error instanceof Error ? error.message : "処理に失敗しました");
+  process.exitCode = 1;
+});
