@@ -51,6 +51,10 @@ export function hubClient(url: string, token: string) {
   return {
     self: () => request("connections/self"),
     rows,
+    async relayConnected(host: string) {
+      if (!isSlug(host)) throw new Error("ホスト ID が不正です");
+      return (await request(`relay/${host}/status`))?.agent_connected === true;
+    },
     async register(plan: Registration[]) {
       const existing = new Map<Resource, Map<string, Row>>();
       for (const resource of new Set(plan.map((item) => item.resource)))

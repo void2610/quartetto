@@ -1,0 +1,175 @@
+import { spawnSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { connection } from "@quartetto/connection";
+import { check } from "@quartetto/connection/devices";
+import { findExecutable } from "@quartetto/connection/executable";
+import { requireProfile } from "@quartetto/connection/profile";
+import { SERVICES } from "@quartetto/connection/service";
+import { AGENT_EXECUTABLES, agentDefinition } from "@quartetto/core/pure/agent-catalog";
+import { CONNECTION_ROLES } from "@quartetto/core/pure/connection";
+import { type Env, adminFile, origin, paths, readAdmin, readInstance, root } from "./config.js";
+import { controller, job } from "./jobs.js";
+import { hubClient } from "./registry.js";
+import { assignedHere } from "./services.js";
+import { profileEnvironment } from "./setup.js";
+
+type Level = "ok" | "warn" | "error";
+interface Finding {
+  level: Level;
+  message: string;
+}
+function privateFile(file: string) {
+  try {
+    const stat = statSync(file);
+    return stat.isFile() && !(stat.mode & 0o077);
+  } catch {
+    return false;
+  }
+}
+
+function authStatus(command: string, env: Env) {
+  const result = spawnSync(command, ["auth", "status", "--json"], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  try {
+    return result.status === 0 && JSON.parse(result.stdout).loggedIn === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function diagnose(env: Env, offline = false) {
+  const results: Finding[] = [];
+  const add = (level: Level, message: string) => results.push({ level, message });
+  const ok = (msg: string) => add("ok", msg);
+  const warn = (msg: string) => add("warn", msg);
+  const fail = (msg: string) => add("error", msg);
+  const dest = paths(env);
+  const home = env.HOME;
+  let profile: ReturnType<typeof requireProfile>;
+  try {
+    profile = requireProfile(env);
+    profileEnvironment(env);
+  } catch {
+    fail("connection.json を読み込めません。quartetto init と鍵の環境変数を確認してください");
+    return results;
+  }
+  const host = profile.host;
+  if (!host) warn("ホスト名が未設定です。常駐させる端末ではホスト名を設定してください");
+  else ok(`接続設定  ${host}  ${profile.hub_url}`);
+  if (!privateFile(dest.file)) warn("connection.json の読み取り権限を所有者に限定してください");
+  if (existsSync(dest.instance)) {
+    try {
+      const config = readInstance(env);
+      ok(`配信設定  ${config.mode}`);
+      if (config.mode !== "existing" || existsSync(adminFile(env))) readAdmin(env);
+      if (config.mode === "create" && !config.cloudflare?.deployed?.includes("hub"))
+        warn("Hub は配信前です。quartetto deploy hub を実行してください");
+    } catch {
+      fail("instance.json の接続先、管理鍵の有無と読み取り権限を確認してください");
+    }
+  }
+  if (
+    process.platform === "darwin" &&
+    home &&
+    [root, dest.dir].some((dir) =>
+      ["Documents", "Desktop", "Downloads"].some((name) => dir.startsWith(`${join(home, name)}/`)),
+    )
+  )
+    warn(
+      "macOS が常駐ジョブの読み取りを制限する場合があります。~/src と ~/.config の利用を推奨します",
+    );
+  const roles = CONNECTION_ROLES.filter((role) => profile.token_files?.[role]);
+  if (!roles.length)
+    fail("端末鍵がありません。quartetto setup または quartetto connection join を実行してください");
+  let client: ReturnType<typeof hubClient> | undefined;
+  for (const role of roles) {
+    try {
+      const c = connection(role, env);
+      if (!c.tokenFile || !privateFile(c.tokenFile)) {
+        fail(`${role} の鍵ファイルがないか、所有者以外に読み取り権限があります`);
+        continue;
+      }
+      const token = c.token();
+      if (offline) ok(`${role} の鍵ファイル`);
+      else {
+        await check(env, role, true);
+        ok(`${role} の端末認証`);
+        if (role === "hub") client = hubClient(c.hubUrl, token);
+      }
+    } catch {
+      fail(
+        `${role} の設定か認証に問題があります。quartetto connection check ${role} で確認してください`,
+      );
+    }
+  }
+  let conductor = false;
+  const commands = new Set<string>();
+  if (client && host) {
+    try {
+      const [hosts, agents] = await Promise.all([client.rows("hosts"), client.rows("agents")]);
+      if (!hosts.get(host)?.enabled)
+        fail("ホストが未登録または無効です。Hub のホスト設定を確認してください");
+      else ok("Hub のホスト登録");
+      conductor = assignedHere(agents.values(), host);
+      if (conductor) ok("Conductor の割り当て");
+      for (const agent of agents.values()) {
+        const def = agentDefinition(String(agent.kind));
+        if (agent.enabled && def?.executable) commands.add(def.executable);
+      }
+      if (roles.includes("relay")) {
+        if (await client.relayConnected(host)) ok("Relay が Hub に接続しています");
+        else warn("Relay が未接続です。quartetto start relay で起動できます");
+      }
+    } catch {
+      fail("Hub のホストと担当の登録を確認できません");
+    }
+  }
+  if (profile.operations?.repository === origin())
+    ok("運用リポジトリと Git の origin が一致しています");
+  else if (conductor) fail("運用リポジトリと Git の origin が一致しません");
+  else if (profile.operations) warn("この作業コピーでは Conductor が有効になりません");
+  if (conductor || profile.operations) {
+    if (!existsSync(join(root, "plugins/quartetto-conductor/hooks/register.ts")))
+      fail("pnpm build:mods を実行してください");
+    if (!findExecutable("tmux", env))
+      warn("tmux がないため Conductor は quartetto conductor で直接開いてください");
+  }
+  const executables = AGENT_EXECUTABLES.filter((cmd) => findExecutable(cmd, env));
+  if (executables.length) ok(`利用できる CLI  ${executables.join(", ")}`);
+  for (const cmd of commands)
+    if (!executables.includes(cmd)) warn(`${cmd} がこのホストの PATH にありません`);
+  const claude = findExecutable("claude", env);
+  if (conductor) {
+    if (!claude) fail("Conductor の実行には Claude Code が必要です");
+    else if (!authStatus(claude, env)) fail("Claude Code のログイン状態を確認できません");
+    else ok("Claude Code のログイン");
+  }
+  for (const exe of ["git", "gh", "python3"]) {
+    if (!findExecutable(exe, env) && (conductor || roles.includes("runner")))
+      warn(`${exe} がありません。作業の種類によって必要です`);
+  }
+  for (const service of SERVICES) {
+    try {
+      const state = controller(job(env, process.platform, service, host ?? "")).inspect();
+      if (state.external) ok(`${service} は Nix で管理されています`);
+      else if (state.ready) ok(`${service} は起動済みです`);
+      else if (state.registered) warn(`${service} は登録済みですが起動または接続を確認できません`);
+    } catch {
+      warn(`${service} の常駐設定を確認できません`);
+    }
+  }
+  if (offline) warn("オフラインのため Hub への接続と認証は省略しています");
+  return results;
+}
+
+export async function doctor(env: Env, offline: boolean) {
+  const findings = await diagnose(env, offline);
+  const label = { ok: "確認済み", warn: "注意", error: "要対応" };
+  for (const { level, message } of findings) console.log(`[${label[level]}] ${message}`);
+  if (findings.some((f) => f.level === "error")) process.exitCode = 1;
+}

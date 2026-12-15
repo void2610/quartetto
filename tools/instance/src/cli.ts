@@ -1,6 +1,7 @@
 import { attach } from "./conductor.js";
 import { init, paths, readInstance } from "./config.js";
 import { deploy } from "./deploy.js";
+import { doctor } from "./doctor.js";
 import { services } from "./services.js";
 import { setup } from "./setup.js";
 import { localHub, withWorker, workerConfig } from "./wrangler.js";
@@ -13,6 +14,7 @@ const usage = `Quartetto
     既存の Hub は --existing --hub URL、配信もする場合は --account ID --database-id UUID を指定します。
     --name で Worker 名の接頭辞を変更できます（既定は quartetto）。
   ./quartetto setup [--agents claude,codex] [--project owner/name]  端末と AI の初期登録
+  ./quartetto doctor [--offline]  接続、鍵、実行環境の診断
   ./quartetto start|stop|status [relay|runner|conductor ...]  ログイン時の自動起動を管理
   ./quartetto attach  常駐中の Conductor を開く
   ./quartetto conductor  この端末で Conductor を直接開く
@@ -26,6 +28,8 @@ const usage = `Quartetto
 async function run([action, ...args]: string[]) {
   const env = process.env;
   if (!action || ["--help", "-h", "help"].includes(action)) return console.log(usage);
+  if (action === "doctor" && (!args.length || (args.length === 1 && args[0] === "--offline")))
+    return doctor(env, args.length === 1);
   if (action === "init") {
     const config = init(env, args);
     console.log(
