@@ -150,11 +150,16 @@ export function createApp(): HubApp {
       c.req.method === "POST" && !secretPath && !requestRoute && !path.startsWith("/v1/runner/")
         ? c.req.header("Idempotency-Key")
         : undefined;
-    // 制御文字は HTTP ヘッダーに入らないため、従来の鍵と端末別の名前空間が衝突しない。
-    const idempotencyKey =
-      principal.kind === "connection_key" && headerKey
-        ? `${principal.id}\u001f${path}\u001f${headerKey}`
-        : headerKey;
+    // 別の認証元や別の作業への同名の要求で、前の応答を返さない。
+    const owner =
+      "id" in principal
+        ? principal.id
+        : principal.kind === "relay_token"
+          ? principal.host
+          : principal.kind;
+    const idempotencyKey = headerKey
+      ? JSON.stringify([principal.kind, owner, path, headerKey])
+      : undefined;
     if (idempotencyKey) {
       const stored = await findStoredResponse(c.env.DB, idempotencyKey);
       if (stored) {
