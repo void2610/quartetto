@@ -35,8 +35,8 @@ describe("resolveHubTokenFile", () => {
   });
 
   it("printenv の末尾の改行を除いたパスを返す", () => {
-    expect(resolveHubTokenFile("/run/secrets/quartetto_relay_token_mac01\n")).toBe(
-      "/run/secrets/quartetto_relay_token_mac01",
+    expect(resolveHubTokenFile("/run/secrets/quartetto_relay_token_example\n")).toBe(
+      "/run/secrets/quartetto_relay_token_example",
     );
   });
 });
