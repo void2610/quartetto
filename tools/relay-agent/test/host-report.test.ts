@@ -1,6 +1,11 @@
 import { AGENT_EXECUTABLES } from "@quartetto/core/pure/agent-catalog";
 import { describe, expect, it } from "vitest";
-import { type HostProbeDeps, probeHost, windowsToWslPath } from "../src/host-report.js";
+import {
+  type HostProbeDeps,
+  hostReporter,
+  probeHost,
+  windowsToWslPath,
+} from "../src/host-report.js";
 
 function deps(over: Partial<HostProbeDeps>): HostProbeDeps {
   return {
@@ -17,6 +22,40 @@ function deps(over: Partial<HostProbeDeps>): HostProbeDeps {
 }
 
 describe("台の報告", () => {
+  it("接続中は提供先の名前が変わった時だけ再調査し、失敗した報告を再試行する", async () => {
+    let names = ["relay"];
+    let probes = 0;
+    const sent: string[][] = [];
+    let fail = false;
+    const update = hostReporter(
+      deps({
+        listFiles: () => names,
+        findBundles: async () => {
+          probes++;
+          return [];
+        },
+      }),
+      async (report) => {
+        if (fail) throw new Error("offline");
+        sent.push(report.labels.filter((x) => x.startsWith("key:")));
+      },
+    );
+    await Promise.all([update(), update()]);
+    const first = probes;
+    expect(first).toBeGreaterThan(0);
+    names = ["relay", "runner"];
+    await update();
+    expect(probes).toBe(first);
+    names.push("demo");
+    fail = true;
+    await expect(update()).rejects.toThrow("offline");
+    fail = false;
+    await update();
+    await update();
+    names = [];
+    await update();
+    expect(sent).toEqual([[], ["key:demo"], []]);
+  });
   it("別の設定を使うときは既定の API 鍵の名前や SDK 設定を調べない", async () => {
     const folders: string[] = [];
     const report = await probeHost(

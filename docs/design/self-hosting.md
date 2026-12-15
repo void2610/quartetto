@@ -46,7 +46,7 @@
   --auth-env ANTHROPIC_AUTH_TOKEN
 ```
 
-実行する端末では同じ ID を指定し、ファイルまたはシークレット管理ツールの出力を標準入力から渡す。値は `connection.json` の隣の `providers/<ID>` に権限 `0600` で保存する。更新時だけ `--replace` を指定する。コマンドの引数や Hub に API キーは渡さない。
+実行する端末では同じ ID を指定し、ファイルまたはシークレット管理ツールの出力を標準入力から渡す。値は `connection.json` の隣の `providers/<ID>` に権限 `0600` で保存する。更新時だけ `--replace` を指定する。稼働中の Relay は 20 秒おきに名前の追加・削除を確認し、変更があるときに Hub に報告する。同じ名前での鍵の更新は次の起動時に反映される。コマンドの引数や Hub に API キーは渡さない。
 
 ```sh
 ./quartetto provider put example-api < /path/to/key
