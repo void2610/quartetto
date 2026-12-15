@@ -17,6 +17,24 @@ function deps(over: Partial<HostProbeDeps>): HostProbeDeps {
 }
 
 describe("台の報告", () => {
+  it("別の設定を使うときは既定の API 鍵の名前や SDK 設定を調べない", async () => {
+    const folders: string[] = [];
+    const report = await probeHost(
+      deps({
+        env: { QT_CONNECTION_FILE: "/home/u/test instance/connection.json" },
+        listFiles: (dir) => {
+          folders.push(dir);
+          return dir.endsWith("/providers") ? ["demo"] : [];
+        },
+        readText: (path) => {
+          if (path.includes("claude-sdk-chat")) throw new Error("既定の設定");
+          return null;
+        },
+      }),
+    );
+    expect(folders).toEqual(["/home/u/test instance/providers", "/home/u/test instance/keys"]);
+    expect(report.labels.filter((name) => name.startsWith("key:"))).toEqual(["key:demo"]);
+  });
   it("claude-sdk-chat の設定に API キーがあれば key:anthropic-api を付け、鍵の値は載せない", async () => {
     const key = "sk-test-value";
     const withKey = await probeHost(

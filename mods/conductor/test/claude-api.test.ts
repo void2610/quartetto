@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { workerConfigProblems } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
@@ -221,6 +225,42 @@ describe("claude-api アダプター", () => {
     ).rejects.toThrow("api_key_file");
   });
 
+  it("作業ホストで選んだ設定の中だけで API 鍵を探す", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeApiAdapter(caps).start(providerCtx("ANTHROPIC_AUTH_TOKEN"), "test", {
+      model: "sonnet",
+    });
+    const shell = decodedLaunch(scripts).match(/KEY=\$\((qt_config_dir=.+?fi)\)/)?.[1];
+    if (!shell) throw new Error("鍵の解決処理がありません");
+    const home = mkdtempSync(join(tmpdir(), "qt api-"));
+    try {
+      const base = join(home, "other profile");
+      for (const dir of [
+        join(home, ".config/quartetto/providers"),
+        join(base, "providers"),
+        join(base, "keys"),
+      ])
+        mkdirSync(dir, { recursive: true });
+      writeFileSync(join(home, ".config/quartetto/providers/provider-a"), "wrong");
+      const read = () =>
+        execFileSync("/bin/sh", ["-c", shell], {
+          env: {
+            HOME: home,
+            QT_CONNECTION_FILE: join(base, "connection.json"),
+            PATH: "/bin:/usr/bin",
+          },
+          stdio: ["ignore", "pipe", "ignore"],
+        }).toString();
+      expect(read).toThrow();
+      writeFileSync(join(base, "keys/provider-a"), "legacy");
+      expect(read()).toBe("legacy");
+      writeFileSync(join(base, "providers/provider-a"), "correct");
+      expect(read()).toBe("correct");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("base_url のある行は提供元へつなぎ、鍵・モデル・余分な通信の止めを渡して Anthropic の鍵を残さない", async () => {
     const { caps, scripts } = fakeCaps();
     const out = await createClaudeApiAdapter(caps).start(
@@ -230,8 +270,10 @@ describe("claude-api アダプター", () => {
     );
     const run = decodedLaunch(scripts);
     // 鍵はファイルの中身そのもの (claude-sdk-chat の設定ではないので plutil を使わない)
-    expect(run).toContain("tr -d '[:space:]' < \"$HOME\"/'.config/quartetto/keys/provider-a'");
-    expect(run).toContain(".config/quartetto/providers/provider-a");
+    expect(run).toContain("tr -d '[:space:]' < \"$qt_config_dir/keys/provider-a\"");
+    expect(run).toContain("$qt_config_dir/providers/provider-a");
+    expect(run).toContain("QT_CONNECTION_FILE:-");
+    expect(run).toContain("XDG_CONFIG_HOME:-");
     expect(run).not.toContain("plutil");
     expect(run).toContain(
       "unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL",

@@ -125,3 +125,7 @@ qt-connection check request
 `check` は Hub が認証した用途とホスト設定を照合する。CLI のインストール状態や接続先の Worker の稼働状況は検査しない。`export` は招待の情報も含めない。Nix でビルドした実行ファイルを使わない場合は `qt-connection` を `pnpm -s qt:connection` に読み替える。
 
 Hub が `Idempotency-Key` で保存する POST の応答は、認証の種類・鍵 ID（共通の Relay トークンはホスト）・リクエストのパスごとに分ける。同じキーで再試行できる範囲は同じ認証元と同じ操作に限る。鍵の平文を返す API はこのキャッシュを使わない。
+
+### 提供元の鍵と接続先の分離
+
+ファイル名で指定した API 鍵は、実行先で使う `connection.json` と同じディレクトリの `providers/`、次に `keys/` から読む。接続先ごとに別のディレクトリを使う。Relay が通知するのは鍵の名前だけで、既定の `~/.config/quartetto` を使うときに限り Claude SDK Chat の設定も確認する。絶対パスや `~/` で始まる明示的な参照は、接続先の切り替えにかかわらず指定されたファイルを使う。

@@ -16,7 +16,12 @@ import {
 import { WORKER_PROFILES, type WorkerKind } from "@quartetto/core/pure/worker-profile";
 import { encodeBase64Utf8 } from "../base64.js";
 import type { Caps } from "../caps.js";
-import { runShellOnHost, shellQuote, shellQuoteHomePath } from "../host-shell.js";
+import {
+  connectionFileShell,
+  runShellOnHost,
+  shellQuote,
+  shellQuoteHomePath,
+} from "../host-shell.js";
 import {
   CHANNEL_PROGRAM,
   type CliInputProtocol,
@@ -221,6 +226,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       `--stdout ${shellQuote(`${dir}/gui.log`)}`,
       `--stderr ${shellQuote(`${dir}/gui.log`)}`,
       GUI_PATH,
+      `--env "QT_CONNECTION_FILE=${connectionFileShell}"`,
       `-- /bin/sh ${shellQuote(`${dir}/run.sh`)}`,
       consoleLog,
     ].join(" ");
