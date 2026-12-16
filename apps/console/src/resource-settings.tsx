@@ -22,6 +22,29 @@ interface SettingsControls {
 
 const SETTINGS_MAX_CONCURRENCY = 99;
 
+export function SettingsSwitch({
+  label,
+  checked,
+  disabled,
+  onToggle,
+}: { label: string; checked: boolean; disabled?: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="exec-sw"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      <span className="exec-track">
+        <span className="exec-knob" />
+      </span>
+    </button>
+  );
+}
+
 export function SettingsMenu({
   name,
   enabled,
@@ -46,18 +69,11 @@ export function SettingsMenu({
       <div className="exec-menu-head">{name}</div>
       <div className="exec-mrw">
         <span className="exec-ml">有効</span>
-        <button
-          type="button"
-          className="exec-sw"
-          role="switch"
-          aria-checked={enabled}
-          aria-label={`${name} を有効にする`}
-          onClick={controls.onToggle}
-        >
-          <span className="exec-track">
-            <span className="exec-knob" />
-          </span>
-        </button>
+        <SettingsSwitch
+          label={`${name} を有効にする`}
+          checked={enabled}
+          onToggle={controls.onToggle}
+        />
       </div>
       {controls.primary &&
         (controls.primary.selected ? (
