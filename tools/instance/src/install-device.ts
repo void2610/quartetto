@@ -140,7 +140,7 @@ function target(env: Env, host: string, dir: string, role: keyof Programs) {
   return { def, api, state, current };
 }
 
-export function stopDevice(env: Env, hub: string) {
+export async function stopDevice(env: Env, hub: string) {
   const profile = readProfile(env);
   const runtime = runtimeDirectory(env);
   if (!runtime || !profile?.host || profile.hub_url !== connectionUrl(hub))
@@ -153,7 +153,7 @@ export function stopDevice(env: Env, hub: string) {
   const targets = roles
     .map((role) => target(env, host, dir, role))
     .filter((t) => t.current && !t.state.external);
-  for (const { api } of targets) api.stop();
+  for (const { api } of targets) await api.stop();
   return targets.map((t) => t.def.service);
 }
 
@@ -167,7 +167,7 @@ async function startPrograms(env: Env, host: string, dir: string, roles: (keyof 
       throw new Error(`${def.service} はシステム側で管理されています。そちらで更新してください`);
   }
   for (const { api, current, def } of targets) {
-    if (current && current !== def.text) api.stop();
+    if (current && current !== def.text) await api.stop();
     api.start();
   }
   const end = Date.now() + 25_000;
