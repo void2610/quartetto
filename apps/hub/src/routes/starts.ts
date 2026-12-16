@@ -7,12 +7,16 @@ import { canInterruptRunner, validRunnerTarget } from "@quartetto/core/pure/work
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
-import { verifyBearer } from "../auth.js";
 import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now } from "../db/helpers.js";
-import { grantRefusal, parseDuetGrant } from "../duet-grant.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
+import {
+  authenticateExternalClient,
+  externalClients,
+  externalRefusal,
+  externalStartId,
+} from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
 import {
   authorizedRunners,
@@ -123,7 +127,7 @@ const find = (db: D1Database, key: string) =>
 function view(row: Row | null) {
   if (!row) throw notFound("start");
   const input = JSON.parse(row.input) as z.infer<typeof request> & {
-    origin?: "conductor" | "duet";
+    origin?: "conductor" | "external";
     organizer_delivery?: "direct" | "redeem";
   };
   const { requester: _requester, ...rest } = row;
@@ -141,11 +145,13 @@ async function register(
   env: Env,
   input: z.infer<typeof request>,
   requester: string | null,
-  origin?: "duet",
+  origin?: "external",
 ) {
   const db = env.DB;
   const key = input.request_id;
-  // Duet の依頼は人間の発言の代わりに、人間が置いた許可で受けたことを依頼に残す。
+  if (!origin && key.startsWith("external-"))
+    throw new ApiError("validation_failed", "external- は外部受付の内部 ID に予約されています");
+  // 外部からの依頼には、人間の発言の代わりに設定された許可で受けたことを残す。
   const body = JSON.stringify(origin ? { ...input, origin } : input);
   const existing = (row: Row) => {
     if (row.input !== body || !visibleTo(row, requester))
@@ -205,119 +211,118 @@ async function register(
   return view(await find(db, key));
 }
 
-const DUET_BATCH = 8;
+const EXTERNAL_BATCH = 8;
+const externalOwner = (clientId: string) => `external:${clientId}`;
 
-/**
- * Duet の受付箱の行を、人間が置いた許可 (DUET_START_GRANT) の範囲でだけ起動依頼に移す。
- * 許可が無いときは、cron の呼び出し (refuseWithoutGrant) でだけ断り、Runner の取得では読まない。
- */
-export async function admitDuetStarts(env: Env, refuseWithoutGrant: boolean) {
+function parseExternalInput(value: unknown) {
+  const input = request.parse(value);
+  if (input.human_message_id)
+    throw new ApiError("validation_failed", "外部受付に human_message_id は書けません");
+  return input;
+}
+
+const readExternalBody = (body: string) => {
+  try {
+    return parseExternalInput(JSON.parse(body));
+  } catch {
+    return null;
+  }
+};
+
+export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean) {
   const db = env.DB;
-  const decision = parseDuetGrant(env.DUET_START_GRANT, Date.now());
-  if (!decision.ok && !refuseWithoutGrant) return 0;
+  const clients = externalClients(env.EXTERNAL_START_CLIENTS);
+  if (!clients.some((entry) => Date.parse(entry.expires_at) > Date.now()) && !refuseWithoutGrant)
+    return 0;
   const { results } = await db
     .prepare(
-      "SELECT id,input FROM duet_start_inbox WHERE status='pending' ORDER BY created_at,id LIMIT ?",
+      "SELECT client_id,request_id,input FROM external_start_inbox WHERE status='pending' ORDER BY created_at,client_id,request_id LIMIT ?",
     )
-    .bind(DUET_BATCH)
-    .all<{ id: string; input: string }>();
+    .bind(EXTERNAL_BATCH)
+    .all<{ client_id: string; request_id: string; input: string }>();
   let changed = 0;
   for (const row of results) {
+    const input = readExternalBody(row.input);
+    const client = clients.find((entry) => entry.id === row.client_id);
     let status: "accepted" | "refused" = "refused";
-    let reason: string | null = null;
     let taskId: string | null = null;
-    if (!decision.ok) reason = decision.reason;
+    let reason: string | null;
+    if (!input || input.request_id !== row.request_id) reason = "外部依頼の形式が不正です";
     else {
-      let value: unknown;
-      try {
-        value = JSON.parse(row.input);
-      } catch {
-        value = null;
-      }
-      const parsed = request.safeParse(value);
-      if (!parsed.success)
-        reason = `依頼の形式が不正です: ${[
-          ...new Set(parsed.error.issues.map((i) => i.path.join(".") || "(body)")),
-        ].join(", ")}`;
-      else if (parsed.data.request_id !== row.id)
-        reason = "request_id を受付箱の id と同じにしてください";
-      else if (parsed.data.human_message_id) reason = "Duet の依頼に human_message_id は書けません";
-      else {
-        const kind = parsed.data.kind ?? DEFAULT_RUNNER_KIND;
-        reason = grantRefusal(decision.grant, parsed.data.project_id, kind);
-        if (!reason) {
-          try {
-            taskId = (await register(env, parsed.data, "duet", "duet")).task_id;
-            status = "accepted";
-          } catch (err) {
-            if (!(err instanceof ApiError) || err.code === "internal") continue;
-            reason = err.message;
-          }
+      reason = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
+      if (!reason) {
+        try {
+          const key = await externalStartId(row.client_id, row.request_id);
+          taskId = (
+            await register(
+              env,
+              { ...input, request_id: key },
+              externalOwner(row.client_id),
+              "external",
+            )
+          ).task_id;
+          status = "accepted";
+        } catch (err) {
+          if (!(err instanceof ApiError) || err.code === "internal") continue;
+          reason = err.message;
         }
       }
     }
     const updated = await db
       .prepare(
-        "UPDATE duet_start_inbox SET status=?,reason=?,updated_at=? WHERE id=? AND status='pending'",
+        "UPDATE external_start_inbox SET status=?,reason=?,updated_at=? WHERE client_id=? AND request_id=? AND status='pending'",
       )
-      .bind(status, reason, now(), row.id)
+      .bind(status, reason, now(), row.client_id, row.request_id)
       .run();
     if (!updated.meta.changes) continue;
     changed++;
-    await addEvent(db, { taskId }, "start.duet", { inbox_id: row.id, status, reason });
+    await addEvent(db, { taskId }, "start.external", {
+      client_id: row.client_id,
+      request_id: row.request_id,
+      status,
+      reason,
+    });
   }
   return changed;
 }
 
-const duetId = z.string().regex(/^duet-[a-zA-Z0-9_-]{1,91}$/);
-
-function duetInput(body: unknown) {
-  const input = request.parse(body);
-  duetId.parse(input.request_id);
-  if (input.human_message_id)
-    throw new ApiError("validation_failed", "Duet の依頼に human_message_id は書けません");
-  return input;
-}
-
-export function duetStartRoutes() {
+export function externalStartRoutes() {
   const app = new Hono<{ Bindings: Env }>();
   const auth = async (env: Env, header: string | undefined) => {
-    if (!env.DUET_START_TOKEN || !(await verifyBearer(header, env.DUET_START_TOKEN)))
-      throw new ApiError("unauthorized", "Duet の依頼用の鍵が必要です");
-    const decision = parseDuetGrant(env.DUET_START_GRANT, Date.now());
-    if (!decision.ok) throw new ApiError("forbidden", decision.reason);
-    return decision.grant;
+    const client = await authenticateExternalClient(env.EXTERNAL_START_CLIENTS, header);
+    if (!client) throw new ApiError("unauthorized", "外部依頼用の鍵が必要です");
+    if (Date.parse(client.expires_at) <= Date.now())
+      throw new ApiError("forbidden", "外部クライアントの許可が期限切れです");
+    return client;
   };
-
   app.post(
-    "/duet/starts",
+    "/external/starts",
     bodyLimit({
       maxSize: 16384,
       onError: () => {
-        throw new ApiError("payload_too_large", "Duet の依頼は 16 KiB 以下にしてください");
+        throw new ApiError("payload_too_large", "外部依頼は 16 KiB 以下にしてください");
       },
     }),
     async (c) => {
-      const grant = await auth(c.env, c.req.header("Authorization"));
+      const client = await auth(c.env, c.req.header("Authorization"));
       const body: unknown = await c.req.json().catch(() => {
-        throw new ApiError("validation_failed", "Duet の依頼は JSON にしてください");
+        throw new ApiError("validation_failed", "外部依頼は JSON にしてください");
       });
-      const input = duetInput(body);
-      const refusal = grantRefusal(grant, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
+      const input = parseExternalInput(body);
+      const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
       if (refusal) throw new ApiError("forbidden", refusal);
-
       const db = c.env.DB;
       const serialized = JSON.stringify(input);
       const at = now();
       await db
         .prepare(
-          "INSERT INTO duet_start_inbox(id,input,status,created_at,updated_at) VALUES (?,?,'pending',?,?) ON CONFLICT(id) DO NOTHING",
+          "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
         )
-        .bind(input.request_id, serialized, at, at)
+        .bind(client.id, input.request_id, serialized, at, at)
         .run();
       const row = await db
-        .prepare("SELECT input,status FROM duet_start_inbox WHERE id=?")
-        .bind(input.request_id)
+        .prepare("SELECT input,status FROM external_start_inbox WHERE client_id=? AND request_id=?")
+        .bind(client.id, input.request_id)
         .first<{ input: string; status: string }>();
       if (row?.input !== serialized)
         throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
@@ -325,27 +330,30 @@ export function duetStartRoutes() {
     },
   );
 
-  app.get("/duet/starts/:key", async (c) => {
-    const grant = await auth(c.env, c.req.header("Authorization"));
-    const key = duetId.parse(c.req.param("key"));
+  app.get("/external/starts/:key", async (c) => {
+    const client = await auth(c.env, c.req.header("Authorization"));
+    const key = id.parse(c.req.param("key"));
     const row = await c.env.DB.prepare(
-      "SELECT input,status,reason FROM duet_start_inbox WHERE id=?",
+      "SELECT input,status,reason FROM external_start_inbox WHERE client_id=? AND request_id=?",
     )
-      .bind(key)
+      .bind(client.id, key)
       .first<{ input: string; status: string; reason: string | null }>();
-    if (!row) throw notFound("start");
-    const input = request.safeParse(JSON.parse(row.input));
+    const input = row ? readExternalBody(row.input) : null;
     if (
-      !input.success ||
-      grantRefusal(grant, input.data.project_id, input.data.kind ?? DEFAULT_RUNNER_KIND)
+      !row ||
+      !input ||
+      externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND)
     )
       throw notFound("start");
-    const start = row.status === "accepted" ? await find(c.env.DB, key) : null;
+    const start =
+      row.status === "accepted"
+        ? await find(c.env.DB, await externalStartId(client.id, key))
+        : null;
     return c.json({
       request_id: key,
       status: row.status,
       reason: row.reason,
-      worker_status: start?.requester === "duet" ? start.status : null,
+      worker_status: start?.requester === externalOwner(client.id) ? start.status : null,
     });
   });
   return app;
@@ -754,8 +762,8 @@ export function startRoutes() {
   });
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
-    // 許可がある間だけ、Runner の取得のたびに受付箱を移す。許可が無ければ受付箱を読まない。
-    if (c.env.DUET_START_GRANT) await admitDuetStarts(c.env, false);
+    // 許可が設定されている場合だけ、Runner の取得時に外部受付を確認する。
+    if (c.env.EXTERNAL_START_CLIENTS) await admitExternalStarts(c.env, false);
     const kinds = JSON.stringify(supported(c.req.query("kinds")));
     // 設定を失っても担当済みの作業と未送信の終了報告は同じホストに残る。
     const assigned = c.req.query("assigned") === "all";

@@ -12,7 +12,7 @@ Console はタスク見出しの「いま」に起動待ちの理由、起動中
 
 ## Hub の責務
 
-- `POST /v1/starts` は `request_id` と入力を保存し、同じトランザクションでタスクを作る。同じ内容を再送すると既存の状態を返す。ID が同じで内容が違う場合は 409 を返す。Quartetto 自身の改善を除き、人間の発言を示す `human_message_id` が必要。人間が置いた許可で受ける [Claude Duet の依頼](#claude-duet-から依頼する) は受付箱から入る。
+- `POST /v1/starts` は `request_id` と入力を保存し、同じトランザクションでタスクを作る。同じ内容を再送すると既存の状態を返す。ID が同じで内容が違う場合は 409 を返す。Quartetto 自身の改善を除き、人間の発言を示す `human_message_id` が必要。管理者が許可した [外部クライアントの依頼](#外部クライアントから依頼する) は専用の受付箱から入る。
 - `GET /v1/starts/:id` は起動状態、タスクの状態、待機・失敗の理由、Worker の参照、終了結果を返す。`finished` は報告を受け取った状態。タスクの完了は [タスクの状態遷移](task-state.md) に従い、成果物や検収が必要な場合がある。
 - `GET /v1/runner/:host/poll` で自ホストが所有する実行とキューの先頭を調べる。起動権は `POST /v1/runner/:host/:id/claim` が返した `start` に限る。候補、要求能力、容量、プロジェクト排他は通常の lease と同じ判定を使う。Runner は同じ作業場所の二重使用を避けるため同一ホスト・同一プロジェクトを専有する。待機中は理由を保存し、別の依頼にも順番を回す。
 - `kinds` はこのホストで起動できる種類を表す。`assigned=all` を付けた Runner は、設定が欠けていても自分が担当する依頼をすべて照合する。起動前なら失敗理由を保存して予約を返す。実行中は担当を保持し、設定が戻ったら同じ実行先の監視を続ける。担当が未定の依頼は起動できる Runner だけに渡す。
@@ -40,17 +40,27 @@ JSON
 pnpm -s qt:request status readme-review-01
 ```
 
-### Claude Duet から依頼する
+### 外部クライアントから依頼する
 
-Duet には Hub の共通鍵や Cloudflare の API トークンを渡さない。人間が Duet 専用に生成した鍵を Hub 側の `DUET_START_TOKEN` と Duet のシークレット管理先の両方に設定する。Quartetto は Duet 側には設定しない。鍵はコマンドの引数や依頼本文に含めず、Hub 側の登録は `./quartetto wrangler hub secret put DUET_START_TOKEN` の入力欄で行う。
+外部クライアントには Hub の共通鍵や D1・Cloudflare の管理権限を渡さない。管理者はクライアントごとに新しい 32 バイトの鍵を生成し、パディングなしの Base64url（43 文字）に変換して、クライアントのシークレット管理先に登録する。Hub には平文を渡さず、43 文字の鍵の SHA-256（小文字 16 進数）のみを許可設定に入れる。Quartetto は外部サービス側の鍵を自動設定しない。
 
-人間が置く `DUET_START_GRANT` が、起動してよいプロジェクト ID（`"*"` ですべて）、Worker の種類、期限を決める。たとえば `{"projects":["strix"],"kinds":["muse"],"expires_at":"2027-01-31T00:00:00Z"}` を `./quartetto wrangler hub secret put DUET_START_GRANT` の入力欄から登録する。Duet の鍵で許可は変更できない。
+Hub の `EXTERNAL_START_CLIENTS` は次の項目を備えた JSON 配列。 `./quartetto wrangler hub secret put EXTERNAL_START_CLIENTS` の入力欄から登録する。鍵の平文はコマンドの引数・ログ・依頼本文・バージョン管理に残さない。
 
-Duet は専用鍵を Authorization ヘッダーに付けて `POST /v1/duet/starts` に送る。本文は `POST /v1/starts` と同じ JSON で、`request_id` を `duet-` で始め、`human_message_id` は書かない。認証と許可の照合を通過した依頼だけを Hub が内部の D1 受付箱に登録する（202）。同じ ID と本文の再送は同じ依頼を返し、本文が異なれば 409 を返す。
+| 項目 | 役割 |
+|---|---|
+| `id` | 一意で固定のクライアント ID |
+| `token_sha256` | クライアント専用鍵の SHA-256。一意の 64 文字 |
+| `projects` | 許可する明示的なプロジェクト ID の配列 |
+| `kinds` | 許可する Worker の種類の配列 |
+| `expires_at` | 許可の終了時刻（UTC の ISO 8601） |
 
-Hub は Runner の取得時と定期処理で受付箱を読み、その時点でも許可の範囲にあるものだけを起動依頼に移す。出どころの `origin: "duet"` と結果を `start.duet` イベントに残す。Duet は同じ専用鍵で `GET /v1/duet/starts/:request_id` を使い、現在許可されている依頼の受付状態と Worker の状態を照会する。依頼の一覧や通常の起動・制御 API は使えない。
+クライアントは専用鍵を `Authorization: Bearer <鍵>` に付けて `POST /v1/external/starts` に送る。本文の JSON は通常の `POST /v1/starts` と同じだが、`request_id` はクライアント内で一意にし、`human_message_id` は書かない。許可された依頼だけを Hub が内部の D1 受付箱に登録する（202）。同じクライアント・ID・本文の再送は同じ依頼を返し、本文が異なれば 409 を返す。
 
-許可の取り下げには `./quartetto wrangler hub secret delete DUET_START_GRANT`、鍵の失効には同様に `DUET_START_TOKEN` の削除を使う。既に起動依頼へ移したものは、それだけでは止まらない。必要なものは `qt_exec_cancel` か Console で止める。
+Hub は Runner の取得時と定期処理で受付を処理し、その時点でも許可されているものだけを起動依頼に移す。起動依頼には `origin: "external"`、イベント `start.external` にはクライアント ID を残す。クライアント自身の有効な鍵で `GET /v1/external/starts/:request_id` を使うと、そのクライアントに所属し、現在の許可にも合う依頼の受付状態・Worker の状態だけを取得できる。一覧取得、一般の起動・制御 API、許可設定へのアクセスはできない。
+
+鍵を更新するときは同じクライアント ID でダイジェストを置き換える。取り下げるときはその登録を削除する。既に起動依頼へ移した分は登録の削除だけでは止まらない。必要な分は `qt_exec_cancel` か Console から止める。
+
+旧受付 API は廃止済み。旧設定を読み替えず、管理者が新しいクライアント登録を行う。0066 は旧受付で保留中の行を終了し、既に受理・拒否済みの行と実行履歴は維持する。
 
 ### Worker の指定
 
