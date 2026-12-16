@@ -11,6 +11,7 @@ import type {
   ConsoleMessageCreate,
 } from "./console-conversation.js";
 import type { GuardId } from "./guard-rules.js";
+import type { RunnerConsole } from "./runner-setup.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
 import type { InstructionInput, WorkerInstruction } from "./worker-instruction.js";
@@ -567,7 +568,7 @@ export interface ConsoleMediaRead {
   body: Uint8Array | null;
 }
 
-export interface ConsoleApiShape {
+export interface ConsoleApiShape extends RunnerConsole {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
   /** 確認事項の画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
