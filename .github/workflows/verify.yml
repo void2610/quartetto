@@ -1,5 +1,7 @@
-# G-11 の CI verify: Conductor が push した一時ブランチ verify/<sha> で pnpm verify を段ごとに走らせる。
+# G-11 の CI verify: Conductor が push した一時ブランチ verify/<sha> で pnpm verify の段を走らせる。
 # 結果は GitHub の webhook で Hub が sha ごとに記録し、G-11 は Hub の読み口だけを見る (GitHub API は叩かない)。
+# 段ごとに job を分けると各 job が分単位に切り上げて数えられ、pnpm install も段の数だけ走るので、
+# 1つの job の中の step に段を並べる。どの段で落ちたかは job のログの step 名で分かる。
 name: verify
 
 on:
@@ -15,82 +17,34 @@ permissions:
   contents: read
 
 jobs:
-  typecheck:
-    name: typecheck
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-
-  lint:
-    name: lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-
-  test:
-    name: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:verify
-
-  check-generated:
-    name: check-generated
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check:generated
-
-  check-private:
-    name: check-private
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # 語の一覧は repo に置けないので secret から渡す
-      - run: pnpm check:private
-        env:
-          QT_PRIVATE_WORDS: ${{ secrets.QT_PRIVATE_WORDS }}
-
   verify:
     name: verify
     runs-on: ubuntu-latest
-    needs: [typecheck, lint, test, check-generated, check-private]
+    timeout-minutes: 45
     steps:
-      - run: echo "pnpm verify の全段が通った"
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
+      # 1つの段が落ちても残りの段を走らせ、落ちた段をまとめて1回で分かるようにする
+      - name: typecheck
+        run: pnpm typecheck
+      - name: lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm lint
+      - name: test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm test:verify
+      - name: check-generated
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm check:generated
+      # 語の一覧は repo に置けないので secret から渡す
+      - name: check-private
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm check:private
+        env:
+          QT_PRIVATE_WORDS: ${{ secrets.QT_PRIVATE_WORDS }}
