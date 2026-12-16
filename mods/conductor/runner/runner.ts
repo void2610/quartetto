@@ -108,7 +108,8 @@ async function runPass(
   async function context(row: Start) {
     const ctx = await fetchLeaseContext(caps.fetch, hubUrl, row.lease_id, row.request_id);
     const self = await caps.selfHost?.();
-    const ssh = String(ctx.worker.config.ssh_host);
+    // エージェントの SSH 設定は Muse の操作先であり、lease の作業ホストとは別。
+    const ssh = String(ctx.host?.config?.ssh_host ?? "");
     const local = projectLocalOf(ctx.project.config, ssh);
     const binding = ctx.agent && isRunnerKind(ctx.agent.kind) ? bindings.get(ctx.agent.kind) : null;
     const hostless = !!binding?.thread && !ctx.host && ctx.lease.host_id === null;
