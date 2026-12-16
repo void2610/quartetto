@@ -46,9 +46,13 @@ it("他のホストに割り当てた Conductor は起動しない", async () =>
     return Response.json({ role, device: "desk", id: "dev_0123456789abcdef" });
   });
   vi.stubGlobal("fetch", fetch);
-  expect(await configured(env, profile, [])).toEqual(["relay"]);
+  expect(await configured(env, profile, [])).toEqual(["relay", "runner"]);
   await expect(configured(env, profile, ["conductor"])).rejects.toThrow("割り当て");
-  await expect(configured(env, profile, ["runner"])).rejects.toThrow("端末鍵");
+  expect(await configured(env, profile, ["runner"])).toEqual(["runner"]);
+  expect(await configured(env, profile, ["relay"])).toEqual(["relay"]);
+  await expect(configured(env, { ...profile, token_files: {} }, ["runner"])).rejects.toThrow(
+    "端末鍵",
+  );
   expect(() => conductorCommand(env, false)).toThrow("origin");
 });
 
@@ -65,7 +69,7 @@ it("見回りだけを起動でき、既定では Conductor と同じ場所で�
     return Response.json({ role, device: "desk", id: "dev_0123456789abcdef" });
   });
   expect(await configured(env, profile, ["monitor"])).toEqual(["monitor"]);
-  expect(await configured(env, profile, [])).toEqual(["relay", "monitor", "conductor"]);
+  expect(await configured(env, profile, [])).toEqual(["relay", "runner", "monitor", "conductor"]);
 });
 
 it("別の鍵やホストが環境にあれば Hub に送らない", async () => {

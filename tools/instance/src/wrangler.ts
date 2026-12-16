@@ -4,6 +4,7 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivate } from "@quartetto/connection/profile";
 import { type Env, type Instance, paths, readAdmin, readInstance, root } from "./config.js";
+import { withDistribution } from "./distribution.js";
 
 export type Surface = "hub" | "console";
 export const appDir = (app: Surface) => join(root, "apps", app);
@@ -106,7 +107,17 @@ export async function withWorker<T>(
   const file = join(dir, `wrangler.instance.${randomUUID()}.toml`);
   return temporary(file, workerConfig(config, target, { dry }), async (path) => {
     const execute = command(dir, { ...env, CLOUDFLARE_ACCOUNT_ID: config.cloudflare?.account_id });
-    return run((args, capture) => execute([...args, "--config", path], capture));
+    return run((args, capture) => {
+      if (target !== "hub" || !["deploy", "dev"].includes(args[0] ?? ""))
+        return execute([...args, "--config", path], capture);
+      return withDistribution(env, config, (fragment) =>
+        temporary(
+          join(dir, `wrangler.instance.${randomUUID()}.toml`),
+          workerConfig(config, target, { dry }) + fragment,
+          (conf) => execute([...args, "--config", conf], capture),
+        ),
+      );
+    });
   });
 }
 
@@ -134,19 +145,28 @@ export async function localHub(env: Env, migrateOnly = false) {
   const vars = `HUB_TOKEN=${readAdmin(env)}\nSTART_RUNNER_HOST=${config.host}\n`;
   const file = join(dir, "private", `dev.${randomUUID()}.env`);
   const port = new URL(config.hub_url).port;
-  await temporary(file, vars, (path) =>
-    run([
-      "dev",
-      "--local",
-      "--name",
-      localService(env, "hub"),
-      "--ip",
-      "127.0.0.1",
-      "--port",
-      port,
-      "--env-file",
-      path,
-      ...persist,
-    ]),
+  await withDistribution(env, config, (fragment) =>
+    temporary(
+      join(appDir("hub"), `wrangler.instance.${randomUUID()}.toml`),
+      templateFor("hub").render() + fragment,
+      (conf) =>
+        temporary(file, vars, (path) =>
+          run([
+            "dev",
+            "--config",
+            conf,
+            "--local",
+            "--name",
+            localService(env, "hub"),
+            "--ip",
+            "127.0.0.1",
+            "--port",
+            port,
+            "--env-file",
+            path,
+            ...persist,
+          ]),
+        ),
+    ),
   );
 }

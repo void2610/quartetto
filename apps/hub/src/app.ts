@@ -37,6 +37,7 @@ import { startRoutes } from "./routes/starts.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { instructionRoutes } from "./routes/worker-instructions.js";
+import { distribution } from "./runner-invitations.js";
 
 export const HUB_VERSION = "0.1.0";
 
@@ -64,6 +65,38 @@ export function createApp(): HubApp {
     }
     console.error(err);
     return c.json({ error: { code: "internal", message: "internal error", details: {} } }, 500);
+  });
+
+  app.get("/install", (c) => {
+    const { hub_url } = distribution(c.env);
+    return c.text(
+      `#!/bin/sh
+set -eu
+umask 077
+if ! command -v node >/dev/null 2>&1 || ! node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(Number(a<22 || a===22 && b<16))'; then
+  echo "この端末には Node.js 22.16 以上が必要です。Node.js 24 を推奨します。" >&2
+  exit 1
+fi
+tmp=$(mktemp -d)
+trap 'rm -f "$tmp/install.mjs"; rmdir "$tmp"' EXIT
+curl -fsS "${hub_url}/v1/connections/bootstrap" -o "$tmp/install.mjs"
+node "$tmp/install.mjs" "${hub_url}" "$@"
+`,
+      200,
+      { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+    );
+  });
+  app.get("/v1/connections/bootstrap", async (c) => {
+    const { assets } = distribution(c.env);
+    const file = await assets.fetch("https://runner.invalid/install.mjs");
+    if (!file.ok) throw new ApiError("internal", "インストーラーがありません");
+    return new Response(file.body, {
+      headers: {
+        "Cache-Control": "no-store",
+        "Content-Type": "text/javascript; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   });
 
   // GET /v1/health だけは認証なし (H-03)

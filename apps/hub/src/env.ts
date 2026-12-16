@@ -5,6 +5,9 @@ export interface Env {
   HUB_TOKEN?: string;
   CONNECTION_INVITES?: string;
   START_RUNNER_HOST?: string;
+  RUNNER_HUB_URL?: string;
+  RUNNER_REPOSITORY?: string;
+  RUNNER_BUNDLE?: Pick<Fetcher, "fetch">;
   START_REQUEST_TOKEN?: string;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
