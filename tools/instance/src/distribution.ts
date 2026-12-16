@@ -25,13 +25,14 @@ async function bundle(source: string) {
 }
 
 export async function buildDistribution(dir: string) {
-  const [installer, runner, relay] = await Promise.all([
+  const [installer, runner, relay, gui] = await Promise.all([
     bundle("tools/instance/src/install-entry.ts"),
     bundle("mods/conductor/runner/main.ts"),
     bundle("tools/relay-agent/src/cli.ts"),
+    bundle("tools/qt-gui-run/src/cli.ts"),
   ]);
   writeFileSync(join(dir, "install.mjs"), installer, { mode: 0o600 });
-  writeFileSync(join(dir, "client.json"), JSON.stringify({ runner, relay }), { mode: 0o600 });
+  writeFileSync(join(dir, "client.json"), JSON.stringify({ runner, relay, gui }), { mode: 0o600 });
 }
 
 export async function withDistribution<T>(

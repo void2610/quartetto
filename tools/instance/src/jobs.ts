@@ -90,6 +90,7 @@ export function job(
   const variables = {
     ...jobEnvironment(env, host, distribution),
     QT_SERVICE_NAME: service,
+    ...(distribution && env.QT_CLIENT_VERSION ? { QT_CLIENT_VERSION: env.QT_CLIENT_VERSION } : {}),
     ...(service === "runner" && env.QT_MUSE_CONTROL_HOST
       ? { QT_MUSE_CONTROL_HOST: env.QT_MUSE_CONTROL_HOST }
       : {}),

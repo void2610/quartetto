@@ -67,9 +67,16 @@ export async function runnerBundle(env: Env, token: string) {
   } else {
     host = (await checkCode(env.DB, token)).host;
   }
+  const busy =
+    existing &&
+    !!(await env.DB.prepare(
+      "SELECT 1 FROM worker_starts WHERE host_id=? AND status IN ('queued','starting','running','held') LIMIT 1",
+    )
+      .bind(host)
+      .first());
   const res = await assets.fetch("https://runner.invalid/client.json");
   if (!res.ok) throw new ApiError("internal", "インストーラーを読み込めません");
-  return { host, repository, existing, files: await res.json() };
+  return { host, repository, existing, busy, files: await res.json() };
 }
 
 const key = z.string().regex(/^[a-f0-9]{64}$/);

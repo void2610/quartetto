@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { checkServiceManager, installDevice } from "./install-device.js";
+import { checkServiceManager, installDevice, stopDevice } from "./install-device.js";
 
 function ask(label: string, hidden = false) {
   process.stderr.write(label);
@@ -20,15 +20,26 @@ function ask(label: string, hidden = false) {
 
 try {
   checkServiceManager();
-  const result = await installDevice({
-    env: process.env,
-    hub: process.argv[2] ?? "",
-    code: () => ask("Console に表示された参加コードを貼り付けてください　", true),
-    chooseRoot: () => ask("作業リポジトリの親フォルダ（Enter で ~/src）　") || "~/src",
-  });
-  console.log(
-    `${result.host} が Hub に接続しました。Console の「リソース」でタスクの実行と作業フォルダを確認できます。`,
-  );
+  const [hub = "", ...args] = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--stop") {
+    const roles = stopDevice(process.env, hub);
+    console.log(
+      roles.length
+        ? `${roles.join("、")} の自動起動を解除しました。端末の設定と鍵は残ります。`
+        : "この方法で起動したサービスはありません。",
+    );
+  } else {
+    if (args.length) throw new Error("指定できるオプションは --stop です");
+    const result = await installDevice({
+      env: process.env,
+      hub,
+      code: () => ask("Console に表示された参加コードを貼り付けてください　", true),
+      chooseRoot: () => ask("作業リポジトリの親フォルダ（Enter で ~/src）　") || "~/src",
+    });
+    console.log(
+      `${result.host} が Hub に接続しました。Console の「リソース」でタスクの実行と作業フォルダを確認できます。`,
+    );
+  }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "端末を登録できませんでした");
   process.exitCode = 1;
