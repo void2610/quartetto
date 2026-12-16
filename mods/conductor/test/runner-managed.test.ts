@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -110,4 +111,17 @@ it("承認待ちで鍵を作り直さず、中継に秘密を渡さずに検査�
   } finally {
     hub.close();
   }
+});
+
+it("同じ場所のフォルダと Git の作業コピーを区別し、リポジトリが配置されたら利用できる", async () => {
+  const root = fresh();
+  const plan = {
+    enabled: true,
+    root,
+    projects: { files: root, source: root },
+    repositories: ["source"],
+  };
+  expect((await checkWorkspaces(plan, false)).projects).toEqual({ files: "ok", source: "not_git" });
+  execFileSync("git", ["init", "-q", root]);
+  expect((await checkWorkspaces(plan, false)).projects).toEqual({ files: "ok", source: "ok" });
 });

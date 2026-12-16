@@ -164,11 +164,14 @@ export async function runnerPlan(env: Env, key: ConnectionKey) {
     const { results } = await db
       .prepare("SELECT id,config,repo FROM projects WHERE status!='archived' ORDER BY id")
       .all<{ id: string; config: string; repo: string | null }>();
+    plan.repositories = [];
     for (const project of results) {
       const pc = parseJson<Record<string, unknown>>(project.config, {});
       const path = workspaceFor({ id: host, config }, { repo: project.repo, config: pc });
-      if (path) plan.projects[project.id] = path;
-      else if (!project.repo && !pc.local && plan.root) plan.projects[project.id] = plan.root;
+      if (path) {
+        plan.projects[project.id] = path;
+        if (project.repo) plan.repositories.push(project.id);
+      } else if (!project.repo && !pc.local && plan.root) plan.projects[project.id] = plan.root;
     }
   }
   return {

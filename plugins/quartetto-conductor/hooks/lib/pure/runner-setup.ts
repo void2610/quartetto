@@ -6,6 +6,8 @@ export const WORKSPACE_CHECKS = [
   "timeout",
   "invalid",
   "read_only",
+  "not_git",
+  "git_unavailable",
   "unavailable",
 ] as const;
 export type WorkspaceCheck = (typeof WORKSPACE_CHECKS)[number];
@@ -14,6 +16,7 @@ export interface RunnerPlan {
   enabled: boolean;
   root: string;
   projects: Record<string, string>;
+  repositories?: string[];
 }
 
 export interface RunnerHealth {
@@ -51,6 +54,8 @@ export function workspaceProblem(status: WorkspaceCheck) {
     timeout: "フォルダが応答しません。端末に許可の確認が出ていないか確認してください",
     invalid: "フォルダの指定を確認してください",
     read_only: "フォルダに書き込めません",
+    not_git: "Git の作業コピーを確認できません",
+    git_unavailable: "この端末で Git を実行できません",
     unavailable: "フォルダを開けません",
   }[status];
 }
@@ -60,4 +65,11 @@ export interface WorkspaceChange {
   project: string | null;
   previous: string | null;
   path: string | null;
+}
+
+export interface RunnerConsole {
+  runnerDevices(): Promise<{ hub_url: string | null; devices: RunnerDevice[] }>;
+  changeRunner(input: RunnerChange): Promise<{ ok: boolean }>;
+  inviteRunner(host: string): Promise<RunnerInvitation>;
+  changeWorkspace(input: WorkspaceChange): Promise<{ ok: boolean }>;
 }

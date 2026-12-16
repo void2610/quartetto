@@ -215,6 +215,7 @@ it("端末ごとの作業先変更は古い確認結果だけを失効させ、�
   const plan = async () => (await call("connections/runner", key)).body;
   const initial = await plan();
   expect(initial.projects).toEqual({ one: "~/src/one", two: "~/src/two" });
+  expect(initial.repositories).toEqual(["one", "two"]);
   const report = {
     version: initial.version,
     health: { root: "ok", projects: { one: "ok", two: "ok" }, muse: false },
