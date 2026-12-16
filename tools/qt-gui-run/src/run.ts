@@ -84,9 +84,13 @@ export interface PlistSpec {
   restartOnFailure?: boolean;
 }
 
+export function plistArgument(value: string) {
+  return `    <string>${escapeXml(value)}</string>`;
+}
+
 /** LaunchAgent の plist を作る。1つのテンプレートリテラルで組み立てる */
 export function buildPlist(spec: PlistSpec): string {
-  const args = spec.programArguments.map((a) => `    <string>${escapeXml(a)}</string>`).join("\n");
+  const args = spec.programArguments.map(plistArgument).join("\n");
   const envEntries = Object.entries(spec.env ?? {})
     .map(([k, v]) => `    <key>${escapeXml(k)}</key><string>${escapeXml(v)}</string>`)
     .join("\n");

@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writePrivate } from "@quartetto/connection/profile";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type Execute, controller, installed, job, jobEnvironment } from "../src/jobs.js";
+import {
+  type Execute,
+  controller,
+  installed,
+  job,
+  jobEnvironment,
+  runsClient,
+} from "../src/jobs.js";
 
 import * as config from "../src/config.js";
 
@@ -39,6 +46,24 @@ function setup(platform: "darwin" | "linux") {
   };
   return { def, calls, api: controller(def, run) };
 }
+
+it.each(["darwin", "linux"] as const)(
+  "記号を含む配布先でも、登録済みの同じ実行ファイルだけを更新・停止できる %s",
+  (platform) => {
+    const dir = join(home, '配布先 "100%" & <個人>');
+    for (const role of ["runner", "relay"] as const) {
+      const path = join(dir, `${role}.mjs`);
+      const env = { HOME: home, PATH: path };
+      const def = job(env, platform, role, "desk", dir);
+      expect(runsClient(def.text, def.mac, path)).toBe(true);
+      expect(runsClient(def.text, def.mac, path.slice(0, -1))).toBe(false);
+      const other = job(env, platform, role, "desk", join(home, "別の場所"));
+      expect(runsClient(other.text, other.mac, path)).toBe(false);
+      const source = job(env, platform, role, "desk");
+      expect(runsClient(source.text, source.mac, path)).toBe(false);
+    }
+  },
+);
 
 it("Runner にだけ Muse の操作先を渡し、鍵の値は常駐定義に出さない", () => {
   const env = {
