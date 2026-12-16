@@ -3,7 +3,7 @@
 import { app } from "./app.js";
 import { handleDreamingScheduled } from "./dreaming.js";
 import { handleScheduled } from "./routes/github.js";
-import { admitDuetStarts } from "./routes/starts.js";
+import { admitExternalStarts } from "./routes/starts.js";
 
 export { RelayHub } from "./relay.js";
 export { ConsoleInbox } from "./console-inbox.js";
@@ -16,7 +16,7 @@ const scheduled = async (
 ): Promise<void> => {
   await handleScheduled(event, env as never, ctx);
   ctx.waitUntil(handleDreamingScheduled(env as never));
-  // Runner が止まっていても、許可の無い・切れた Duet の依頼は断って理由を残す。
-  ctx.waitUntil(admitDuetStarts(env as never, true).catch(() => undefined));
+  // Runner が止まっていても、許可の無い・切れた外部クライアントの依頼は断って理由を残す。
+  ctx.waitUntil(admitExternalStarts(env as never, true).catch(() => undefined));
 };
 export default { fetch: app.fetch, scheduled };

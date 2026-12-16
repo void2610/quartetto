@@ -33,7 +33,7 @@ import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
 import { relayAgentRoutes, relayRoutes } from "./routes/relay.js";
 import { sshRoutes } from "./routes/ssh.js";
-import { duetStartRoutes, startRoutes } from "./routes/starts.js";
+import { externalStartRoutes, startRoutes } from "./routes/starts.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { instructionRoutes } from "./routes/worker-instructions.js";
@@ -114,8 +114,20 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   githubV1.route("/", githubRoutes());
   app.route("/v1", githubV1);
 
-  // Duet の鍵は専用経路だけで受け付け、汎用の認証には渡さない。
-  app.route("/v1", duetStartRoutes());
+  // 旧経路では古い資格情報を受け付けず、受付の終了を明示する。
+  app.on(["GET", "POST"], ["/v1/duet/starts", "/v1/duet/starts/:key"], (c) =>
+    c.json(
+      {
+        error: {
+          code: "gone",
+          message: "旧受付は終了しました。/v1/external/starts を使用してください",
+        },
+      },
+      410,
+    ),
+  );
+  // 外部クライアントの鍵は専用経路だけで受け付ける。
+  app.route("/v1", externalStartRoutes());
 
   // FIX-32: relay トークンで入ったホストの記録。間引きの控えは createApp ごとに持つ
   const recordRelayAuth = createRelayAuthRecorder();
