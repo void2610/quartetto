@@ -128,6 +128,6 @@ it("実行中の端末を更新せず、別の接続先から常駐を解除し�
   );
   await expect(installDevice(options)).rejects.toThrow(/終了してから/);
   expect(options.start).not.toHaveBeenCalled();
-  expect(() => stopDevice(options.env, "https://other.example")).toThrow(/接続先/);
-  expect(stopDevice(options.env, hub)).toEqual([]);
+  await expect(stopDevice(options.env, "https://other.example")).rejects.toThrow(/接続先/);
+  expect(await stopDevice(options.env, hub)).toEqual([]);
 });

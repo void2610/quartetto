@@ -107,7 +107,7 @@ export async function services(
     return { def, api: controller(def) };
   });
   if (action === "stop") {
-    for (const { def, api } of jobs.reverse()) console.log(`${def.service}  ${api.stop()}`);
+    for (const { def, api } of jobs.reverse()) console.log(`${def.service}  ${await api.stop()}`);
     return;
   }
   if (action === "status") {

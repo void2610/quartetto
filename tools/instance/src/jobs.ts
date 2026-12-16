@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { executableDirectories } from "@quartetto/connection/executable";
 import { writePrivate } from "@quartetto/connection/profile";
 import {
@@ -214,11 +215,22 @@ export function controller(j: Job, run: Execute = execute) {
       }
       return "起動しました";
     },
-    stop() {
+    async stop() {
       const { registered, loaded } = inspect();
       if (!registered) return "未登録";
       if (j.mac) {
-        if (loaded) must("bootout", target);
+        if (loaded) {
+          must("bootout", target);
+          // launchctl はジョブを取り除く前に bootout から戻るため、同名の再登録を待たせる。
+          const deadline = Date.now() + 30_000;
+          while (state().loaded) {
+            if (Date.now() >= deadline)
+              throw new Error(
+                `${j.service} の終了を確認できません。時間を置いて再度お試しください`,
+              );
+            await delay(100);
+          }
+        }
       } else must("disable", "--now", name);
       unlinkSync(j.file);
       if (!j.mac) must("daemon-reload");

@@ -64,7 +64,7 @@ it("起動元のリポジトリを識別できるときだけ正規化した取�
   expect(jobEnvironment({ HOME: home }, "desk")).not.toHaveProperty("QT_WORKER_CHECKOUT");
 });
 
-it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り返せる %s", (platform) => {
+it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り返せる %s", async (platform) => {
   const { def, calls, api } = setup(platform);
   expect(def.text).not.toContain("secret-value");
   expect(def.text).toContain("QT_CONNECTION_FILE");
@@ -78,9 +78,9 @@ it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り�
   writePrivate(def.readyFile, "32", true);
   expect(api.inspect().ready).toBe(true);
   expect(api.start()).toBe("起動済み");
-  api.stop();
+  await api.stop();
   expect(existsSync(def.file)).toBe(false);
-  expect(api.stop()).toBe("未登録");
+  expect(await api.stop()).toBe("未登録");
   if (platform === "darwin") {
     expect(def.text).toContain("&amp;");
     expect(calls.filter((c) => c.includes("bootstrap"))).toHaveLength(1);
@@ -92,19 +92,19 @@ it.each(["darwin", "linux"] as const)("同じ設定で起動と停止を繰り�
   }
 });
 
-it("Nix や手編集の登録を起動・解除しない", () => {
+it("Nix や手編集の登録を起動・解除しない", async () => {
   const { def, api } = setup("darwin");
   if (!def.nix) throw new Error("nix");
   writePrivate(def.nix, "existing");
   expect(() => api.start()).toThrow("Nix");
-  expect(api.stop()).toBe("未登録");
+  expect(await api.stop()).toBe("未登録");
   expect(readFileSync(def.nix, "utf8")).toBe("existing");
   writePrivate(def.file, def.text);
   writeFileSync(def.file, def.text.replace("desk", "other"));
-  expect(() => api.stop()).toThrow("手動");
+  await expect(api.stop()).rejects.toThrow("手動");
   expect(existsSync(def.file)).toBe(true);
 });
-it("停止が失敗しても定義を残し、別の設定に干渉しない", () => {
+it("停止が失敗しても定義を残し、別の設定に干渉しない", async () => {
   const { def, api } = setup("linux");
   api.start();
   const other = job(
@@ -115,6 +115,29 @@ it("停止が失敗しても定義を残し、別の設定に干渉しない", (
   );
   expect(other.label).not.toBe(def.label);
   expect(installed(other)).toBe(false);
-  expect(() => controller(def, () => ({ ok: false, output: "" })).stop()).toThrow("disable");
+  await expect(controller(def, () => ({ ok: false, output: "" })).stop()).rejects.toThrow(
+    "disable",
+  );
   expect(installed(def)).toBe(true);
+});
+
+it("Mac が登録を外すまで定義を残し、終了直後に同じ識別子を再登録できる", async () => {
+  const { def } = setup("darwin");
+  writePrivate(def.file, def.text);
+  let pending = -1;
+  const api = controller(def, (_, args) => {
+    if (args.includes("bootout")) pending = 2;
+    if (args.includes("print")) {
+      const loaded = pending !== 0;
+      if (pending > 0) {
+        expect(installed(def)).toBe(true);
+        pending--;
+      }
+      return { ok: loaded, output: loaded ? "pid = 128" : "" };
+    }
+    return { ok: true, output: "" };
+  });
+  await api.stop();
+  expect(pending).toBe(0);
+  expect(api.start()).toBe("起動しました");
 });

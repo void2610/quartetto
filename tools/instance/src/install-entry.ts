@@ -22,7 +22,7 @@ try {
   checkServiceManager();
   const [hub = "", ...args] = process.argv.slice(2);
   if (args.length === 1 && args[0] === "--stop") {
-    const roles = stopDevice(process.env, hub);
+    const roles = await stopDevice(process.env, hub);
     console.log(
       roles.length
         ? `${roles.join("、")} の自動起動を解除しました。端末の設定と鍵は残ります。`
