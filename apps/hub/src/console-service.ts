@@ -63,7 +63,7 @@ export {
 export type ConductorPowerFn = ConsoleApiShape["conductorPower"];
 
 interface ConsoleOptions {
-  runners?: string[];
+  runners?: string[] | (() => Promise<import("./runner-hosts.js").RunnerSelection>);
   notifyInbox?: () => Promise<void>;
   waitInbox?: (timeoutMs: number) => Promise<boolean>;
   conductorPower?: ConductorPowerFn;

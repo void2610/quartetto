@@ -121,7 +121,7 @@ function runFailure(data: Record<string, unknown>): { failed: boolean; error: st
 
 export function memoryActions(
   db: D1Database,
-  runners: string[],
+  runners: string[] | (() => Promise<import("./runner-hosts.js").RunnerSelection>),
   notifyInbox?: () => Promise<void>,
 ) {
   // 左の一覧の件数は snapshot ごとに引くので、memory_reviews_status の索引だけで数える
@@ -190,7 +190,7 @@ export function memoryActions(
         .first<{ created_at: string; data: string }>(),
       organizerSettings(),
       // 担当の候補は GET /v1/candidates と同じ判定で、条件なしの組だけを見る
-      computeCandidates(db, [], "", runners),
+      computeCandidates(db, [], "", typeof runners === "function" ? await runners() : runners),
       nameMaps(),
     ]);
     const choices: ConsoleOrganizerChoice[] = candidates
@@ -266,7 +266,11 @@ export function memoryActions(
     input: OrganizerTriple,
   ): Promise<ConsoleOrganizerSettingsResult> => {
     try {
-      await putOrganizerSettings(db, input, runners);
+      await putOrganizerSettings(
+        db,
+        input,
+        typeof runners === "function" ? await runners() : runners,
+      );
     } catch (err) {
       if (err instanceof ApiError) return { ok: false, status: err.status, error: err.message };
       throw err;

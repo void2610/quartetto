@@ -44,7 +44,7 @@ function parseSettings(input: unknown): OrganizerSettings {
 export async function putOrganizerSettings(
   db: D1Database,
   input: unknown,
-  runners: string[],
+  runners: import("./runner-hosts.js").RunnerSelection,
 ): Promise<OrganizerSettings> {
   const settings = parseSettings(input);
   const isDefault = FIELDS.every((field) => settings[field] === null);

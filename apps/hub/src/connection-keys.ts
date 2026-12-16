@@ -11,7 +11,7 @@ import { sha256Hex } from "./auth.js";
 import { now } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
-import { runnerHosts } from "./runner-hosts.js";
+import { authorizedRunners } from "./runner-hosts.js";
 
 export interface ConnectionKey {
   kind: "connection_key";
@@ -31,7 +31,7 @@ function secret(prefix: string) {
 }
 async function validateDevice(env: Env, role: ConnectionRole, device: string) {
   const db = env.DB;
-  if (role === "runner" && !runnerHosts(env).includes(device))
+  if (role === "runner" && !(await authorizedRunners(env)).includes(device))
     throw new ApiError("validation_failed", "Runner の登録先とホスト ID が一致しません");
   if (
     (role === "relay" || role === "runner") &&
@@ -167,7 +167,7 @@ export function isStartRequest(method: string, path: string) {
 }
 
 async function runnerAllows(env: Env, device: string, req: Request) {
-  if (!runnerHosts(env).includes(device)) return false;
+  if (!(await authorizedRunners(env)).includes(device)) return false;
   const { pathname: path, searchParams } = new URL(req.url);
   if (path.startsWith(`/v1/runner/${device}/`)) return true;
   const owns = async (taskId: string | null, leaseId?: string) => {
@@ -256,6 +256,7 @@ export async function connectionAllows(env: Env, key: ConnectionKey, req: Reques
     case "relay":
       return false;
     case "runner":
+      if (path === "/v1/connections/runner" && ["GET", "POST"].includes(req.method)) return true;
       return runnerAllows(env, key.device, req);
     case "request":
       return isStartRequest(req.method, path);
