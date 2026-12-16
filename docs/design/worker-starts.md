@@ -12,7 +12,7 @@ Console はタスク見出しの「いま」に起動待ちの理由、起動中
 
 ## Hub の責務
 
-- `POST /v1/starts` は `request_id` と入力を保存し、同じトランザクションでタスクを作る。同じ内容を再送すると既存の状態を返す。ID が同じで内容が違う場合は 409 を返す。Quartetto 自身の改善を除き、人間の発言を示す `human_message_id` が必要。
+- `POST /v1/starts` は `request_id` と入力を保存し、同じトランザクションでタスクを作る。同じ内容を再送すると既存の状態を返す。ID が同じで内容が違う場合は 409 を返す。Quartetto 自身の改善を除き、人間の発言を示す `human_message_id` が必要。人間が置いた許可で受ける [Claude Duet の依頼](#claude-duet-から依頼する) は受付箱から入る。
 - `GET /v1/starts/:id` は起動状態、タスクの状態、待機・失敗の理由、Worker の参照、終了結果を返す。`finished` は報告を受け取った状態。タスクの完了は [タスクの状態遷移](task-state.md) に従い、成果物や検収が必要な場合がある。
 - `GET /v1/runner/:host/poll` で自ホストが所有する実行とキューの先頭を調べる。起動権は `POST /v1/runner/:host/:id/claim` が返した `start` に限る。候補、要求能力、容量、プロジェクト排他は通常の lease と同じ判定を使う。Runner は同じ作業場所の二重使用を避けるため同一ホスト・同一プロジェクトを専有する。待機中は理由を保存し、別の依頼にも順番を回す。
 - `kinds` はこのホストで起動できる種類を表す。`assigned=all` を付けた Runner は、設定が欠けていても自分が担当する依頼をすべて照合する。起動前なら失敗理由を保存して予約を返す。実行中は担当を保持し、設定が戻ったら同じ実行先の監視を続ける。担当が未定の依頼は起動できる Runner だけに渡す。
@@ -39,6 +39,26 @@ pnpm -s qt:request submit <<'JSON'
 JSON
 pnpm -s qt:request status readme-review-01
 ```
+
+### Claude Duet から依頼する
+
+Claude Duet は Hub の鍵を持たない。Cloudflare の接続から D1 の `duet_start_inbox`（`0065_duet_start_inbox.sql`）に行を書くだけで、起動は Hub が人間の置いた許可で判断する。許可は Hub のシークレット `DUET_START_GRANT` に人間が置く。Hub の API からは書けないので、Conductor や Duet が範囲を広げることはできない。
+
+```sh
+cd apps/hub
+echo '{"projects":["strix"],"kinds":["muse"],"expires_at":"2027-01-31T00:00:00Z"}' | ../../quartetto wrangler hub secret put DUET_START_GRANT
+```
+
+`projects` は起動してよいプロジェクト ID（`"*"` ですべて）、`kinds` は Worker の種類、`expires_at` は期限。取り下げるときは `../../quartetto wrangler hub secret delete DUET_START_GRANT` を実行する。取り下げても登録済みの起動依頼は残るので、`qt_exec_cancel` か Console で止める。
+
+Duet は `id` が `duet-` で始まる行を `status='pending'` で書き、`input` には `POST /v1/starts` と同じ本文を JSON で入れる。`request_id` は `id` と同じにし、`human_message_id` は書かない。
+
+```sql
+INSERT INTO duet_start_inbox(id,input,status,reason,created_at,updated_at) VALUES
+('duet-strix-check-01','{"request_id":"duet-strix-check-01","project_id":"strix","kind":"muse","goal":"…","acceptance":["…"]}','pending',NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+```
+
+許可がある間は Runner の取得のたびに、許可が無くても 10 分ごとの cron で、Hub が待ちの行を読む。許可の範囲の行は起動依頼に移して `accepted` にし、起動依頼の入力に `origin: "duet"` を残す。範囲の外や形式の誤りは `refused` にして `reason` に理由を書く。どちらも `start.duet` のイベントを残す。Duet はその後 `worker_starts` の同じ `request_id` から状態と結果を読む。
 
 ### Worker の指定
 
