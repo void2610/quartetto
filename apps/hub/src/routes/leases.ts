@@ -12,7 +12,7 @@ import {
   workerDispatchSchema,
   workerLabels,
 } from "@quartetto/core";
-import { agentPoolId, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
+import { agentPoolId, runsWithoutHost, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
 import { sharesConductorPool } from "@quartetto/core/pure/worker-guard";
 import {
@@ -144,7 +144,7 @@ const toPlacementAgent = (a: AgentRowFull): PlacementAgent => {
     config,
     enabled: a.enabled === 1,
     sort_order: a.sort_order,
-    hostless: typeof config.control_host === "string",
+    hostless: runsWithoutHost(a.kind, config),
   };
 };
 

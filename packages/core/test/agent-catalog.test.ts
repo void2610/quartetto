@@ -6,6 +6,7 @@ import {
   agentKindLabel,
   initialAgent,
   localAgentDefaults,
+  runsWithoutHost,
   usesApiProvider,
 } from "../src/pure/agent-catalog.js";
 import {
@@ -108,4 +109,16 @@ it("初期登録は実行に使う CLI とブラウザの操作先を区別す�
     } else expect(agent).toEqual(localAgentDefaults(kind));
   }
   expect(initialAgent("constructor", "desk")).toBeNull();
+});
+
+it("台なしで照らすかはプロファイルと設定の形で決め、種類の名前では決めない", () => {
+  for (const kind of AGENT_KINDS) {
+    const def = agentDefinition(kind);
+    const agent = initialAgent(kind, "desk");
+    const browser = def?.profile?.session === "browser";
+    expect(runsWithoutHost(kind, agent?.config ?? {})).toBe(browser);
+    // 旧来の台付きの設定 (操作先の指定が無い) は台に縛る
+    expect(runsWithoutHost(kind, { ssh_host: "desk", repo_root: "~/src" })).toBe(false);
+  }
+  expect(runsWithoutHost("constructor", { control_host: "desk" })).toBe(false);
 });
