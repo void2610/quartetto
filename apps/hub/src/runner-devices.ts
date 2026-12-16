@@ -151,10 +151,10 @@ export async function runnerPlan(env: Env, key: ConnectionKey) {
       .run();
   }
   const row = await db
-    .prepare(`SELECT n.enabled,h.config FROM runner_nodes n
+    .prepare(`SELECT n.enabled,n.revision,h.config FROM runner_nodes n
     JOIN hosts h ON h.id=n.host_id WHERE n.host_id=? AND n.key_id=? AND n.pending_hash IS NULL AND h.start='relay'`)
     .bind(host, key.id)
-    .first<{ enabled: number; config: string }>();
+    .first<{ enabled: number; config: string; revision: number }>();
   if (!row) throw notFound("Runner");
   const config = parseJson<Record<string, unknown>>(row.config, {});
   const plan: RunnerPlan = { enabled: !!row.enabled, root: "", projects: {} };
@@ -170,7 +170,11 @@ export async function runnerPlan(env: Env, key: ConnectionKey) {
       else if (!project.repo && !pc.local && plan.root) plan.projects[project.id] = plan.root;
     }
   }
-  return { ...plan, version: await sha256Hex(JSON.stringify(plan)) };
+  return {
+    ...plan,
+    revision: row.revision,
+    version: await sha256Hex(JSON.stringify([row.revision, plan])),
+  };
 }
 
 const check = z
@@ -196,8 +200,8 @@ export async function confirmRunner(env: Env, key: ConnectionKey, input: unknown
   )
     throw new ApiError("stale_base", "作業フォルダの設定が変わりました");
   const update = await env.DB.prepare(`UPDATE runner_nodes SET checked_at=?,health=?
-    WHERE host_id=? AND key_id=? AND enabled=1 AND EXISTS(SELECT 1 FROM connection_keys WHERE id=? AND revoked_at IS NULL)`)
-    .bind(now(), JSON.stringify(health), key.device, key.id, key.id)
+    WHERE host_id=? AND key_id=? AND revision=? AND enabled=1 AND EXISTS(SELECT 1 FROM connection_keys WHERE id=? AND revoked_at IS NULL)`)
+    .bind(now(), JSON.stringify(health), key.device, key.id, plan.revision, key.id)
     .run();
   if (!update.meta.changes) throw new ApiError("stale_base", "端末の設定が変わりました");
   return { ok: true };

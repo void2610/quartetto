@@ -54,3 +54,10 @@ export function workspaceProblem(status: WorkspaceCheck) {
     unavailable: "フォルダを開けません",
   }[status];
 }
+
+export interface WorkspaceChange {
+  host: string;
+  project: string | null;
+  previous: string | null;
+  path: string | null;
+}

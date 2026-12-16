@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { authorizedRunners, readyRunners, runnerHostFor } from "../src/runner-hosts.js";
+import { changeWorkspace } from "../src/workspace-settings.js";
 import { applyMigrations } from "./read-cost.js";
 
 const app = createApp();
@@ -181,4 +182,64 @@ it("参加コードは一度だけ引き換え、別ホストの上書きや平�
   const stale = await call("connections/runner-invite", "admin", { host: "expired" });
   await env.DB.prepare("UPDATE runner_invitations SET expires_at='2001-01-01T00:00:00Z'").run();
   expect((await get(stale.body.code)).status).toBe(401);
+});
+
+it("端末ごとの作業先変更は古い確認結果だけを失効させ、別端末の指定や対象制限を残す", async () => {
+  const host = "lab-path";
+  const relay = await add(host);
+  const key = token();
+  await call(`relay/${host}/runner`, relay.token, { key_hash: hash(key) });
+  const devices = (await call("connections/runners")).body;
+  const key_id = devices.find((row: { host: string }) => row.host === host).key_id;
+  expect((await call("connections/runners", "admin", { key_id, host, enabled: true })).status).toBe(
+    200,
+  );
+  for (const project of ["one", "two", "fixed"]) {
+    const extra =
+      project === "fixed"
+        ? { local: { host: "another", path: "~/other" } }
+        : { repo_paths: { another: "~/other/custom" } };
+    const result = await call(
+      `projects/${project}`,
+      "admin",
+      {
+        status: "active",
+        name: project,
+        repo: `owner/${project}`,
+        config: { ...extra, branch_policy: { mode: "pr", base: "main" }, default_requires: [] },
+      },
+      "PUT",
+    );
+    expect(result.status).toBe(200);
+  }
+  const plan = async () => (await call("connections/runner", key)).body;
+  const initial = await plan();
+  expect(initial.projects).toEqual({ one: "~/src/one", two: "~/src/two" });
+  const report = {
+    version: initial.version,
+    health: { root: "ok", projects: { one: "ok", two: "ok" }, muse: false },
+  };
+  expect((await call("connections/runner", key, report)).status).toBe(200);
+  const input = { host, project: "one", previous: null, path: "~/作業 フォルダ/別名" };
+  await expect(changeWorkspace(env.DB, { ...input, project: "fixed" })).rejects.toThrow(
+    "指定された端末",
+  );
+  await expect(changeWorkspace(env.DB, { ...input, path: "bad" })).rejects.toThrow(/フォルダ/);
+  await expect(changeWorkspace(env.DB, { ...input, path: "~/foo/../bad" })).rejects.toThrow(
+    /フォルダ/,
+  );
+  await changeWorkspace(env.DB, input);
+  expect((await plan()).projects.one).toBe(input.path);
+  expect((await readyRunners(env, "one")).hosts).not.toContain(host);
+  expect((await readyRunners(env, "two")).hosts).toContain(host);
+  expect((await call("connections/runner", key, report)).status).toBe(409);
+  await expect(changeWorkspace(env.DB, input)).rejects.toThrow(/別の画面/);
+  await changeWorkspace(env.DB, { host, project: null, previous: "~/src", path: "/mnt/work" });
+  expect((await readyRunners(env, "two")).hosts).not.toContain(host);
+  expect((await plan()).projects).toEqual({ one: input.path, two: "/mnt/work/two" });
+  await changeWorkspace(env.DB, { ...input, path: null, previous: input.path });
+  expect((await plan()).projects.one).toBe("/mnt/work/one");
+  expect((await call("projects/one")).body.config.repo_paths).toEqual({
+    another: "~/other/custom",
+  });
 });

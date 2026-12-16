@@ -3,7 +3,7 @@
 // 使っているフォルダでは、Worker の `claude remote-control --spawn session` が「already served」で断られる。
 // そのフォルダのプロジェクトだけ、lease のホストに別の clone を作り、prepared_workdir としてアダプターへ渡す。
 import type { LeaseWithContext } from "./pure/worker.js";
-import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
+import { cloneFolderName, projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { REMOTE_CONTROL_PIDS_SHELL } from "./host-shell.js";
 import type { CleanupReason, PrepareResult } from "./lifecycle.js";
@@ -125,8 +125,7 @@ export async function prepareServedFolder(
   lease: LeaseWithContext,
 ): Promise<string | null | PrepareResult> {
   const src = projectWorkDirShell(lease);
-  const name = src.split("/").pop() ?? "";
-  if (!/^[A-Za-z0-9._-]+$/.test(name)) return null;
+  const name = cloneFolderName(src);
   const out = await runOnLeaseHost(
     caps,
     lease,

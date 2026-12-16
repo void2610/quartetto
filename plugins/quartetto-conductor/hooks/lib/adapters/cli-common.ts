@@ -278,7 +278,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       "#!/bin/sh",
       // GUI 経由では呼び出し元の PID と実行中のシェルの PID が異なる。
       ...(onMacGui(lease) ? [`echo "$$" > ${shellQuote(`${dir}/run.pid`)}`] : []),
-      `cd ${workDirShell(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
+      `cd "${workDirShell(lease)}" || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
       ...binaryResolve(lease),
       ...(fixedPath ? fixedPathProbe(fixedPath) : []),
       `${command} >${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,

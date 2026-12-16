@@ -10,6 +10,11 @@ import {
   hasWorkloadOverride,
   usedMb,
 } from "@quartetto/core/pure/workloads";
+import {
+  projectLocalOf,
+  workspaceOverride,
+  workspacePath,
+} from "@quartetto/core/pure/workspace-path";
 import { workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { runShellOnHost } from "./host-shell.js";
@@ -121,7 +126,7 @@ export const HUMAN_USE_SCAN_LINES = [
 export function hostScanScript(opts: { workDir?: string; footprint?: boolean } = {}): string {
   const workDir = opts.workDir;
   const lines = ['echo "QT_MEM=$(/usr/sbin/sysctl -n hw.memsize 2>/dev/null)"'];
-  if (workDir && /^[\w$/. -]+$/.test(workDir)) {
+  if (workDir && workspacePath(workDir.replace(/^\$HOME\//, "~/"))) {
     for (const w of WORKLOADS) {
       if (!w.projectMarker) continue;
       const marker = w.projectMarker.replace("*", '"*"');
@@ -243,27 +248,28 @@ async function activeLeaseDirs(caps: Caps, hubUrl: string): Promise<LeaseDir[]> 
     hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => null),
     hubGet(caps.fetch, hubUrl, "/v1/projects").catch(() => null),
   ]);
-  const projects = new Map<string, string>();
-  for (const pr of ((projectsOut as { items?: unknown[] } | null)?.items ?? []) as {
+  type Project = { id: string; repo?: string | null; config?: Record<string, unknown> };
+  type Lease = {
     id: string;
-    repo?: string | null;
-    config?: { local?: { path?: unknown } };
-  }[]) {
-    const local = pr.config?.local?.path;
-    const base = (typeof local === "string" ? local : (pr.repo ?? ""))
-      .replace(/\/+$/, "")
-      .split("/")
-      .pop();
-    if (base) projects.set(pr.id, base);
-  }
-  return (
-    ((leasesOut as { items?: unknown[] } | null)?.items ?? []) as {
-      id: string;
-      project_id: string;
-    }[]
-  )
-    .map((l) => ({ id: l.id, dir: projects.get(l.project_id) ?? "" }))
-    .filter((l) => l.dir);
+    project_id: string;
+    host_id?: string;
+    external_ref?: Record<string, unknown>;
+  };
+  const projects = new Map(
+    ((projectsOut as { items?: Project[] } | null)?.items ?? []).map((pr) => [pr.id, pr]),
+  );
+  return ((leasesOut as { items?: Lease[] } | null)?.items ?? []).flatMap((lease) => {
+    const project = projects.get(lease.project_id);
+    const recorded = lease.external_ref?.workdir;
+    const path =
+      typeof recorded === "string"
+        ? recorded
+        : (workspaceOverride(project?.config, lease.host_id ?? "") ??
+          projectLocalOf(project?.config, lease.host_id)?.path ??
+          project?.repo);
+    const dir = path?.replace(/\/+$/, "").split("/").pop();
+    return dir ? [{ id: lease.id, dir }] : [];
+  });
 }
 
 /** projectPath のフォルダ名が lease のプロジェクトと同じなら、その lease が使っている */
