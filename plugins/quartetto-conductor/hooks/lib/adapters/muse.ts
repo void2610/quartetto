@@ -335,7 +335,9 @@ export async function runQtMuse(
       QT_MUSE_TIMEOUT_MS,
     );
     const out = parseMuseOutput(result);
-    if (result.exitCode !== 0 && !(args[0] === "status" && out.state === "busy"))
+    if (args[0] === "status" && out.state === "busy") return out;
+    // SSH の接続先によっては qt-muse が失敗しても終了コードが 0 になる。
+    if (result.exitCode !== 0 || out.error != null || out.ok === false)
       throw new Error(out.error ?? "Muse の操作を確認できません");
     return out;
   }
@@ -447,6 +449,11 @@ export function museThreadControl(caps: Caps): ThreadControl | null {
 
 export function createMuseAdapter(caps: Caps, now: () => number = Date.now): AgentAdapter {
   const qtMuse = (lease: LeaseWithContext, args: string[]) => runQtMuse(caps, lease, args);
+  // 停止を受け付けた記録が付くと、Runner は同じ要求を再送しない。
+  const stop = async (lease: LeaseWithContext) => {
+    const out = await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
+    if (out.ok !== true) throw new Error(out.error ?? "Muse の停止要求の受付を確認できません");
+  };
 
   return {
     kind: "muse",
@@ -660,13 +667,8 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
 
     // lease を閉じずに今の動きだけを止める。qt-muse の cancel は会話の停止ボタンを押すだけで、
     // スレッドは閉じないので、同じスレッドへ send で続きを送れる
-    async interrupt(lease) {
-      await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
-    },
-
-    async cancel(lease) {
-      await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
-    },
+    interrupt: stop,
+    cancel: stop,
 
     async close() {
       // サブチャットのアーカイブは後片付けの段 (registry.ts の muse-thread) が行う
