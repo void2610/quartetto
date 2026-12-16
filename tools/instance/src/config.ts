@@ -54,12 +54,12 @@ function validate(value: unknown) {
   }
   const config = result.data;
   const url = new URL(config.hub_url);
-  if (
-    config.mode === "local" &&
-    (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || config.cloudflare)
-  )
+  const localHub =
+    url.protocol === "http:" && url.hostname === "127.0.0.1" && !!url.port && !config.cloudflare;
+  if (config.mode === "local" && !localHub)
     throw new Error("ローカルの Hub は http://127.0.0.1:ポート番号 に指定してください");
-  if (config.mode !== "local" && url.protocol !== "https:")
+  // 別のプロファイルから開発用 Hub に参加するときも管理鍵を作らない。
+  if (url.protocol !== "https:" && (!localHub || config.mode === "create"))
     throw new Error("公開先の Hub には HTTPS が必要です");
   if (
     config.mode === "create" &&
