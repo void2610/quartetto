@@ -3,6 +3,7 @@
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
 // 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
+import { isConductorMessage } from "@quartetto/core/pure/muse-run";
 import {
   type AgentAdapter,
   type ExecStatus,
@@ -91,17 +92,22 @@ export function museDoneSignals(out: QtMuseOutput): string {
   return parts.length > 0 ? `（${parts.join("・")}）` : "";
 }
 
+function lastMuseReply(out: QtMuseOutput): string {
+  // 送った指示書や見回りの発言で停滞時間をリセットしない。
+  const last = [...(out.last_messages ?? [])].reverse().find((text) => {
+    const line = text.trim();
+    return line && !isConductorMessage(line) && !line.startsWith(MUSE_NUDGE_HEAD);
+  });
+  return last?.replace(/\s+/g, " ").trim() ?? "";
+}
+
 export function museThreadContent(out: QtMuseOutput): string {
-  // mod の急かしは Muse の動きではないので、数え直しの元にしない
-  const last =
-    [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0 && !isMuseNudge(m)) ??
-    "";
-  const message = last.replace(/\s+/g, " ").trim().slice(0, 500);
-  if (!message) return "";
-  const parts = [message];
+  if (!out.last_messages?.length) return "";
+  const message = lastMuseReply(out).slice(0, 500);
+  const parts = message ? [message] : [];
   const panelUnknown = out.panel_state === "unknown" || out.panel_status === "unknown";
   const shown = panelUnknown ? "" : (out.panel_status?.trim() ?? "");
-  if (shown) parts.push(`表示: ${shown}`);
+  if (shown) parts.push(message ? `表示: ${shown}` : shown);
   const steps = panelUnknown ? [] : (out.panel_active_lines ?? []).slice(-ACTIVE_LINES_IN_CONTENT);
   if (steps.length > 0) parts.push(`経過: ${steps.join(" → ")}`);
   return parts.join(" / ");
@@ -117,10 +123,7 @@ export function museWatchSignals(out: QtMuseOutput): {
   thread_open_items: number | null;
   panel_active_last: string | null;
 } {
-  const last =
-    [...(out.last_messages ?? [])].reverse().find((m) => m.trim().length > 0 && !isMuseNudge(m)) ??
-    "";
-  const head = last.replace(/\s+/g, " ").trim().slice(0, 40);
+  const head = lastMuseReply(out).slice(0, 40);
   const panelUnknown = out.panel_state === "unknown" || out.panel_status === "unknown";
   return {
     stop_visible: out.stop_visible ?? null,
@@ -133,10 +136,6 @@ export function museWatchSignals(out: QtMuseOutput): {
     panel_active_last:
       !panelUnknown && (out.thread_open_items ?? 0) >= 1 ? (out.panel_active_last ?? null) : null,
   };
-}
-
-function isMuseNudge(message: string): boolean {
-  return message.replace(/^自分:\s*/, "").startsWith(MUSE_NUDGE_HEAD);
 }
 
 /** 見回りの急かしの書き出し。急かしへの1行の返事 (何を待っているか) を報告の抜けと区別するのに使う */

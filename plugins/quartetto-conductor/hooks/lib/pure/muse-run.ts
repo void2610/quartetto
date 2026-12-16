@@ -1,5 +1,10 @@
 import { isValidId } from "./ids.js";
 
+// Muse の画面ではログイン中の利用者が送った文だけに「自分:」が付く。
+export function isConductorMessage(message: string): boolean {
+  return message.trimStart().startsWith("自分:");
+}
+
 export interface MuseRun {
   lease_id: string;
   task_id: string;

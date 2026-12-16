@@ -504,11 +504,11 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     expect(await createMuseAdapter(withSteps).status(ctx)).toEqual({
       state: "working",
-      note: "Muse のスレッド: 自分: 銃の動きを直してください。 / 表示: ポーリングを実行中 / 経過: 編集完了: src/B.cpp → ビルドを実行中 → ビルドを再実行中",
+      note: "Muse のスレッド: ポーリングを実行中 / 経過: 編集完了: src/B.cpp → ビルドを実行中 → ビルドを再実行中",
       stop_visible: null,
       busy: null,
       panel_status: "ポーリングを実行中",
-      last_message_head: "自分: 銃の動きを直してください。",
+      last_message_head: null,
       thread_open_items: null,
       panel_active_last: null,
     });
@@ -517,7 +517,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       JSON.stringify({
         state: "running",
         last_messages: [
-          "自分:\n\n銃の動きを直してください。",
+          "ビルドを確認しています",
+          "自分:\n\n追加の条件です。",
           "自分:\n\nConductor の見回りです。10分ほど動きが見えません。",
         ],
         panel_status: "再実行中",
@@ -525,11 +526,11 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     expect(await createMuseAdapter(afterNudge).status(ctx)).toEqual({
       state: "working",
-      note: "Muse のスレッド: 自分: 銃の動きを直してください。 / 表示: 再実行中",
+      note: "Muse のスレッド: ビルドを確認しています / 表示: 再実行中",
       stop_visible: null,
       busy: null,
       panel_status: "再実行中",
-      last_message_head: "自分: 銃の動きを直してください。",
+      last_message_head: "ビルドを確認しています",
       thread_open_items: null,
       panel_active_last: null,
     });
@@ -710,7 +711,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
       busy: null,
       panel_status: "unknown",
       panel_state: "unknown",
-      last_message_head: "自分: 指示書",
+      last_message_head: null,
       thread_open_items: null,
       panel_active_last: null,
     });
@@ -730,10 +731,22 @@ describe("muse アダプター (9.4, MU-04)", () => {
       stop_visible: null,
       busy: null,
       panel_status: null,
-      last_message_head: "自分: 指示書",
+      last_message_head: null,
       thread_open_items: null,
       panel_active_last: null,
     });
+  });
+
+  it("起動直後の指示書と追加指示を進捗に載せない", async () => {
+    const caps = fakeCaps(
+      JSON.stringify({
+        state: "running",
+        last_messages: [" 自分:\nQT-LEASE: lse_aaaa", "自分: 追加の条件"],
+      }),
+    );
+    const status = await createMuseAdapter(caps).status(ctx);
+    expect(status).toMatchObject({ state: "working", last_message_head: null });
+    expect(status).not.toHaveProperty("note");
   });
 
   it("done は report を EX-05 で検証して finished", async () => {

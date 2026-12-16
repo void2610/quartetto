@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isConductorMessage } from "@quartetto/core/pure/muse-run";
 import { autoPermissionApproval } from "@quartetto/core/pure/permission-approval";
 import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { type PanelAttributionState, isPanelBusy, isPanelStatusUnknown } from "./panel.js";
@@ -327,10 +328,7 @@ export function permissionButtonMissingMessage(input: {
   return `${input.label}ボタンが見つかりません。承認の求めが画面のどこにもありません（指定したスレッドにも他のサイドチャットにもありません）`;
 }
 
-/** 発言が Conductor (人間側) のものか。Muse の画面では自分の発言が「自分:」で始まる */
-export function isConductorMessage(message: string): boolean {
-  return message.trimStart().startsWith("自分:");
-}
+export { isConductorMessage };
 
 export interface MuseStatus {
   state: MuseTaskState;
