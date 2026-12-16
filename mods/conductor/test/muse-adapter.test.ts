@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it } from "vitest";
+import { InstructionRejected } from "../src/adapters/instruction-error.js";
 import {
   MUSE_DONE_NO_REPORT_GRACE_MS,
   QT_MUSE_TIMEOUT_MS,
@@ -339,6 +340,14 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const adapter = createMuseAdapter(busy);
     expect((await adapter.status(ctx)).state).toBe("working");
     await expect(adapter.send(ctx, "続けてください")).rejects.toThrow("届きませんでした");
+    // 画面に触る前に止まったので、送れなかったと確定した拒否として扱う
+    await expect(adapter.send(ctx, "続けてください")).rejects.toBeInstanceOf(InstructionRejected);
+    const driver = createMuseAdapter(
+      fakeCaps(JSON.stringify({ state: "driver_error", error: "入力欄が消えた" })),
+    );
+    const unknown = await driver.send(ctx, "続けてください").catch((err) => err);
+    expect(unknown).toBeInstanceOf(Error);
+    expect(unknown).not.toBeInstanceOf(InstructionRejected);
     await createMuseAdapter(fakeCaps(JSON.stringify({ ok: true }))).send(ctx, "続けてください");
   });
 

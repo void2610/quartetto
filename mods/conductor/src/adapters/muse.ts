@@ -17,6 +17,7 @@ import { resolveHubUrl } from "../hub-url.js";
 import { NUDGE_STILL_MS } from "../lease-motion.js";
 import { state } from "../state.js";
 import { waitsOutsideConductor } from "../task-waiting.js";
+import { InstructionRejected } from "./instruction-error.js";
 import type { ThreadControl } from "./registry.js";
 import { verifyFinished } from "./verify.js";
 
@@ -619,7 +620,13 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           `qt-muse の返信が Muse に届きませんでした (${history ? "スレッドの履歴に無い" : "履歴も読めない"}): ${why}`,
         );
       }
-      if (out.state === "busy" || out.state === "failed" || out.state === "driver_error") {
+      // busy (プロファイルのロック待ちの時間切れ) と failed (引数の誤り) は画面に触る前に止まるので、送っていないと確定できる。
+      // driver_error は入力の途中で止まったかもしれないので、届いたかは分からないものとして扱う
+      if (out.state === "busy" || out.state === "failed")
+        throw new InstructionRejected(
+          `qt-muse の返信が Muse に届きませんでした: ${out.error ?? out.state}`,
+        );
+      if (out.state === "driver_error") {
         throw new Error(`qt-muse の返信が Muse に届きませんでした: ${out.error ?? out.state}`);
       }
     },
