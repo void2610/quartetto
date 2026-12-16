@@ -7,12 +7,14 @@ import {
   isRunnerKind,
 } from "@quartetto/core/pure/worker-profile";
 import { leaseActivityFor } from "@quartetto/core/pure/worker-progress";
-import { runnerProfile, threadUrl } from "@quartetto/core/pure/worker-target";
+import { runnerProfile, threadOwner, threadUrl } from "@quartetto/core/pure/worker-target";
 import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { type Obj, adapterFor, fetchLeaseContext } from "../src/exec-context.js";
 import { isSelfHost } from "../src/host-shell.js";
 import { hubGet, hubPost } from "../src/hub-client.js";
+import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
+import { runCleanup } from "../src/lifecycle.js";
 import {
   checkWorkerClose,
   finishWorker,
@@ -205,8 +207,31 @@ async function runPass(
       await report(row, launched ? "held" : "failed", { reason: String(err) });
     }
   }
+  // 起動の記録が無く、Hub にも起動の報告が無い依頼は、Worker を起こす前に止まったと分かる。
+  // 同じ台の Runner は一度に1つしか回らないので、ほかの経路が起こしている途中でもない。
+  async function neverLaunched(row: Start) {
+    const thread = runnerProfile(row.kind ?? DEFAULT_RUNNER_KIND)?.thread;
+    const reported =
+      typeof row.external_ref?.run_dir === "string" ||
+      (thread ? threadOwner(thread, row.external_ref) !== null : false);
+    if (row.status === "running" || reported)
+      throw new Error("起動を報告した依頼の起動記録がありません");
+    const cancelled = row.task_status === "cancelled" || row.control === "cancel";
+    const cleanup = await context(row)
+      .then(({ ctx }) => runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed", { hubUrl }))
+      .catch((err) => [{ step: "context", ok: false, note: String(err) }]);
+    return report(row, "failed", {
+      reason: cancelled
+        ? row.task_status === "cancelled"
+          ? "task_cancelled"
+          : "cancelled"
+        : "launch_not_recorded: Worker を起こす前に Runner が止まりました",
+      result: { cleanup },
+    });
+  }
   async function reconcile(row: Start) {
     const execution = await inspect(row, caps.processRun);
+    if (execution.source === "absent") return neverLaunched(row);
     if (execution.source === "launching") return;
     const { ref } = execution;
     const exit = execution.source === "thread" ? undefined : execution.exit;
