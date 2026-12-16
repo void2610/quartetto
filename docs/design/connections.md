@@ -1,5 +1,7 @@
 # 接続先と鍵
 
+タスクを実行する端末は Console の「リソース」→「端末を追加」から[参加コードで登録](runner-install.md)できる。参加コードは端末名に対応し、端末上で作る中継と実行用の鍵を同時に登録する。個別の鍵の移行や失効にはこのページの管理コマンドを使う。
+
 接続先は `~/.config/quartetto/connection.json` で共有する。`XDG_CONFIG_HOME` を指定した場合はその下の `quartetto/connection.json` を使う。任意の場所を指定するには `QT_CONNECTION_FILE` を使う。
 
 ```json

@@ -3216,6 +3216,8 @@ describe("エージェントとホストの詳細 (ResourceDetail.dc.html の9�
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: { body?: string }) => {
+        if (url === "/api/runners")
+          return Response.json({ devices: [{ host: "mac-b", state: "uninstalled" }] });
         sent.push({ url, body: init?.body ?? "" });
         return fail
           ? { ok: false, json: async () => ({ ok: false }) }

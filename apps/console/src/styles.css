@@ -3676,6 +3676,54 @@ a.art-link:hover {
   font-weight: var(--fw-regular);
   margin-left: var(--space-6);
 }
+.runner-heading .res-label {
+  margin-bottom: 0;
+}
+.runner-heading {
+  margin-bottom: -6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-8);
+}
+.runner-copy {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--line);
+  gap: var(--space-6);
+  align-items: center;
+  background: var(--bg);
+  border-radius: var(--radius-12);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
+}
+.runner-copy code {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: var(--lh-20);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.runner-path,
+.runner-dialog .pl-sub {
+  overflow-wrap: anywhere;
+}
+.runner-error {
+  color: var(--red-text);
+}
+.runner-install {
+  display: grid;
+  gap: var(--space-12);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: var(--space-12);
+}
+.runner-default {
+  align-self: flex-start;
+}
+.exec-sw:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .res-pool {
   background: var(--card);
   border: 1px solid var(--line-2);

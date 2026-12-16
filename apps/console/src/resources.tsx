@@ -21,6 +21,7 @@ import {
   useSettingsControls,
 } from "./resource-settings.js";
 import { isConductorLeaseOf, resourceCards, workingLeaseCount } from "./resource-status.js";
+import { AddDevice } from "./runner-invite.js";
 import { PoolHeader } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
@@ -408,16 +409,15 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
                 ))}
               </>
             ) : null}
-            {hosts.length > 0 ? (
-              <>
-                <div className="res-label">
-                  ホスト <span>{hosts.length}</span>
-                </div>
-                <div className="res-host-grid">{hosts.map(hostCard)}</div>
-              </>
-            ) : null}
           </>
         )}
+        <div className="runner-heading">
+          <div className="res-label">
+            ホスト <span>{hosts.length}</span>
+          </div>
+          <AddDevice now={now} hosts={hosts} />
+        </div>
+        {hosts.length > 0 && <div className="res-host-grid">{hosts.map(hostCard)}</div>}
         <ConnectionKeys now={now} />
       </div>
     </div>

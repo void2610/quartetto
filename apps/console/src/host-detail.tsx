@@ -19,6 +19,7 @@ import {
   missingFor,
 } from "./resource-parts.js";
 import { SettingsMenu, inPriorityOrder, useSettingsControls } from "./resource-settings.js";
+import { RunnerSettings } from "./runner-settings.js";
 import { relativeText } from "./view.js";
 import { WorkloadRules } from "./workload.js";
 
@@ -95,6 +96,9 @@ export function HostDetailView({
           />
         </div>
 
+        {host.start === "relay" && (
+          <RunnerSettings key={host.id} host={host} projects={snapshot.projects ?? []} now={now} />
+        )}
         <RdSection
           title="ラベル"
           right={
