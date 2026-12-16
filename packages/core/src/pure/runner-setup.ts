@@ -61,3 +61,10 @@ export interface WorkspaceChange {
   previous: string | null;
   path: string | null;
 }
+
+export interface RunnerConsole {
+  runnerDevices(): Promise<{ hub_url: string | null; devices: RunnerDevice[] }>;
+  changeRunner(input: RunnerChange): Promise<{ ok: boolean }>;
+  inviteRunner(host: string): Promise<RunnerInvitation>;
+  changeWorkspace(input: WorkspaceChange): Promise<{ ok: boolean }>;
+}

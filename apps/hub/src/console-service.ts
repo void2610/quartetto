@@ -11,6 +11,7 @@ import {
   jstDayStart,
 } from "@quartetto/core/pure/console";
 import { GUARD_EVENT } from "@quartetto/core/pure/guard-rules";
+import type { RunnerConsole } from "@quartetto/core/pure/runner-setup";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { getConsoleAttachment } from "./attachments.js";
 import { listDevices } from "./connection-keys.js";
@@ -81,7 +82,7 @@ export function createConsoleService(
       error: "中継の口 (RELAY_HUB) がありません",
     }),
   }: ConsoleOptions = {},
-): Omit<ConsoleApiShape, "media"> {
+): Omit<ConsoleApiShape, "media" | keyof RunnerConsole> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
   const { agenda, decidedAgenda, agendaList, changeAgenda, agendaOpenCount } = agendaQueries(

@@ -95,6 +95,22 @@ describe("Console Worker の 403 (CN-02)", () => {
     ACCESS_AUD: AUD,
     ACCESS_JWKS_JSON: "",
     HUB: {
+      runnerDevices: async () => {
+        rpcCalls.push("runners");
+        return { devices: [] };
+      },
+      inviteRunner: async (host: string) => {
+        rpcCalls.push({ invite: host });
+        return { host };
+      },
+      changeRunner: async (input: unknown) => {
+        rpcCalls.push({ change: input });
+        return { ok: true };
+      },
+      changeWorkspace: async (input: unknown) => {
+        rpcCalls.push({ workspace: input });
+        return { ok: true };
+      },
       connectionKeys: async () => {
         rpcCalls.push("keys");
         return [];
@@ -184,6 +200,50 @@ describe("Console Worker の 403 (CN-02)", () => {
       },
     } as unknown as ConsoleEnv["HUB"],
   };
+
+  it("端末管理の情報はログイン後だけ返し、参加コードもキャッシュしない", async () => {
+    const token = await sign(validPayload);
+    const base = "https://console.example";
+    const request = (
+      auth: string,
+      action = "",
+      input?: object,
+      origin = base,
+      type = "application/json",
+    ) =>
+      handleConsoleRequest(
+        new Request(`${base}/api/runners${action}`, {
+          method: input ? "POST" : "GET",
+          headers: { "Cf-Access-Jwt-Assertion": auth, Origin: origin, "Content-Type": type },
+          body: JSON.stringify(input),
+        }),
+        { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) },
+      );
+    const before = rpcCalls.length;
+    expect((await request("")).status).toBe(403);
+    expect((await request(token, "/invite", {})).status).toBe(400);
+    expect(rpcCalls).toHaveLength(before);
+    const res = await request(token);
+    expect(await res.json()).toEqual({ devices: [] });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(rpcCalls.pop()).toBe("runners");
+    const host = "laptop";
+    for (const [op, input] of [
+      ["invite", { host }],
+      ["change", { host, key_id: "dev_0123456789abcdef", enabled: true }],
+      ["workspace", { host, project: null, previous: "~/src", path: "~/repos" }],
+    ] as const) {
+      const action = `/${op}`;
+      expect((await request("", action, input)).status).toBe(403);
+      expect((await request(token, action, input, "https://other.example")).status).toBe(403);
+      expect((await request(token, action, input, base, "text/plain")).status).toBe(403);
+      expect(rpcCalls).toHaveLength(before);
+      const response = await request(token, action, input, base, "application/json; charset=utf-8");
+      expect(response.status).toBe(op === "invite" ? 201 : 200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(rpcCalls.pop()).toEqual({ [op]: op === "invite" ? host : input });
+    }
+  });
 
   it("接続用の鍵はログイン後の一覧だけを許し、キャッシュしない", async () => {
     const token = await sign(validPayload);

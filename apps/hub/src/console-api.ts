@@ -11,6 +11,11 @@ import type {
   ConsoleMessage,
   ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
+import type {
+  RunnerChange,
+  RunnerConsole,
+  WorkspaceChange,
+} from "@quartetto/core/pure/runner-setup";
 import type { InstructionInput } from "@quartetto/core/pure/worker-instruction";
 import {
   type PowerAction,
@@ -18,12 +23,15 @@ import {
   requestConductorPower,
   reviveConductorIfDown,
 } from "./conductor-power.js";
-import { consoleInboxClient } from "./console-inbox.js";
+import { consoleInboxClient, notifyConsoleView } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
+import { changeRunner, runnerDevices } from "./runner-devices.js";
 import { readyRunners } from "./runner-hosts.js";
+import { inviteRunner } from "./runner-invitations.js";
+import { changeWorkspace } from "./workspace-settings.js";
 
-export class ConsoleApi extends WorkerEntrypoint<Env> {
+export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   private service() {
     // CN-12 (1): 伝言を足したら ConsoleInbox に知らせる (バインディングが無い環境では知らせない)
     const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
@@ -82,6 +90,20 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
   }
   async hosts() {
     return this.service().hosts();
+  }
+  async runnerDevices() {
+    return { hub_url: this.env.RUNNER_HUB_URL ?? null, devices: await runnerDevices(this.env) };
+  }
+  async changeRunner(input: RunnerChange) {
+    return changeRunner(this.env, input);
+  }
+  async inviteRunner(host: string) {
+    return inviteRunner(this.env, host);
+  }
+  async changeWorkspace(input: WorkspaceChange) {
+    const result = await changeWorkspace(this.env.DB, input);
+    await notifyConsoleView(this.env);
+    return result;
   }
   async connectionKeys() {
     return this.service().connectionKeys();

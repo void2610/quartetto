@@ -10,6 +10,7 @@ import type {
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
 // Console は HUB_TOKEN を持たない。
+import type { RunnerChange, WorkspaceChange } from "@quartetto/core/pure/runner-setup";
 import type { InstructionInput } from "@quartetto/core/pure/worker-instruction";
 import { type AccessConfig, AccessError, verifyAccessJwt } from "./access.js";
 
@@ -27,6 +28,12 @@ export interface ConsoleEnv {
 export interface ConsoleDeps {
   verify?: (token: string | null, config: AccessConfig) => Promise<Record<string, unknown>>;
   fetchFn?: typeof fetch;
+}
+
+function consoleJson(request: Request, url: URL) {
+  const origin = request.headers.get("Origin");
+  const type = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+  return (!origin || origin === url.origin) && type === "application/json";
 }
 
 function forbidden(message: string): Response {
@@ -59,6 +66,25 @@ export async function handleConsoleRequest(
   try {
     if (request.method === "GET" && url.pathname === "/api/snapshot") {
       return Response.json(await env.HUB.snapshot());
+    }
+    if (url.pathname === "/api/runners" && request.method === "GET") {
+      return Response.json(await env.HUB.runnerDevices(), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+    if (request.method === "POST" && url.pathname.startsWith("/api/runners/")) {
+      if (!consoleJson(request, url)) return forbidden("Console から操作してください");
+      const body = await request.json();
+      const headers = { "Cache-Control": "no-store" };
+      if (url.pathname === "/api/runners/invite") {
+        const host = (body as { host?: unknown } | null)?.host;
+        if (typeof host !== "string") throw new Error("端末名を入力してください");
+        return Response.json(await env.HUB.inviteRunner(host), { headers, status: 201 });
+      }
+      if (url.pathname === "/api/runners/change")
+        return Response.json(await env.HUB.changeRunner(body as RunnerChange), { headers });
+      if (url.pathname === "/api/runners/workspace")
+        return Response.json(await env.HUB.changeWorkspace(body as WorkspaceChange), { headers });
     }
     if (request.method === "GET" && url.pathname === "/api/connections") {
       return Response.json(await env.HUB.connectionKeys(), {
@@ -162,10 +188,7 @@ export async function handleConsoleRequest(
       return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));
     }
     if (request.method === "POST" && url.pathname === "/api/worker-instructions") {
-      const origin = request.headers.get("Origin");
-      const type = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
-      if ((origin && origin !== url.origin) || type !== "application/json")
-        return forbidden("Console から追加指示を送信してください");
+      if (!consoleJson(request, url)) return forbidden("Console から追加指示を送信してください");
       const input = await request.json<InstructionInput>();
       return Response.json(await env.HUB.submitWorkerInstruction(input), { status: 201 });
     }
