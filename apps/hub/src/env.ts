@@ -9,10 +9,8 @@ export interface Env {
   RUNNER_REPOSITORY?: string;
   RUNNER_BUNDLE?: Pick<Fetcher, "fetch">;
   START_REQUEST_TOKEN?: string;
-  /** Duet の受付専用鍵。共通の Hub 鍵や Cloudflare の API トークンとは共有しない */
-  DUET_START_TOKEN?: string;
-  /** Duet の受付箱から起動してよい範囲 (docs/design/worker-starts.md)。値は人間が入れる */
-  DUET_START_GRANT?: string;
+  /** 外部起動クライアントごとの資格情報ダイジェスト、許可範囲と期限 */
+  EXTERNAL_START_CLIENTS?: string;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
