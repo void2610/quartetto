@@ -213,11 +213,17 @@ export async function tryAcquire(
         AND EXISTS (SELECT 1 FROM organizer_settings WHERE singleton=1 AND agent_id=decisions.agent_id
           AND provider_id IS decisions.provider_id AND host_id IS decisions.host_id)))`
     : "";
+  // 候補の選択直後に無効にした端末への割り当てを防ぐ。
+  const runnerGuard = start
+    ? `AND NOT EXISTS (
+    SELECT 1 FROM runner_nodes n LEFT JOIN connection_keys k ON k.id=n.key_id AND k.revoked_at IS NULL
+    WHERE n.host_id=? AND (n.enabled=0 OR k.id IS NULL OR n.health IS NULL))`
+    : "";
   const insert = db
     .prepare(
       `${CAPACITY}
  INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${organizerGuard}`,
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${organizerGuard} ${runnerGuard}`,
     )
     .bind(
       projectId,
@@ -238,6 +244,7 @@ export async function tryAcquire(
       ...(organizerGuard
         ? [start?.monitorOwner ?? null, ...ownerAt(start?.monitorOwner ?? "")]
         : []),
+      ...(start ? [start.host] : []),
     );
   const result = start
     ? (

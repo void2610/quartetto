@@ -31,7 +31,7 @@ import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type Capacity, capacities, diagnoseFailure, tryAcquire } from "../lease-capacity.js";
 import { usesProviderSql } from "../pool-sql.js";
-import { runnerHostFor, runnerHosts } from "../runner-hosts.js";
+import { type RunnerSelection, readyRunners, runnerHostFor } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { assertWorkerAdmission } from "../worker-admission.js";
 import { assertStartAllowed, checkBrief } from "../worker-guard.js";
@@ -260,7 +260,7 @@ export async function computeCandidates(
   db: D1Database,
   requires: string[],
   projectId: string,
-  runners?: string[],
+  runners?: RunnerSelection,
 ): Promise<Candidate[]> {
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
@@ -509,7 +509,7 @@ export function leaseRoutes() {
       c.env.DB,
       requires,
       projectId,
-      url.searchParams.get("runner") === "true" ? runnerHosts(c.env) : undefined,
+      url.searchParams.get("runner") === "true" ? await readyRunners(c.env, projectId) : undefined,
     );
     const plan = delegation(candidates, {
       runner: url.searchParams.get("runner") === "true",
@@ -576,8 +576,8 @@ export function leaseRoutes() {
       });
     }
 
-    const hosts = runnerHosts(c.env);
-    if (input.start && !hosts.length)
+    const hosts = input.start ? await readyRunners(c.env, input.project_id) : null;
+    if (input.start && !hosts?.hosts.length)
       throw new ApiError("agent_offline", "起動先の Runner が設定されていません");
     const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
       if (input.start)
@@ -588,7 +588,7 @@ export function leaseRoutes() {
         providerId: candidate.provider_id,
         hostId: candidate.host_id,
       };
-      const host = runnerHostFor(hosts, candidate);
+      const host = runnerHostFor(hosts ?? [], candidate);
       const profile = runnerProfile(candidate.kind);
       if (input.start && organizer && (!profile?.organizerToken || input.start.from_lease_id))
         throw new ApiError("validation_failed", "この担当は記憶の整理に対応していません");
@@ -641,12 +641,7 @@ export function leaseRoutes() {
       return getLease(db, leaseId);
     };
 
-    const candidates = await computeCandidates(
-      db,
-      requires,
-      input.project_id,
-      input.start ? hosts : undefined,
-    );
+    const candidates = await computeCandidates(db, requires, input.project_id, hosts ?? undefined);
     const busy = async (id: string) => {
       if (input.start && input.task_id)
         await rememberWait(db, input.task_id, input.project_id, input.requires);
@@ -685,8 +680,11 @@ export function leaseRoutes() {
           );
         }
       }
-      if (input.start && hostId && !hosts.includes(hostId))
-        throw new ApiError("agent_offline", "指定したホストには Runner が登録されていません");
+      if (input.start && hostId && !hosts?.hosts.includes(hostId))
+        throw new ApiError(
+          "agent_offline",
+          "指定したホストで Runner を利用できません。接続と作業フォルダを確認してください",
+        );
       if (hostId) await assertHostFits(db, agent, provider, hostId);
       targets = candidates.filter(
         (candidate) =>

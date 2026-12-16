@@ -5,7 +5,8 @@ import { z } from "zod";
 import { inviteDevice, listDevices, redeemDevice, revokeDevice } from "../connection-keys.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
-import { runnerHosts } from "../runner-hosts.js";
+import { changeRunner, confirmRunner, runnerDevices, runnerPlan } from "../runner-devices.js";
+import { authorizedRunners } from "../runner-hosts.js";
 
 const invitation = z
   .object({ role: z.enum(CONNECTION_ROLES), device: z.string().regex(SLUG_RE) })
@@ -26,13 +27,27 @@ export function connectionRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
   app.use("/connections/*", async (c, next) => {
     c.header("Cache-Control", "no-store");
+    const principal = c.get("principal");
+    if (
+      c.req.path === "/v1/connections/runner" &&
+      principal.kind === "connection_key" &&
+      principal.role === "runner"
+    ) {
+      if (c.req.method === "GET") return c.json(await runnerPlan(c.env, principal));
+      if (c.req.method === "POST")
+        return c.json(await confirmRunner(c.env, principal, await c.req.json().catch(() => null)));
+    }
     if (c.req.path !== "/v1/connections/self" && c.get("principal")?.kind !== "hub_token")
       throw new ApiError("forbidden", "端末の鍵の管理には Hub の管理用トークンが必要です");
     return next();
   });
-  app.get("/connections/self", (c) => {
+  app.get("/connections/runners", async (c) => c.json(await runnerDevices(c.env)));
+  app.post("/connections/runners", async (c) =>
+    c.json(await changeRunner(c.env, await c.req.json().catch(() => null))),
+  );
+  app.get("/connections/self", async (c) => {
     const user = c.get("principal");
-    const hosts = runnerHosts(c.env);
+    const hosts = await authorizedRunners(c.env);
     if (user.kind === "connection_key")
       return c.json({
         role: user.role,

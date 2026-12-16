@@ -10,6 +10,7 @@ import { now } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { readRelayAgentConnected, writeRelayAgentStatus } from "../relay-status.js";
+import { proposeRunner } from "../runner-devices.js";
 
 function relayStub(env: Env, host: string): DurableObjectStub {
   if (!env.RELAY_HUB) throw new ApiError("internal", "RELAY_HUB is not configured");
@@ -29,6 +30,12 @@ async function authenticateAgent(env: Env, host: string, auth?: string) {
 /** GET /v1/relay/:host/agent — エージェントの接続口。Bearer はその Mac のトークン (定数時間比較) */
 export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
+  app.post("/relay/:host/runner", async (c) => {
+    const host = c.req.param("host");
+    const id = await authenticateAgent(c.env, host, c.req.header("Authorization"));
+    c.header("Cache-Control", "no-store");
+    return c.json(await proposeRunner(c.env, host, id, await c.req.json().catch(() => null)));
+  });
   app.get("/relay/:host/agent", async (c) => {
     const host = c.req.param("host");
     const id = await authenticateAgent(c.env, host, c.req.header("Authorization"));

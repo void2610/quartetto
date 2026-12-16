@@ -11,7 +11,7 @@ import { now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { tryAcquire } from "../lease-capacity.js";
-import { runnerHostFor, runnerHosts } from "../runner-hosts.js";
+import { authorizedRunners, readyRunners, runnerHostFor, runnerHosts } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
@@ -122,7 +122,7 @@ async function register(env: Env, input: z.infer<typeof request>) {
   const prior = await find(db, key);
   if (prior) return existing(prior);
   checkBrief(input.acceptance);
-  if (!runnerHosts(env).length)
+  if (!(await authorizedRunners(env)).length)
     throw new ApiError("agent_offline", "Runner のホストが設定されていません");
   const project = await db
     .prepare("SELECT status,config FROM projects WHERE id=?")
@@ -264,7 +264,7 @@ async function claim(
     .first<{ config: string; status: string }>();
   if (!project || project.status === "archived") return wait("project_archived");
   const requires = projectDefaultRequires(row.project_id, project.config);
-  const hosts = runnerHosts(env);
+  const hosts = await readyRunners(env, row.project_id);
   const candidates = (await computeCandidates(db, requires, row.project_id, hosts)).filter(
     (c) =>
       c.kind === kind &&
@@ -559,13 +559,15 @@ export function startRoutes() {
     const host = c.req.param("host");
     if (
       !host ||
-      !runnerHosts(c.env).includes(host) ||
+      !(await authorizedRunners(c.env)).includes(host) ||
       !(
         principal.kind === "hub_token" ||
         (principal.kind === "connection_key" &&
           principal.role === "runner" &&
           principal.device === host) ||
-        (principal.kind === "relay_token" && principal.host === host)
+        (principal.kind === "relay_token" &&
+          principal.host === host &&
+          runnerHosts(c.env).includes(host))
       )
     )
       throw new ApiError("forbidden", "指定された Runner だけが操作できます");

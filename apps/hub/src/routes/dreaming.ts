@@ -4,7 +4,7 @@ import { latestDreaming, runDreamingOnDemand } from "../dreaming.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
 import { getOrganizerSettings, putOrganizerSettings } from "../organizer-settings.js";
-import { runnerHosts } from "../runner-hosts.js";
+import { readyRunners } from "../runner-hosts.js";
 
 export function dreamingRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
@@ -17,7 +17,7 @@ export function dreamingRoutes() {
       throw new ApiError("forbidden", "整理役の設定は HUB_TOKEN でだけ書けます");
     }
     const body = await c.req.json().catch(() => null);
-    return c.json(await putOrganizerSettings(c.env.DB, body, runnerHosts(c.env)));
+    return c.json(await putOrganizerSettings(c.env.DB, body, await readyRunners(c.env)));
   });
   return app;
 }

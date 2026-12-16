@@ -21,7 +21,7 @@ import {
 import { consoleInboxClient } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
-import { runnerHosts } from "./runner-hosts.js";
+import { readyRunners } from "./runner-hosts.js";
 
 export class ConsoleApi extends WorkerEntrypoint<Env> {
   private service() {
@@ -37,7 +37,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> {
       ? (action: PowerAction) => requestConductorPower(this.env.DB, action, send)
       : undefined;
     return createConsoleService(this.env.DB, {
-      runners: runnerHosts(this.env),
+      runners: () => readyRunners(this.env),
       notifyInbox: notify,
       waitInbox: wait,
       conductorPower: power,
