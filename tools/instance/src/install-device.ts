@@ -26,7 +26,7 @@ import { isSlug } from "@quartetto/core/pure/ids";
 import { repositoryName } from "@quartetto/core/pure/operations";
 import { workspacePath } from "@quartetto/core/pure/workspace-path";
 import type { Env } from "./config.js";
-import { controller, job } from "./jobs.js";
+import { controller, job, runsClient } from "./jobs.js";
 
 type Programs = Record<"runner" | "relay", string>;
 type Delivery = {
@@ -135,7 +135,7 @@ function target(env: Env, host: string, dir: string, role: keyof Programs) {
   const api = controller(def);
   const state = api.inspect();
   const current = state.registered ? readFileSync(def.file, "utf8") : null;
-  if (current && !current.includes(join(dir, `${role}.mjs`)))
+  if (current && !runsClient(current, def.mac, join(dir, `${role}.mjs`)))
     throw new Error(`${role} は別の場所から起動されています`);
   return { def, api, state, current };
 }

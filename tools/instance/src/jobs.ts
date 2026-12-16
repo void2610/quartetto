@@ -13,7 +13,7 @@ import {
   serviceDir,
   serviceName,
 } from "@quartetto/connection/service";
-import { buildPlist } from "@quartetto/qt-gui-run/plist";
+import { buildPlist, plistArgument } from "@quartetto/qt-gui-run/plist";
 import { type Env, origin, paths, root } from "./config.js";
 
 const entry = {
@@ -48,6 +48,13 @@ export function jobEnvironment(env: Env, host: string, distribution?: string) {
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const percent = (value: string) => value.replaceAll("%", "%%");
 const quote = (value: string) => JSON.stringify(percent(value));
+
+export function runsClient(text: string, mac: boolean, script: string) {
+  const lines = text.split("\n");
+  if (mac) return lines.includes(plistArgument(script));
+  const command = lines.find((line) => line.startsWith("ExecStart=:"));
+  return command?.includes(` ${quote(script)}`) ?? false;
+}
 
 function unit(
   service: Service,
