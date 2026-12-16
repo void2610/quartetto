@@ -237,8 +237,8 @@ describe("codex アダプター", () => {
     lease.project.config.repo_paths = { laptop: "~/作業 場所/個人用" };
     await createCodexAdapter(caps).start(lease, "# 目的\n確認\n# 報告\n結果");
     const decoded = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
-    expect(decoded).toContain('cd "$HOME/作業 場所/個人用"');
-    expect(scripts.some((s) => s.includes('cd "$HOME/作業 場所/個人用" || exit 1'))).toBe(true);
+    expect(decoded).toContain(`cd "$HOME"/'作業 場所/個人用'`);
+    expect(scripts.some((s) => s.includes(`cd "$HOME"/'作業 場所/個人用' || exit 1`))).toBe(true);
   });
 
   it("整理役の lease では別の clone で起こし、トークンのフォルダだけを --add-dir に足す", async () => {
@@ -258,7 +258,7 @@ describe("codex アダプター", () => {
     const decoded = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
     // 作業フォルダは人間の clone ではなく整理役用の別の clone
     expect(decoded).toContain(
-      'cd "/Users/test/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef"',
+      "cd '/Users/test/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef'",
     );
     expect(decoded).not.toContain("$HOME/Documents/GitHub/demo");
     // sandbox の読める・書ける範囲には git dir とトークンのフォルダだけを足す (状態フォルダ全体は足さない)
