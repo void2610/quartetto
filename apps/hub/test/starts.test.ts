@@ -18,6 +18,27 @@ it("登録用の鍵と他ホストには起動権を渡さない", async () => {
     (await call("starts", { ...input, kind: "codex", provider_id: "provider-a" }, "dot")).status,
   ).toBe(400);
 });
+it("依頼用の鍵には自分が登録した依頼だけを見せ、同じ ID の再送も受けない", async () => {
+  const key = async (device: string) => {
+    const invite = await call("connections/invite", { role: "request", device });
+    return (await call("connections/redeem", {}, invite.body.invitation)).body.token as string;
+  };
+  const [mine, other] = [await key("dot-a"), await key("dot-b")];
+  const own = { ...input, request_id: "scoped", goal: "鍵ごとの照会" };
+  const created = await call("starts", own, mine);
+  expect(created.status).toBe(200);
+  expect(created.body).not.toHaveProperty("requester");
+  expect((await call("starts/scoped", undefined, mine)).status).toBe(200);
+  expect((await call("starts/scoped", undefined, other)).status).toBe(404);
+  expect((await call("starts/scoped", undefined, "dot")).status).toBe(404);
+  expect((await call("starts", own, other)).status).toBe(409);
+  expect((await call("starts", own, mine)).body.task_id).toBe(created.body.task_id);
+  expect((await call("starts/scoped")).status).toBe(200);
+  // 後のテストの取得に混ざらないよう、取得される前に閉じる
+  await env.DB.prepare(
+    "UPDATE worker_starts SET status='failed',reason='test' WHERE request_id='scoped'",
+  ).run();
+});
 it("再送と同時取得を一度に限り、不明な起動は保留し、確定した失敗だけを回収する", async () => {
   const ordinary = await call("tasks", { project_id: "quartetto", title: "通常の依頼" });
   expect(ordinary.status).toBe(201);
@@ -255,6 +276,35 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
         result: { exit_code: 127, cleanup: expect.any(Array) },
       });
       expect((await call(`leases/${failed.lease_id}`)).body.status).toBe("released");
+    },
+  );
+}, 30000);
+
+it("取得を受理した直後に Runner が止まり起動の記録が無ければ、起こしていないと確かめて回収する", async () => {
+  await withRunner(
+    { ...input, request_id: "lost-claim" },
+    async ({ home, submit, poll, faults }) => {
+      await writeFile(
+        join(home, ".local/bin/qt-test-codex"),
+        '#!/bin/sh\necho start >> "$HOME/starts"\n',
+        {
+          mode: 0o700,
+        },
+      );
+      await submit();
+      faults.killAfterClaim = true;
+      await poll(true);
+      const claimed = (await call("starts/lost-claim")).body;
+      expect(claimed.status).toBe("starting");
+      await poll();
+      const after = (await call("starts/lost-claim")).body;
+      expect(after).toMatchObject({
+        status: "failed",
+        reason: expect.stringContaining("launch_not_recorded"),
+        result: { cleanup: expect.any(Array) },
+      });
+      expect((await call(`leases/${after.lease_id}`)).body.status).toBe("released");
+      await expect(readFile(join(home, "starts"), "utf8")).rejects.toThrow();
     },
   );
 }, 30000);

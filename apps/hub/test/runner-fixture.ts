@@ -177,6 +177,8 @@ interface RunnerTest {
     failContext: boolean;
     loseDelivery: boolean;
     claimInput?: Record<string, unknown>;
+    /** Hub が取得を受理した直後に Runner を止め、応答を届けない */
+    killAfterClaim?: boolean;
   };
 }
 
@@ -227,6 +229,13 @@ export async function withRunner(
     );
     if (faults.loseDelivery && req.url?.endsWith("/instructions/result") && response.ok) {
       faults.loseDelivery = false;
+      res.destroy();
+      return;
+    }
+    if (faults.killAfterClaim && interrupt && req.url?.includes("/claim") && response.ok) {
+      faults.killAfterClaim = false;
+      interrupt.kill("SIGKILL");
+      interrupt = undefined;
       res.destroy();
       return;
     }
@@ -292,9 +301,7 @@ export async function withRunner(
       const [code, signal] = await once(child, "close");
       if (kill) {
         const failure =
-          signal === "SIGKILL"
-            ? null
-            : (await call(`starts/${request.request_id}`, undefined, "dot")).body;
+          signal === "SIGKILL" ? null : (await call(`starts/${request.request_id}`)).body;
         expect(signal, failure?.reason ?? stderr).toBe("SIGKILL");
       } else expect(code, stderr).toBe(0);
       return stdout;

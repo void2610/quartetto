@@ -93,6 +93,24 @@ interface Row {
   control: "close" | "cancel" | "interrupt" | null;
   previous_lease_id: string | null;
   branch_override: string | null;
+  requester: string | null;
+}
+
+/** 依頼用の鍵ごとの区別。管理用トークンと Conductor は区別せず、すべての依頼を見られる */
+function requesterOf(principal: HubVariables["principal"] | undefined): string | null {
+  if (principal?.kind === "request_token") return "request_token";
+  if (principal?.kind === "connection_key" && principal.role === "request")
+    return `key:${principal.id}`;
+  return null;
+}
+
+// 移行前の依頼は登録元を控えていないので、従来の共通トークンからだけ見えるようにする。
+function visibleTo(row: Row, requester: string | null) {
+  return (
+    requester === null ||
+    row.requester === requester ||
+    (row.requester === null && requester === "request_token")
+  );
 }
 
 const select = `SELECT s.*,t.status AS task_status,t.project_id,p.status AS project_status,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at
@@ -105,8 +123,9 @@ function view(row: Row | null) {
     origin?: "conductor";
     organizer_delivery?: "direct" | "redeem";
   };
+  const { requester: _requester, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     branch_override: row.branch_override ? JSON.parse(row.branch_override) : undefined,
     kind: input.kind ?? DEFAULT_RUNNER_KIND,
     input,
@@ -115,12 +134,12 @@ function view(row: Row | null) {
   };
 }
 
-async function register(env: Env, input: z.infer<typeof request>) {
+async function register(env: Env, input: z.infer<typeof request>, requester: string | null) {
   const db = env.DB;
   const key = input.request_id;
   const body = JSON.stringify(input);
   const existing = (row: Row) => {
-    if (row.input !== body)
+    if (row.input !== body || !visibleTo(row, requester))
       throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
     return view(row);
   };
@@ -164,9 +183,9 @@ async function register(env: Env, input: z.infer<typeof request>) {
         updatedAt: ts,
         together: db
           .prepare(
-            "INSERT INTO worker_starts(request_id,task_id,input,status,created_at,updated_at) VALUES (?,?,?,'queued',?,?)",
+            "INSERT INTO worker_starts(request_id,task_id,input,status,requester,created_at,updated_at) VALUES (?,?,?,'queued',?,?,?)",
           )
-          .bind(key, taskId, body, ts, ts),
+          .bind(key, taskId, body, requester, ts, ts),
       }),
     );
   } catch (err) {
@@ -543,17 +562,17 @@ async function control(env: Env, key: string, input: z.infer<typeof command>) {
 export function startRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
   app.post("/starts", async (c) =>
-    c.json(await register(c.env, request.parse(await c.req.json()))),
+    c.json(
+      await register(c.env, request.parse(await c.req.json()), requesterOf(c.get("principal"))),
+    ),
   );
   app.get("/starts/:key", async (c) => {
-    const start = view(await find(c.env.DB, c.req.param("key")));
-    const principal = c.get("principal");
-    if (
-      start.input.origin === "conductor" &&
-      (principal.kind === "request_token" ||
-        (principal.kind === "connection_key" && principal.role === "request"))
-    )
-      throw notFound("start");
+    const row = await find(c.env.DB, c.req.param("key"));
+    const requester = requesterOf(c.get("principal"));
+    // 依頼用の鍵には、自分が登録した依頼だけを見せる。Conductor の依頼は見せない
+    if (row && requester !== null && !visibleTo(row, requester)) throw notFound("start");
+    const start = view(row);
+    if (start.input.origin === "conductor" && requester !== null) throw notFound("start");
     return c.json(start);
   });
   app.post("/starts/:key/control", async (c) =>
