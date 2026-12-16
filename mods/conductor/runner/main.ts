@@ -34,7 +34,13 @@ else {
   let previous: string | undefined;
   while (!stop.signal.aborted) {
     try {
-      const mode = (await reconcile?.()) ?? "enabled";
+      const mode =
+        (await reconcile?.().catch(async (error) => {
+          // 検査の送受信が失敗しても、担当済みの Worker は監視する。新しい作業は引き受けない。
+          if (!previous || previous === "enabled")
+            await poll(stop.signal, false).catch((err) => console.error(String(err)));
+          throw error;
+        })) ?? "enabled";
       if (mode !== previous && mode !== "enabled")
         console.log(
           mode === "pending"

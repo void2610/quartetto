@@ -81,3 +81,51 @@ it("運用リポジトリがない場合は依頼を引き受ける前に終了�
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+it("作業先の照会に失敗しても担当済みの依頼を確認し、新しい依頼を取らない", async () => {
+  const home = mkdtempSync(join(tmpdir(), "qt-runner-active-"));
+  const calls: string[] = [];
+  const hub = createServer((req, res) => {
+    calls.push(req.url ?? "");
+    if (req.url === "/v1/connections/runner") {
+      res.writeHead(503);
+      res.end("{}");
+      return;
+    }
+    res.end(JSON.stringify({ owned: [], queued: ["extra"], start: null }));
+  });
+  hub.listen(0, "127.0.0.1");
+  await once(hub, "listening");
+  const address = hub.address();
+  if (!address || typeof address === "string") throw Error("ポートを取得できません");
+  const file = join(home, "connection.json");
+  writeFileSync(
+    file,
+    JSON.stringify({
+      hub_url: `http://127.0.0.1:${address.port}`,
+      host: "desk",
+      token_files: { runner: "key" },
+      operations: { repository: "owner/repo" },
+    }),
+    { mode: 0o600 },
+  );
+  writeFileSync(join(home, "key"), "test", { mode: 0o600 });
+  const child = spawn(process.execPath, ["--import", "tsx", main, "--managed"], {
+    env: { HOME: home, PATH: process.env.PATH, QT_CONNECTION_FILE: file },
+  });
+  child.stderr.on("data", (s) => {
+    if (String(s).includes("503")) child.kill("SIGTERM");
+  });
+  try {
+    expect(await once(child, "exit", { signal: AbortSignal.timeout(8000) })).toEqual([0, null]);
+    expect(calls).toEqual([
+      "/v1/connections/runner",
+      expect.stringMatching(/^\/v1\/runner\/desk\/poll\?.*assigned=all/),
+    ]);
+  } finally {
+    if (child.exitCode === null && !child.signalCode) child.kill("SIGKILL");
+    hub.close();
+    hub.closeAllConnections();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 10000);
