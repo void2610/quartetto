@@ -48,6 +48,7 @@ export function jobEnvironment(env: Env, host: string, distribution?: string) {
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const percent = (value: string) => value.replaceAll("%", "%%");
 const quote = (value: string) => JSON.stringify(percent(value));
+const runnerHosts = ["QT_MUSE_CONTROL_HOST", "QT_MUSE_SSH_HOST"] as const;
 
 export function runsClient(text: string, mac: boolean, script: string) {
   const lines = text.split("\n");
@@ -99,11 +100,8 @@ export function job(
     ...jobEnvironment(env, host, distribution),
     QT_SERVICE_NAME: service,
     ...(distribution && env.QT_CLIENT_VERSION ? { QT_CLIENT_VERSION: env.QT_CLIENT_VERSION } : {}),
-    ...(service === "runner" && env.QT_MUSE_CONTROL_HOST
-      ? { QT_MUSE_CONTROL_HOST: env.QT_MUSE_CONTROL_HOST }
-      : {}),
-    ...(service === "runner" && env.QT_MUSE_SSH_HOST
-      ? { QT_MUSE_SSH_HOST: env.QT_MUSE_SSH_HOST }
+    ...(service === "runner"
+      ? Object.fromEntries(runnerHosts.flatMap((key) => (env[key] ? [[key, env[key]]] : [])))
       : {}),
   };
   const args = distribution
@@ -146,17 +144,49 @@ export function job(
 }
 
 export type Job = ReturnType<typeof job>;
-export function installed(j: Job) {
+function installedText(j: Job) {
   const stat = lstatSync(j.file, { throwIfNoEntry: false });
-  if (!stat) return false;
+  if (!stat) return null;
   if (stat.isFile() && stat.uid === process.getuid?.()) {
     const value = readFileSync(j.file, "utf8");
     const split = value.lastIndexOf("\n", value.length - 2);
     const mark = `quartetto ${j.label} ${digest(value.slice(0, split))}`;
     const expected = j.mac ? `<!-- ${mark} -->` : `# ${mark}`;
-    if (split >= 0 && value.slice(split + 1) === `${expected}\n`) return true;
+    if (split >= 0 && value.slice(split + 1) === `${expected}\n`) return value;
   }
   throw new Error(`手動で管理されている設定は変更できません。${j.file} を確認してください`);
+}
+
+export function installed(j: Job) {
+  return installedText(j) !== null;
+}
+
+export function clientJob(
+  env: Env,
+  platform: NodeJS.Platform,
+  role: "relay" | "runner",
+  host: string,
+  dir: string,
+) {
+  const def = job(env, platform, role, host, dir);
+  const current = installedText(def);
+  if (current && !runsClient(current, def.mac, join(dir, `${role}.mjs`)))
+    throw new Error(`${role} は別の場所から起動されています`);
+  // 操作先を変えるときに前の SSH 接続先を混ぜないよう、2つの値をまとめて扱う。
+  if (!current || role !== "runner" || runnerHosts.some((key) => env[key] !== undefined))
+    return { def, current };
+  const saved: Env = {};
+  for (const key of runnerHosts) {
+    const field = def.mac
+      ? `^    <key>${key}</key><string>([a-zA-Z0-9.-]+)</string>$`
+      : `^Environment="${key}=([a-zA-Z0-9.-]+)"$`;
+    const value = current.match(new RegExp(field, "m"))?.[1];
+    if (value) saved[key] = value;
+  }
+  const next = saved.QT_MUSE_CONTROL_HOST
+    ? job({ ...env, ...saved }, platform, role, host, dir)
+    : def;
+  return { def: next, current };
 }
 
 type Result = { ok: boolean; output: string };

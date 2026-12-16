@@ -5,6 +5,7 @@ import { writePrivate } from "@quartetto/connection/profile";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   type Execute,
+  clientJob,
   controller,
   installed,
   job,
@@ -62,6 +63,39 @@ it.each(["darwin", "linux"] as const)(
       const source = job(env, platform, role, "desk");
       expect(runsClient(source.text, source.mac, path)).toBe(false);
     }
+  },
+);
+
+it.each(["darwin", "linux"] as const)(
+  "端末の更新では同じ Runner の操作先を引き継ぎ、再指定と解除を優先する %s",
+  (platform) => {
+    const env = { HOME: home };
+    const dir = join(home, "client");
+    const remote = { QT_MUSE_CONTROL_HOST: "desk", QT_MUSE_SSH_HOST: "desk.example" };
+    const previous = job(
+      { ...env, ...remote, QT_CLIENT_VERSION: "old" },
+      platform,
+      "runner",
+      "work",
+      dir,
+    );
+    writePrivate(previous.file, previous.text);
+    const update = (options: NodeJS.ProcessEnv) =>
+      clientJob({ ...env, QT_CLIENT_VERSION: "new", ...options }, platform, "runner", "work", dir);
+    const kept = update({});
+    expect(kept.current).toBe(previous.text);
+    expect(kept.def.text).toBe(update(remote).def.text);
+    expect(kept.def.text).not.toBe(previous.text);
+    const local = update({ QT_MUSE_CONTROL_HOST: "work" });
+    expect(local.def.text).toContain("QT_MUSE_CONTROL_HOST");
+    expect(local.def.text).not.toContain("QT_MUSE_SSH_HOST");
+    writePrivate(previous.file, local.def.text, true);
+    expect(update({}).def.text).toBe(local.def.text);
+    expect(update({ QT_MUSE_CONTROL_HOST: "" }).def.text).not.toContain("QT_MUSE");
+    expect(clientJob(env, platform, "relay", "work", dir).def.text).not.toContain("QT_MUSE");
+    expect(() => clientJob(env, platform, "runner", "work", home)).toThrow("別の場所");
+    writeFileSync(previous.file, local.def.text.replace("work", "other"));
+    expect(() => update({})).toThrow("手動");
   },
 );
 
