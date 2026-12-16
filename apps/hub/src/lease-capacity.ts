@@ -217,7 +217,8 @@ export async function tryAcquire(
   const runnerGuard = start
     ? `AND NOT EXISTS (
     SELECT 1 FROM runner_nodes n LEFT JOIN connection_keys k ON k.id=n.key_id AND k.revoked_at IS NULL
-    WHERE n.host_id=? AND (n.enabled=0 OR k.id IS NULL OR n.health IS NULL))`
+    WHERE n.host_id=? AND (n.enabled=0 OR k.id IS NULL OR n.health IS NULL OR
+      json_extract(n.health,'$.projects."'||decisions.project_id||'"') IS NOT 'ok'))`
     : "";
   const insert = db
     .prepare(

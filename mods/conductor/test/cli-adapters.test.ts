@@ -230,6 +230,17 @@ describe("codex アダプター", () => {
     expect(decoded).not.toContain("--add-dir");
   });
 
+  it("ホスト別に指定した空白と日本語を含むフォルダで Codex を起動する", async () => {
+    const { caps, scripts } = fakeCaps();
+    const lease = ctx("codex");
+    lease.lease.host_id = "laptop";
+    lease.project.config.repo_paths = { laptop: "~/作業 場所/個人用" };
+    await createCodexAdapter(caps).start(lease, "# 目的\n確認\n# 報告\n結果");
+    const decoded = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
+    expect(decoded).toContain('cd "$HOME/作業 場所/個人用"');
+    expect(scripts.some((s) => s.includes('cd "$HOME/作業 場所/個人用" || exit 1'))).toBe(true);
+  });
+
   it("整理役の lease では別の clone で起こし、トークンのフォルダだけを --add-dir に足す", async () => {
     const { caps, scripts } = fakeCaps({
       gitDirs:
@@ -247,9 +258,9 @@ describe("codex アダプター", () => {
     const decoded = decodedScripts(scripts.find((s) => s.includes("nohup")) ?? "");
     // 作業フォルダは人間の clone ではなく整理役用の別の clone
     expect(decoded).toContain(
-      "cd /Users/test/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef",
+      'cd "/Users/test/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef"',
     );
-    expect(decoded).not.toContain("cd $HOME/Documents/GitHub/demo");
+    expect(decoded).not.toContain("$HOME/Documents/GitHub/demo");
     // sandbox の読める・書ける範囲には git dir とトークンのフォルダだけを足す (状態フォルダ全体は足さない)
     expect(decoded).toContain(
       "--add-dir '/Users/test/.local/share/quartetto/workdirs/demo-lse_0123456789abcdef/.git' --add-dir \"$HOME/.local/share/quartetto/organizer-tokens/tsk_0123456789abcdef\"",

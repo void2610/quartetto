@@ -6,7 +6,7 @@ import {
 } from "@quartetto/core/pure/worker";
 import { organizerTokenMode, organizerUnavailable } from "@quartetto/core/pure/worker-profile";
 import { museOrganizerRedeemBrief } from "./adapters/muse.js";
-import { projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
+import { cloneFolderName, projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { shellQuote } from "./host-shell.js";
 import { hubPost } from "./hub-client.js";
@@ -186,10 +186,7 @@ export async function prepareOrganizerLease(
   if (organizerTokenMode(kind) === "redeem")
     return prepareMuseOrganizerLease(caps, lease, env.hubUrl);
   const src = projectWorkDirShell(lease);
-  const name = src.split("/").pop() ?? "";
-  if (!/^[A-Za-z0-9._-]+$/.test(name)) {
-    throw new Error(`整理役用の clone の名前を作れません: ${src}`);
-  }
+  const name = cloneFolderName(src);
   const base = requireBranchPolicy(lease.project.config, lease.project.id).base;
   const repoUrl = lease.project.repo ?? "";
   if (!repoUrl) throw new Error("整理役のプロジェクトに repo がありません");
