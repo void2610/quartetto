@@ -1,6 +1,8 @@
+import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { expect, it, vi } from "vitest";
 import { museControl } from "../runner/muse.js";
 import { localCaps } from "../runner/runtime.js";
+import { createMuseAdapter, museThreadControl } from "../src/adapters/muse.js";
 import type { ProcessRun } from "../src/caps.js";
 
 it("Runner の SSH は設定した操作ホストで qt-muse だけを呼び、本文を引数に含めない", async () => {
@@ -37,4 +39,54 @@ it("Muse は明示した接続だけを使う", () => {
     expect(() =>
       museControl("worker", vi.fn(), { QT_MUSE_CONTROL_HOST: "control", QT_MUSE_SSH_HOST: alias }),
     ).toThrow("操作ホスト");
+});
+
+const ctx: LeaseWithContext = {
+  lease: {
+    id: "lse_1010101010101010",
+    task_id: "tsk_1010101010101010",
+    external_ref: { runner_request_id: "start_test", task_url: "https://muse.ai/thread/test" },
+  },
+  agent: { id: "muse", kind: "muse", config: { control_host: "browser" } },
+  worker: { id: "muse", kind: "muse", capabilities: [], config: {} },
+  project: { id: "demo", repo: null, config: {} },
+};
+
+function controlReply(body: object, exitCode = 0) {
+  const caps = localCaps(vi.fn(), "worker");
+  caps.museControl = {
+    host: "browser",
+    run: async () => ({
+      exitCode,
+      stdout: JSON.stringify(body),
+      stderr: "",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    }),
+  };
+  return caps;
+}
+
+it("SSH が正常終了しても操作先が返したエラーを復旧と停止の呼び出し元に伝える", async () => {
+  const error = "Muse の起動記録がありません";
+  const caps = controlReply({ state: "failed", error });
+  const adapter = createMuseAdapter(caps);
+  await expect(museThreadControl(caps)?.lookup(ctx)).rejects.toThrow(error);
+  await expect(adapter.cancel(ctx)).rejects.toThrow(error);
+  await expect(adapter.interrupt?.(ctx)).rejects.toThrow(error);
+});
+
+it.each([0, 1])(
+  "プロファイルが使用中のとき状態は再確認し、停止は未送信にする (終了コード %i)",
+  async (code) => {
+    const adapter = createMuseAdapter(controlReply({ state: "busy", error: "使用中" }, code));
+    await expect(adapter.status(ctx)).resolves.toMatchObject({ state: "working", busy: null });
+    await expect(adapter.cancel(ctx)).rejects.toThrow("使用中");
+  },
+);
+
+it("停止の受付は明示的な成功応答で確認する", async () => {
+  await expect(createMuseAdapter(controlReply({})).cancel(ctx)).rejects.toThrow("停止");
+  await expect(createMuseAdapter(controlReply({ ok: true }, 1)).cancel(ctx)).rejects.toThrow();
+  await expect(createMuseAdapter(controlReply({ ok: true })).cancel(ctx)).resolves.toBeUndefined();
 });
