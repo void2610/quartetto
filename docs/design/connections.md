@@ -53,6 +53,8 @@ pnpm -s qt:connection export > connection.json
 
 `export` が書き出すのは Hub の URL だけ。移行先では `pnpm -s qt:connection import mac-b < connection.json` で取り込み、移行先の鍵を登録する。ホスト ID とファイルの場所は端末ごとに異なるため持ち込まない。依頼用 CLI だけを使う端末はホスト ID を省略できる。
 
+Runner や Conductor を使う移行先では、取り込んだ後に作業コピーで `./quartetto init --existing` を実行する。Git の `origin` から `operations.repository` を設定する。自動判定できない場合は `--repo owner/name` を指定する。旧端末の信頼設定や管理鍵は持ち込まない。同じ端末内で開発用 Hub に別のプロファイルから参加する場合も手順は同じで、HTTP を使えるのは `http://127.0.0.1:ポート番号` のみ。
+
 ## 優先順位
 
 Conductor は接続先を必ず明示する。クラウド上でも `hub_url` か `QT_HUB_URL` を設定する。許可したホストへの接続に必要な Muse の道具と整理用トークンの引き換えには、作業を開始した Hub のオリジンを使う。

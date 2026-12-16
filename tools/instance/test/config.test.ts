@@ -57,6 +57,35 @@ it("既存の鍵参照と運用設定を保ち、既存の Hub に管理鍵を�
   expect(readInstance(env)).toEqual(config);
 });
 
+it("開発用 Hub の移行先でも管理鍵を作らずに Runner の設定を補う", () => {
+  const env = home();
+  const profile = { hub_url: "http://127.0.0.1:8787", host: "desk" };
+  storeProfile(env, profile);
+  const config = init(env, [...repo, "--existing"]);
+  expect(config.mode).toBe("existing");
+  expect(readProfile(env)).toEqual({ ...profile, operations: { repository: "example/fork" } });
+  expect(() => readAdmin(env)).toThrow();
+  expect(init(env, [])).toEqual(config);
+  expect(readInstance(env)).toEqual(config);
+});
+
+it("既存 Hub の HTTP 接続は開発用のアドレスとポートだけに許す", () => {
+  for (const hub of ["http://127.0.0.1", "http://localhost:8787", "http://example.com:8787"])
+    expect(() => init(home(), [...repo, "--existing", "--hub", hub])).toThrow();
+  expect(() =>
+    init(home(), [
+      ...repo,
+      "--account",
+      "a".repeat(32),
+      "--existing",
+      "--hub",
+      "http://127.0.0.1:8787",
+      "--database-id",
+      db,
+    ]),
+  ).toThrow("HTTPS");
+});
+
 it("Access を後から関連付け、別アカウントへの切り替えを拒否する", () => {
   const env = home();
   const first = init(env, cloud);
