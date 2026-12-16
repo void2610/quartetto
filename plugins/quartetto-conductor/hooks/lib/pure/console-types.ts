@@ -172,7 +172,7 @@ export function activityLine(text: string | null | undefined): string | null {
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, " ").trim())
     .find((line) => line.length > 0);
-  if (!cleaned) return null;
+  if (!cleaned || /^(?:`{3,}\s*)?qt-report$/i.test(cleaned)) return null;
   if (
     /\b(?:qtd_|qti_|sk-|gh[pousr]_|github_pat_|xox[baprs]-)[a-z0-9_-]+|\b(?:authorization\s*:|bearer\s+|[a-z0-9_]*(?:token|password|secret|api_key)\s*[=:])|-----BEGIN .*PRIVATE KEY/i.test(
       cleaned,

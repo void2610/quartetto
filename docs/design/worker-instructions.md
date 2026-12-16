@@ -59,7 +59,7 @@ Runner の担当分では Conductor が追加指示を登録し、実行を所�
 
 ## 進捗
 
-D1 の `0057_worker_activity.sql` は、作業中の `activity_text` が変化したときだけ `worker.activity` を記録する。担当と現在の状態は `worker.status`、最後の動きは `last_activity_at` で確認する。時刻しか変わっていないときは同じ文章を重ねない。進捗の本文は先頭の 1 行から最大 120 文字とし、認証ヘッダーや接続鍵の形式を含む行を伏せる。
+D1 の `0057_worker_activity.sql` は、作業中の `activity_text` が変化したときだけ `worker.activity` を記録する。担当と現在の状態は `worker.status`、最後の動きは `last_activity_at` で確認する。時刻しか変わっていないときは同じ文章を重ねない。進捗の本文は先頭の 1 行から最大 120 文字とし、認証ヘッダーや接続鍵の形式を含む行を伏せる。完了報告の `qt-report` の見出しは進捗として扱わず、直前の作業内容を残す。
 
 ## 実行中の追加指示の確認
 
