@@ -1,5 +1,6 @@
 import { Miniflare } from "miniflare";
 import { afterEach, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
 import { externalStartId } from "../src/external-clients.js";
 import { admitExternalStarts } from "../src/routes/starts.js";
@@ -124,9 +125,15 @@ it("受付後の期限・設定変更を再確認し、設定が重複してい�
   }
 });
 
-it("旧受付経路は鍵の有無にかかわらず 410 を返す", async () => {
-  expect((await call("duet/starts", game("retired"), tokenA)).status).toBe(410);
-  expect((await call("duet/starts/retired")).status).toBe(410);
+it("旧受付経路に専用の経路も認証も残さない", async () => {
+  await useClients(entry("alice", tokenA));
+  expect((await call("duet/starts", game("retired"), tokenA)).status).toBe(401);
+  const missing = await createApp().request(
+    "/v1/duet/starts/retired",
+    { headers: { Authorization: "Bearer hub" } },
+    env,
+  );
+  expect(missing.status).toBe(404);
 });
 
 it("0066 は旧受付の保留だけを終了し、履歴を維持する", async () => {
