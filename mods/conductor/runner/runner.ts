@@ -206,6 +206,7 @@ async function runPass(
   }
   async function reconcile(row: Start) {
     const execution = await inspect(row, caps.processRun);
+    if (execution.source === "launching") return;
     const { ref } = execution;
     const exit = execution.source === "thread" ? undefined : execution.exit;
     const cancelled = row.task_status === "cancelled" || row.control === "cancel";
@@ -262,6 +263,7 @@ async function runPass(
     }
     if (instruction?.state === "delivered" || instruction?.state === "sending") {
       const resumed = thread ? { ref } : await inspect(row, caps.processRun);
+      if (!("ref" in resumed)) return;
       return report(row, "running", {
         external_ref: resumed.ref,
         activity: {
