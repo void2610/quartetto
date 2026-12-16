@@ -1,5 +1,5 @@
 // Muse 専用の鍵の発行・取り消しと、その鍵で Muse の VM が使う経路 (ホスト鍵・道具の取得)。
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { parseJson } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
@@ -8,6 +8,15 @@ import { MUSE_TOOL_SOURCE } from "../generated/muse-tool.js";
 import { issueMuseKey, listMuseKeys, revokeMuseKey, setMuseKeyHosts } from "../muse-keys.js";
 
 type MuseApp = Hono<{ Bindings: Env; Variables: HubVariables }>;
+
+const adminOnly: MiddlewareHandler<{ Bindings: Env; Variables: HubVariables }> = async (
+  c,
+  next,
+) => {
+  if (c.get("principal")?.kind !== "hub_token")
+    throw new ApiError("forbidden", "Muse の鍵の管理には Hub の管理用トークンが必要です");
+  return next();
+};
 
 const hostsSchema = z
   .array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/))
@@ -22,9 +31,12 @@ const issueSchema = z.object({
 /** 道具に焼き込む Hub の URL の置き場所。道具のソースにはこの文字列が1度だけ現れる */
 export const MUSE_TOOL_HUB_URL_PLACEHOLDER = "__QUARTETTO_HUB_URL__";
 
-/** 鍵の発行・一覧・取り消し。Muse の鍵自身では呼べない (認証のミドルウェアが 403 にする) */
+/** 鍵の発行・一覧・取り消し。管理用トークンだけが呼べる (中継の共有トークンや端末の鍵では呼べない) */
 export function museKeyRoutes(): MuseApp {
   const app: MuseApp = new Hono();
+
+  app.use("/muse-keys", adminOnly);
+  app.use("/muse-keys/*", adminOnly);
 
   app.post("/muse-keys", async (c) => {
     const body = issueSchema.parse(await c.req.json().catch(() => null));

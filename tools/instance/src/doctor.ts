@@ -7,7 +7,7 @@ import { executableDirectories, findExecutable } from "@quartetto/connection/exe
 import { requireProfile } from "@quartetto/connection/profile";
 import { SERVICES } from "@quartetto/connection/service";
 import { AGENT_EXECUTABLES, agentDefinition } from "@quartetto/core/pure/agent-catalog";
-import { CONNECTION_ROLES } from "@quartetto/core/pure/connection";
+import { CONNECTION_ROLES, tokenVariable } from "@quartetto/core/pure/connection";
 import { captureGuiCommand } from "@quartetto/qt-gui-run/system";
 import { type Env, adminFile, origin, paths, readAdmin, readInstance, root } from "./config.js";
 import { controller, job } from "./jobs.js";
@@ -27,6 +27,25 @@ function privateFile(file: string) {
   } catch {
     return false;
   }
+}
+
+/** 鍵の値を直接渡す旧来の環境変数。名前だけを示し、値は読まない */
+export function legacyKeyVariables(env: Env) {
+  return [
+    "HUB_TOKEN",
+    "QT_HUB_TOKEN",
+    "RELAY_AGENT_TOKEN",
+    ...CONNECTION_ROLES.map((role) => tokenVariable(role)),
+  ].filter((name) => env[name]);
+}
+
+/** 診断に載せる理由から、鍵や招待コードに見える値を除く */
+export function redact(message: string) {
+  return message.replace(/qt[a-z]_[A-Za-z0-9]{16,}|[A-Fa-f0-9]{32,}/g, "(伏せ字)");
+}
+
+function reason(error: unknown) {
+  return error instanceof Error && error.message ? redact(error.message) : "理由を取得できません";
 }
 
 function loggedIn(text: string | undefined) {
@@ -69,9 +88,17 @@ export async function diagnose(env: Env, offline = false) {
   let profile: ReturnType<typeof requireProfile>;
   try {
     profile = requireProfile(env);
+  } catch (error) {
+    fail(`connection.json を読み込めません (${reason(error)})。quartetto init を実行してください`);
+    return results;
+  }
+  try {
     profileEnvironment(env);
   } catch {
-    fail("connection.json を読み込めません。quartetto init と鍵の環境変数を確認してください");
+    const names = legacyKeyVariables(env);
+    fail(
+      `環境変数 ${names.join("・") || "の接続鍵"} が connection.json の鍵より優先されます。この端末を移行するなら quartetto connection join --migrate で鍵を登録し、変数を外してください`,
+    );
     return results;
   }
   const host = profile.host;
@@ -100,6 +127,11 @@ export async function diagnose(env: Env, offline = false) {
       "macOS が常駐ジョブの読み取りを制限する場合があります。~/src と ~/.config の利用を推奨します",
     );
   const roles = CONNECTION_ROLES.filter((role) => profile.token_files?.[role]);
+  const fixed = roles.filter((role) => profile.token_files?.[role]?.startsWith("/"));
+  if (fixed.length)
+    warn(
+      `${fixed.join("・")} の鍵ファイルを絶対パスで指しています。別の端末へ移すときは設定フォルダーの keys/ に置くと書き直しが要りません`,
+    );
   if (roles.includes("runner") && !profile.operations)
     fail(
       "Runner の運用リポジトリがありません。quartetto init --repo owner/name を実行してください",
@@ -117,13 +149,14 @@ export async function diagnose(env: Env, offline = false) {
       const token = c.token();
       if (offline) ok(`${role} の鍵ファイル`);
       else {
-        await check(env, role, true);
-        ok(`${role} の端末認証`);
+        ok(
+          `${role} の端末認証  ${(await check(env, role, true)).match(/\(([^)]+)\)$/)?.[1] ?? ""}`.trimEnd(),
+        );
         if (role === "hub") client = hubClient(c.hubUrl, token);
       }
-    } catch {
+    } catch (error) {
       fail(
-        `${role} の設定か認証に問題があります。quartetto connection check ${role} で確認してください`,
+        `${role} の設定か認証に問題があります (${reason(error)})。quartetto connection check ${role} で確認してください`,
       );
     }
   }
