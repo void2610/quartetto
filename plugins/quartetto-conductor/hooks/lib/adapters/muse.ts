@@ -12,12 +12,12 @@ import {
   leaseConfigString,
 } from "../pure/worker.js";
 import type { Caps } from "../caps.js";
-import { InstructionRejected } from "./instruction-error.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { resolveHubUrl } from "../hub-url.js";
 import { NUDGE_STILL_MS } from "../lease-motion.js";
 import { state } from "../state.js";
 import { waitsOutsideConductor } from "../task-waiting.js";
+import { InstructionRejected } from "./instruction-error.js";
 import type { ThreadControl } from "./registry.js";
 import { verifyFinished } from "./verify.js";
 

@@ -111,3 +111,53 @@ it("人間が置いた許可の範囲の依頼だけを起動依頼に移し、�
 it("受付箱の id は duet- で始まるものだけを受ける", async () => {
   await expect(drop("example", game("example"))).rejects.toThrow();
 });
+
+it("Duet 専用鍵と許可を持つ依頼だけが API から受付箱へ入り、照会できる", async () => {
+  const endpoint = "duet/starts";
+  const id = "duet-http";
+  const payload = game(id, { kind: "muse" });
+  const token = "unit-test-duet";
+  const active = grant({ projects: ["game"], kinds: ["muse"], expires_at: later });
+  env.DUET_START_GRANT = active;
+  expect((await call(endpoint, payload, token)).status).toBe(401);
+  env.DUET_START_TOKEN = token;
+  try {
+    for (const invalid of ["", "hub", "dot", "relay"])
+      expect((await call(endpoint, payload, invalid)).status).toBe(401);
+    env.DUET_START_GRANT = undefined;
+    expect((await call(endpoint, payload, token)).status).toBe(403);
+    env.DUET_START_GRANT = active;
+    expect((await call(endpoint, { ...payload, project_id: "quartetto" }, token)).status).toBe(403);
+    expect((await call(endpoint, { ...payload, kind: "codex" }, token)).status).toBe(403);
+    expect((await call(endpoint, { ...payload, request_id: "bad-id" }, token)).status).toBe(400);
+    expect(
+      (await call(endpoint, { ...payload, human_message_id: "con_0123456789abcdef" }, token))
+        .status,
+    ).toBe(400);
+    expect((await call(endpoint, { ...payload, goal: "a".repeat(17000) }, token)).status).toBe(413);
+    expect((await call(endpoint, { ...payload, status: "accepted" }, token)).status).toBe(400);
+    expect(await inbox(id)).toBeNull();
+    expect((await call(endpoint, payload, token)).status).toBe(202);
+    expect((await call(endpoint, payload, token)).status).toBe(202);
+    expect((await call(endpoint, { ...payload, goal: "別の指示" }, token)).status).toBe(409);
+    expect((await call(`${endpoint}/${id}`, undefined, token)).body).toEqual({
+      request_id: id,
+      status: "pending",
+      reason: null,
+      worker_status: null,
+    });
+    expect((await call(`${endpoint}/${id}`, undefined, "hub")).status).toBe(401);
+    await call(`${runner}poll?kinds=muse`, undefined, "relay");
+    expect((await call(`${endpoint}/${id}`, undefined, token)).body.worker_status).toBe("queued");
+    expect((await call(`starts/${id}`, undefined, token)).status).toBe(401);
+    expect((await call("projects", undefined, token)).status).toBe(401);
+    expect((await call("starts", payload, token)).status).toBe(401);
+    env.DUET_START_GRANT = grant({ projects: ["quartetto"], kinds: ["muse"], expires_at: later });
+    expect((await call(`${endpoint}/${id}`, undefined, token)).status).toBe(404);
+    env.DUET_START_GRANT = undefined;
+    expect((await call(`${endpoint}/${id}`, undefined, token)).status).toBe(403);
+  } finally {
+    env.DUET_START_TOKEN = undefined;
+    env.DUET_START_GRANT = undefined;
+  }
+});
