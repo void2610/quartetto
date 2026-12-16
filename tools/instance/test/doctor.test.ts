@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { storeProfile, writePrivate } from "@quartetto/connection/profile";
 import { afterEach, expect, it, vi } from "vitest";
 import { paths } from "../src/config.js";
-import { claudeLogin, diagnose } from "../src/doctor.js";
+import { claudeLogin, diagnose, redact } from "../src/doctor.js";
 
 const secret = "private-value";
 const dirs: string[] = [];
@@ -56,6 +56,25 @@ it("認証先のエラー本文や鍵を表示しない", async () => {
   expect(findings.some((f) => f.message.includes("connection check hub"))).toBe(true);
   expect(JSON.stringify(findings)).not.toContain(secret);
 });
+it("失効した鍵と古い環境変数を、値を出さずに理由と変数名で示す", async () => {
+  const env = profile();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(secret, { status: 401 })),
+  );
+  const revoked = await diagnose(env);
+  expect(revoked.some((f) => f.level === "error" && f.message.includes("失効"))).toBe(true);
+  const legacy = await diagnose({ ...env, HUB_TOKEN: secret, QT_RELAY_TOKEN_FILE: "/tmp/x" });
+  const message = legacy.find((f) => f.level === "error")?.message ?? "";
+  expect(message).toContain("HUB_TOKEN");
+  expect(message).toContain("QT_RELAY_TOKEN_FILE");
+  expect(message).toContain("--migrate");
+  expect(JSON.stringify([...revoked, ...legacy])).not.toContain(secret);
+});
+it("理由に鍵や招待コードに見える値があれば伏せる", () => {
+  const key = `qtd_${"a".repeat(64)}`;
+  expect(redact(`bad ${key} and ${"f".repeat(40)}`)).not.toMatch(/qtd_a|f{40}/);
+});
 it("Hub のホストと担当は GET だけで調べる", async () => {
   const env = profile();
   const methods: string[] = [];
@@ -72,6 +91,7 @@ it("Hub のホストと担当は GET だけで調べる", async () => {
   const findings = await diagnose(env);
   expect(methods).toEqual(["GET", "GET", "GET"]);
   expect(findings.some((f) => f.level === "error")).toBe(false);
+  expect(findings.some((f) => f.message === "hub の端末認証  dev_0123456789abcdef")).toBe(true);
 });
 
 it("Mac の SSH からだけ常駐先で Claude のログインを再確認する", async () => {
