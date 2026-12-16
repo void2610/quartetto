@@ -3,31 +3,46 @@ import { requireHost } from "@quartetto/connection";
 import { signalReady } from "@quartetto/connection/service";
 import { state } from "../src/state.js";
 import { connect } from "./connection.js";
+import { ensureRunnerKey, managedRunner } from "./managed.js";
 import { createRunner } from "./runner.js";
 import { localCaps } from "./runtime.js";
 
 const args = process.argv.slice(2);
-if (args.length > 1 || (args.length === 1 && args[0] !== "--once")) {
-  console.log("使い方: qt-runner [--once]");
+const managed = args[0] === "--managed";
+if (args.length > 1 || (args.length === 1 && !managed && args[0] !== "--once")) {
+  console.log("使い方: qt-runner [--once | --managed]");
   process.exit(args.length === 1 && ["--help", "-h"].includes(args[0] ?? "") ? 0 : 1);
 }
-const { request, url, host: configured, tokenFile, operations } = connect("runner");
+if (managed) ensureRunnerKey(process.env);
+const runner = connect("runner");
+const { request, url, host: configured, tokenFile, operations } = runner;
 const host = requireHost(configured);
 if (!operations)
   throw new Error(
     "Runner には connection.json の operations.repository または QT_REPOSITORY が必要です",
   );
 state.operations = operations;
-const poll = createRunner(localCaps(request, host, tokenFile), url, host);
+const caps = localCaps(request, host, tokenFile);
+const poll = createRunner(caps, url, host);
+const reconcile = managed ? managedRunner(process.env, runner, !!caps.museControl) : null;
 const stop = new AbortController();
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop.abort());
 
 if (args[0] === "--once") await poll(stop.signal);
 else {
   let connected = false;
+  let previous: string | undefined;
   while (!stop.signal.aborted) {
     try {
-      await poll(stop.signal);
+      const mode = (await reconcile?.()) ?? "enabled";
+      if (mode !== previous && mode !== "enabled")
+        console.log(
+          mode === "pending"
+            ? "Console で実行の許可を待っています"
+            : "タスクの実行を無効にしています",
+        );
+      previous = mode;
+      if (mode === "enabled") await poll(stop.signal);
       if (!connected && !stop.signal.aborted) {
         signalReady(process.env, "runner", true);
         console.log(`Runner (${host}) が Hub に接続しました`);
@@ -38,8 +53,10 @@ else {
       connected = false;
       console.error(String(err));
     }
-    await sleep(15000, undefined, { signal: stop.signal }).catch((error) => {
-      if (!stop.signal.aborted) throw error;
-    });
+    await sleep(previous === "pending" ? 5000 : 15000, undefined, { signal: stop.signal }).catch(
+      (error) => {
+        if (!stop.signal.aborted) throw error;
+      },
+    );
   }
 }
