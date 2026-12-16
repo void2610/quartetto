@@ -42,23 +42,15 @@ pnpm -s qt:request status readme-review-01
 
 ### Claude Duet から依頼する
 
-Claude Duet は Hub の鍵を持たない。Cloudflare の接続から D1 の `duet_start_inbox`（`0065_duet_start_inbox.sql`）に行を書くだけで、起動は Hub が人間の置いた許可で判断する。許可は Hub のシークレット `DUET_START_GRANT` に人間が置く。Hub の API からは書けないので、Conductor や Duet が範囲を広げることはできない。
+Duet には Hub の共通鍵や Cloudflare の API トークンを渡さない。人間が Duet 専用に生成した鍵を Hub 側の `DUET_START_TOKEN` と Duet のシークレット管理先の両方に設定する。Quartetto は Duet 側には設定しない。鍵はコマンドの引数や依頼本文に含めず、Hub 側の登録は `./quartetto wrangler hub secret put DUET_START_TOKEN` の入力欄で行う。
 
-```sh
-cd apps/hub
-echo '{"projects":["strix"],"kinds":["muse"],"expires_at":"2027-01-31T00:00:00Z"}' | ../../quartetto wrangler hub secret put DUET_START_GRANT
-```
+人間が置く `DUET_START_GRANT` が、起動してよいプロジェクト ID（`"*"` ですべて）、Worker の種類、期限を決める。たとえば `{"projects":["strix"],"kinds":["muse"],"expires_at":"2027-01-31T00:00:00Z"}` を `./quartetto wrangler hub secret put DUET_START_GRANT` の入力欄から登録する。Duet の鍵で許可は変更できない。
 
-`projects` は起動してよいプロジェクト ID（`"*"` ですべて）、`kinds` は Worker の種類、`expires_at` は期限。取り下げるときは `../../quartetto wrangler hub secret delete DUET_START_GRANT` を実行する。取り下げても登録済みの起動依頼は残るので、`qt_exec_cancel` か Console で止める。
+Duet は専用鍵を Authorization ヘッダーに付けて `POST /v1/duet/starts` に送る。本文は `POST /v1/starts` と同じ JSON で、`request_id` を `duet-` で始め、`human_message_id` は書かない。認証と許可の照合を通過した依頼だけを Hub が内部の D1 受付箱に登録する（202）。同じ ID と本文の再送は同じ依頼を返し、本文が異なれば 409 を返す。
 
-Duet は `id` が `duet-` で始まる行を `status='pending'` で書き、`input` には `POST /v1/starts` と同じ本文を JSON で入れる。`request_id` は `id` と同じにし、`human_message_id` は書かない。
+Hub は Runner の取得時と定期処理で受付箱を読み、その時点でも許可の範囲にあるものだけを起動依頼に移す。出どころの `origin: "duet"` と結果を `start.duet` イベントに残す。Duet は同じ専用鍵で `GET /v1/duet/starts/:request_id` を使い、現在許可されている依頼の受付状態と Worker の状態を照会する。依頼の一覧や通常の起動・制御 API は使えない。
 
-```sql
-INSERT INTO duet_start_inbox(id,input,status,reason,created_at,updated_at) VALUES
-('duet-strix-check-01','{"request_id":"duet-strix-check-01","project_id":"strix","kind":"muse","goal":"…","acceptance":["…"]}','pending',NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'));
-```
-
-許可がある間は Runner の取得のたびに、許可が無くても 10 分ごとの cron で、Hub が待ちの行を読む。許可の範囲の行は起動依頼に移して `accepted` にし、起動依頼の入力に `origin: "duet"` を残す。範囲の外や形式の誤りは `refused` にして `reason` に理由を書く。どちらも `start.duet` のイベントを残す。Duet はその後 `worker_starts` の同じ `request_id` から状態と結果を読む。
+許可の取り下げには `./quartetto wrangler hub secret delete DUET_START_GRANT`、鍵の失効には同様に `DUET_START_TOKEN` の削除を使う。既に起動依頼へ移したものは、それだけでは止まらない。必要なものは `qt_exec_cancel` か Console で止める。
 
 ### Worker の指定
 

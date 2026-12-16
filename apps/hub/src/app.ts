@@ -33,7 +33,7 @@ import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
 import { relayAgentRoutes, relayRoutes } from "./routes/relay.js";
 import { sshRoutes } from "./routes/ssh.js";
-import { startRoutes } from "./routes/starts.js";
+import { duetStartRoutes, startRoutes } from "./routes/starts.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { instructionRoutes } from "./routes/worker-instructions.js";
@@ -113,6 +113,9 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   const githubV1 = new Hono<{ Bindings: Env }>();
   githubV1.route("/", githubRoutes());
   app.route("/v1", githubV1);
+
+  // Duet の鍵は専用経路だけで受け付け、汎用の認証には渡さない。
+  app.route("/v1", duetStartRoutes());
 
   // FIX-32: relay トークンで入ったホストの記録。間引きの控えは createApp ごとに持つ
   const recordRelayAuth = createRelayAuthRecorder();

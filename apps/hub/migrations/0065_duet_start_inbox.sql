@@ -1,5 +1,5 @@
 -- Duet（Hub の外のエージェント）からの起動依頼の受付箱。
--- Duet は Cloudflare の接続から行を書くだけで、Worker を起動する権限は持たない。
+-- Hub の受付 API だけが行を書く。Duet には D1 の書き込み権限を渡さない。
 -- Hub は人間がシークレットに置いた許可（DUET_START_GRANT）の範囲だけを起動依頼に移す。
 CREATE TABLE duet_start_inbox (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'duet-*'),
