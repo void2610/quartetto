@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -46,6 +46,7 @@ export async function checkpoint(id: Identity, ref: Obj) {
 }
 
 type Execution =
+  | { source: "launching" }
   | { source: "thread"; ref: Obj }
   | { source: "process"; ref: Obj; exit: number | null };
 
@@ -67,7 +68,18 @@ export async function inspect(id: Identity, run: ProcessRun): Promise<Execution>
   const brief = await read("brief.txt");
   if (!brief.startsWith(`QT-LEASE: ${id.lease_id}\nQT-TASK: ${id.task_id}\n`))
     throw new Error("Worker の指示書が一致しません");
-  const pid = (await read(owner.ref.gui_session ? "run.pid" : "pid")).trim();
+  const gui = owner.ref.gui_session === true;
+  const pid = (
+    await read(gui ? "run.pid" : "pid").catch((err: NodeJS.ErrnoException) => {
+      if (gui && err.code === "ENOENT") return "";
+      throw err;
+    })
+  ).trim();
+  // GUI への引き渡し中は仲介プロセスの pid だけが存在する。Worker を再起動せず次の照会で照合する。
+  if (gui && !pid) {
+    const age = Date.now() - Math.floor((await stat(join(dir, "pid"))).mtimeMs);
+    if (age >= 0 && age < 30_000) return { source: "launching" };
+  }
   if (!/^[1-9]\d*$/.test(pid)) throw new Error("PID が不明です");
   const command = await run(["ps", "-ww", "-p", pid, "-o", "command="]);
   const ref: Obj = { ...owner.ref, pid: Number(pid) };
