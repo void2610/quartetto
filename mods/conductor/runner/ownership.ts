@@ -46,6 +46,7 @@ export async function checkpoint(id: Identity, ref: Obj) {
 }
 
 type Execution =
+  | { source: "absent" }
   | { source: "launching" }
   | { source: "thread"; ref: Obj }
   | { source: "process"; ref: Obj; exit: number | null };
@@ -53,7 +54,13 @@ type Execution =
 export async function inspect(id: Identity, run: ProcessRun): Promise<Execution> {
   const dir = directory(id);
   const read = (name: string) => readFile(join(dir, name), "utf8");
-  const owner = JSON.parse(await read("owner.json"));
+  // 起動の記録は Worker を起こす前に書く。無ければこの台ではまだ起こしていない
+  const recorded = await read("owner.json").catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return null;
+    throw err;
+  });
+  if (recorded === null) return { source: "absent" };
+  const owner = JSON.parse(recorded);
   const thread = runnerProfile(id.kind ?? DEFAULT_RUNNER_KIND)?.thread;
   if (
     owner.request_id !== id.request_id ||
