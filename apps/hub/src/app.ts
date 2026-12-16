@@ -114,18 +114,6 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   githubV1.route("/", githubRoutes());
   app.route("/v1", githubV1);
 
-  // 旧経路では古い資格情報を受け付けず、受付の終了を明示する。
-  app.on(["GET", "POST"], ["/v1/duet/starts", "/v1/duet/starts/:key"], (c) =>
-    c.json(
-      {
-        error: {
-          code: "gone",
-          message: "旧受付は終了しました。/v1/external/starts を使用してください",
-        },
-      },
-      410,
-    ),
-  );
   // 外部クライアントの鍵は専用経路だけで受け付ける。
   app.route("/v1", externalStartRoutes());
 
