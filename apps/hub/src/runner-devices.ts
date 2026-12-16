@@ -28,6 +28,7 @@ const change = z
 
 export async function proposeRunner(env: Env, host: string, relay: string | null, body: unknown) {
   const { key_hash } = z.object({ key_hash: keyHash }).strict().parse(body);
+  if (!relay) throw new ApiError("forbidden", "端末ごとに発行された中継の鍵が必要です");
   if (runnerHosts(env).includes(host))
     throw new ApiError("forbidden", "この端末は登録済みの Runner 鍵を使ってください");
   const result =
@@ -99,7 +100,7 @@ export async function changeRunner(env: Env, input: unknown) {
     SELECT n.key_id,'runner',n.host_id,n.pending_hash,?,?,? FROM runner_nodes n
     JOIN hosts h ON h.id=n.host_id AND h.start='relay' AND h.enabled=1
     WHERE n.host_id=? AND n.key_id=? AND n.pending_hash IS NOT NULL AND n.checked_at>=?
-      AND (n.relay_key_id IS NULL OR EXISTS(SELECT 1 FROM connection_keys r WHERE r.id=n.relay_key_id AND r.revoked_at IS NULL))`)
+      AND EXISTS(SELECT 1 FROM connection_keys r WHERE r.id=n.relay_key_id AND r.role='relay' AND r.device=n.host_id AND r.revoked_at IS NULL)`)
         .bind(ts, ts, ts, host, key_id, new Date(Date.now() - RUNNER_HEALTH_TTL_MS).toISOString()),
     );
   writes.push(

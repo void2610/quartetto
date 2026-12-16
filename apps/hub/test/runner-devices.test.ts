@@ -243,3 +243,50 @@ it("端末ごとの作業先変更は古い確認結果だけを失効させ、�
     another: "~/other/custom",
   });
 });
+
+it("管理者の招待でのみ実行鍵を交換し、端末の許可状態を維持してから作業先を再確認する", async () => {
+  const host = "rotation";
+  const relay = await add(host);
+  const old = token();
+  env.RELAY_AGENT_TOKENS = JSON.stringify({ [host]: "legacy" });
+  const proposal = `relay/${host}/runner`;
+  expect((await call(proposal, "legacy", { key_hash: hash(old) })).status).toBe(403);
+  expect((await call(proposal, relay.token, { key_hash: hash(old) })).status).toBe(200);
+  const state = async () =>
+    (await call("connections/runners")).body.find((row: { host: string }) => row.host === host);
+  const allow = async (key_id: string, enabled: boolean) =>
+    call("connections/runners", "admin", { key_id, host, enabled });
+  const issue = async () => call("connections/invite", "admin", { role: "runner", device: host });
+  expect((await issue()).status).toBe(400);
+  const oldId = (await state()).key_id;
+  expect((await allow(oldId, true)).status).toBe(200);
+  const check = await call("connections/runner", old);
+  const report = { version: check.body.version, health: { root: "ok", projects: {}, muse: false } };
+  expect((await call("connections/runner", old, report)).status).toBe(200);
+  const invitation = await issue();
+  expect((await state()).state).toBe("ready");
+  const { token: active, id } = (await call("connections/redeem", invitation.body.invitation, {}))
+    .body;
+  expect(await state()).toMatchObject({
+    key_id: id,
+    enabled: true,
+    state: "checking",
+    health: null,
+  });
+  const poll = `runner/${host}/poll`;
+  expect((await call(poll, old)).status).toBe(403);
+  expect((await call("connections/self", old)).body.runner_host).toBeUndefined();
+  expect((await call(poll, active)).status).toBe(200);
+  expect((await call("connections/runner", active, report)).status).toBe(409);
+  expect((await allow(oldId, false)).status).toBe(412);
+  expect((await allow(id, false)).status).toBe(200);
+  await call(`connections/keys/${id}/revoke`, "admin", {});
+  expect((await call(proposal, relay.token, { key_hash: hash(token()) })).status).toBe(412);
+  expect((await call(poll, active)).status).toBe(401);
+  const next = (await call("connections/redeem", (await issue()).body.invitation, {})).body;
+  expect(await state()).toMatchObject({ key_id: next.id, state: "disabled" });
+  expect((await call("connections/self", next.token)).body.runner_host).toBe(host);
+  expect((await call(poll, next.token)).status).toBe(403);
+  expect((await allow(next.id, true)).status).toBe(200);
+  expect((await call(poll, next.token)).status).toBe(200);
+});

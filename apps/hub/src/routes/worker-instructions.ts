@@ -3,7 +3,7 @@ import type { AuthPrincipal } from "../auth.js";
 import { consoleInboxClient, notifyConsoleView } from "../console-inbox.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
-import { authorizedRunners, runnerHosts } from "../runner-hosts.js";
+import { authorizedRunners, runnerKeyMatches } from "../runner-hosts.js";
 import {
   claimBody,
   claimInstruction,
@@ -39,7 +39,7 @@ async function authorizeReceiver(
         principal.kind === "hub_token" ||
         (principal.kind === "relay_token" &&
           principal.host === row.host_id &&
-          runnerHosts(env).includes(row.host_id)) ||
+          (await runnerKeyMatches(env, row.host_id, null))) ||
         (principal.kind === "connection_key" &&
           principal.role === "runner" &&
           principal.device === row.host_id)

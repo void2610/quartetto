@@ -42,6 +42,22 @@ export async function authorizedRunners(env: Env) {
   return [...(await nodes(env)).configured];
 }
 
+// 管理対象に切り替えた後は、古い端末鍵と従来の共通鍵に実行権を残さない。
+export async function runnerKeyMatches(
+  env: Env,
+  host: string,
+  keyId: string | null,
+  includeDisabled = false,
+) {
+  const node = await env.DB.prepare(
+    "SELECT key_id, enabled, pending_hash IS NOT NULL AS pending FROM runner_nodes WHERE host_id=?",
+  )
+    .bind(host)
+    .first<{ key_id: string; enabled: number; pending: number }>();
+  if (!node) return runnerHosts(env).includes(host);
+  return !node.pending && node.key_id === keyId && (includeDisabled || !!node.enabled);
+}
+
 export async function readyRunners(
   env: Env,
   project?: string,

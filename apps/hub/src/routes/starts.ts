@@ -11,7 +11,12 @@ import { now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { tryAcquire } from "../lease-capacity.js";
-import { authorizedRunners, readyRunners, runnerHostFor, runnerHosts } from "../runner-hosts.js";
+import {
+  authorizedRunners,
+  readyRunners,
+  runnerHostFor,
+  runnerKeyMatches,
+} from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
@@ -567,7 +572,7 @@ export function startRoutes() {
           principal.device === host) ||
         (principal.kind === "relay_token" &&
           principal.host === host &&
-          runnerHosts(c.env).includes(host))
+          (await runnerKeyMatches(c.env, host, null)))
       )
     )
       throw new ApiError("forbidden", "指定された Runner だけが操作できます");
