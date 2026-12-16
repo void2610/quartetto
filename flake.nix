@@ -34,7 +34,8 @@
             cp -r packages/core node_modules/@quartetto/core
             cp -r tools/connection node_modules/@quartetto/connection
           '';
-          nodeTool = name: entry: description: pkgs.stdenv.mkDerivation {
+          nodeTool = nodeToolWithDeps { };
+          nodeToolWithDeps = deps: name: entry: description: pkgs.stdenv.mkDerivation {
             pname = "quartetto-${name}";
             version = "0.1.0";
             src = self;
@@ -42,13 +43,18 @@
             buildPhase = ''
               runHook preBuild
               ${connectionDeps}
-              esbuild ${entry} --bundle --platform=node --format=esm --outfile=${name}.mjs
+              esbuild ${entry} --bundle --platform=node --format=esm --outfile=${name}.mjs \
+                ${pkgs.lib.concatMapStringsSep " " (dep: "--external:${dep}") (builtins.attrNames deps)}
               runHook postBuild
             '';
             installPhase = ''
               runHook preInstall
               mkdir -p $out/bin $out/libexec
               cp ${name}.mjs $out/libexec/
+              ${pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (dep: src: ''
+                mkdir -p "$out/libexec/node_modules/${dep}"
+                tar -xzf ${src} -C "$out/libexec/node_modules/${dep}" --strip-components=1
+              '') deps)}
               cat > $out/bin/${name} <<'EOF'
               #!/bin/sh
               exec ${pkgs.nodejs_24}/bin/node @out@/libexec/${name}.mjs "$@"
@@ -140,6 +146,13 @@
           qt-request = nodeTool "qt-request" "mods/conductor/runner/request.ts" "Worker 起動依頼の登録と照会";
           qt-runner = nodeTool "qt-runner" "mods/conductor/runner/main.ts" "Mac の Worker 起動と監視";
           qt-monitor = nodeTool "qt-monitor" "mods/conductor/monitor/main.ts" "Hub の定期監視と Console の発言の受け付け";
+          # Playwright は実行時に自分のパッケージからブラウザの定義を読む。
+          qt-muse = nodeToolWithDeps {
+            playwright-core = pkgs.fetchurl {
+              url = "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz";
+              hash = "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==";
+            };
+          } "qt-muse" "tools/qt-muse/src/cli.ts" "Muse の操作と使用量の確認";
 
           default = relay-agent;
         }
@@ -151,10 +164,17 @@
         let
           pkgs = import nixpkgs { inherit system; };
           monitor = self.packages.${system}.qt-monitor;
+          muse = self.packages.${system}.qt-muse;
         in
         {
           qt-monitor = pkgs.runCommand "qt-monitor-standalone" { } ''
             ${monitor}/bin/qt-monitor --help | grep -F 'qt-monitor [--once]' > "$out"
+          '';
+          qt-muse = pkgs.runCommand "qt-muse-standalone" { } ''
+            status=0
+            ${muse}/bin/qt-muse > "$out" || status=$?
+            test "$status" -eq 2
+            grep -F 'usage: qt-muse' "$out"
           '';
         }
       );
