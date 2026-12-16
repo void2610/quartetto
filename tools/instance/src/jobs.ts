@@ -22,15 +22,15 @@ const entry = {
   conductor: "tools/instance/src/session.ts",
 } satisfies Record<Service, string>;
 
-export function jobEnvironment(env: Env, host: string) {
-  const repo = origin();
+export function jobEnvironment(env: Env, host: string, distribution?: string) {
+  const repo = distribution ? null : origin();
   const checkout: Record<string, string> = {};
   if (repo) {
     checkout.QT_WORKER_CHECKOUT = root;
     checkout.QT_WORKER_ORIGIN = `https://github.com/${repo}.git`;
   }
   const path = [
-    join(root, "tools/instance/bin"),
+    distribution ?? join(root, "tools/instance/bin"),
     dirname(process.execPath),
     ...executableDirectories(env),
   ];
@@ -48,13 +48,18 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 const percent = (value: string) => value.replaceAll("%", "%%");
 const quote = (value: string) => JSON.stringify(percent(value));
 
-function unit(service: Service, args: string[], variables: Record<string, string>) {
+function unit(
+  service: Service,
+  args: string[],
+  variables: Record<string, string>,
+  workdir: string,
+) {
   return `[Unit]
 Description=Quartetto ${service}
 
 [Service]
 Type=exec
-WorkingDirectory=${percent(root)}
+WorkingDirectory=${percent(workdir)}
 ${Object.entries(variables)
   .map(([key, val]) => `Environment=${quote(`${key}=${val}`)}`)
   .join("\n")}
@@ -68,7 +73,14 @@ WantedBy=default.target
 `;
 }
 
-export function job(env: Env, platform: NodeJS.Platform, service: Service, host: string) {
+export function job(
+  env: Env,
+  platform: NodeJS.Platform,
+  service: Service,
+  host: string,
+  distribution?: string,
+) {
+  const workdir = distribution ?? root;
   const label = serviceName(env, service);
   const mac = platform === "darwin";
   const folder = serviceDir(env, platform);
@@ -76,7 +88,7 @@ export function job(env: Env, platform: NodeJS.Platform, service: Service, host:
   const logDir = join(paths(env).dir, "logs");
   const log = join(logDir, `${service}.log`);
   const variables = {
-    ...jobEnvironment(env, host),
+    ...jobEnvironment(env, host, distribution),
     QT_SERVICE_NAME: service,
     ...(service === "runner" && env.QT_MUSE_CONTROL_HOST
       ? { QT_MUSE_CONTROL_HOST: env.QT_MUSE_CONTROL_HOST }
@@ -85,7 +97,11 @@ export function job(env: Env, platform: NodeJS.Platform, service: Service, host:
       ? { QT_MUSE_SSH_HOST: env.QT_MUSE_SSH_HOST }
       : {}),
   };
-  const args = [process.execPath, "--import", "tsx", join(root, entry[service])];
+  const args = distribution
+    ? [process.execPath, join(distribution, `${service}.mjs`)]
+    : [process.execPath, "--import", "tsx", join(root, entry[service])];
+  if (service === "runner" && (distribution || env.QT_RUNNER_MANAGED === "1"))
+    args.push("--managed");
   if ([...Object.values(variables), ...args, log, file].some((value) => /[\0\r\n]/.test(value)))
     throw new Error("常駐設定のパスに改行を含められません");
   const body = mac
@@ -93,13 +109,13 @@ export function job(env: Env, platform: NodeJS.Platform, service: Service, host:
         label,
         programArguments: args,
         env: variables,
-        workdir: root,
+        workdir,
         stdoutPath: log,
         stderrPath: log,
         runAtLoad: true,
         restartOnFailure: true,
       })
-    : unit(service, args, variables);
+    : unit(service, args, variables, workdir);
   // 利用者が編集した定義は、停止や再登録で上書きしない
   const mark = `quartetto ${label} ${digest(body)}`;
   const text = body + (mac ? `\n<!-- ${mark} -->\n` : `\n# ${mark}\n`);

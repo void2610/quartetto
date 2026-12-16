@@ -39,9 +39,12 @@ export async function configured(env: Env, profile: ConnectionProfile, requested
   const host = requireHost(profile.host);
   if (env.QT_RELAY_HOST && env.QT_RELAY_HOST !== host)
     throw new Error("QT_RELAY_HOST と接続設定のホストが異なります");
+  const withRelay = !!(profile.token_files?.relay && profile.operations);
   const services = requested.length
     ? requested
-    : SERVICES.filter((service) => profile.token_files?.[roles[service]]);
+    : SERVICES.filter(
+        (service) => profile.token_files?.[roles[service]] || (service === "runner" && withRelay),
+      );
   if (services.includes("runner") && !profile.operations)
     throw new Error(
       "Runner の運用リポジトリがありません。quartetto init --repo owner/name を実行してください",
@@ -51,9 +54,23 @@ export async function configured(env: Env, profile: ConnectionProfile, requested
       "端末鍵がありません。quartetto setup または quartetto connection join を実行してください",
     );
   await Promise.all(
-    [...new Set(services.map((service) => roles[service]))].map(async (role) => {
+    // 承認前の鍵は Hub に未登録なので、待機する端末の本人確認には中継の鍵を使う。
+    [
+      ...new Set(
+        services.map((service) =>
+          service === "runner" && withRelay && !profile.token_files?.runner
+            ? "relay"
+            : roles[service],
+        ),
+      ),
+    ].map(async (role) => {
       if (!profile.token_files?.[role]) throw new Error(`${role} の端末鍵がありません`);
-      await check(env, role, true);
+      try {
+        await check(env, role, true);
+      } catch (error) {
+        if (role !== "runner" || !withRelay) throw error;
+        await check(env, "relay", true);
+      }
     }),
   );
   if (!services.includes("conductor")) return services;
@@ -81,7 +98,12 @@ export async function services(
       ? list
       : [...SERVICES];
   const jobs = targets.map((service) => {
-    const def = job(env, process.platform, service, profile?.host ?? "");
+    const def = job(
+      { ...env, QT_RUNNER_MANAGED: profile?.token_files?.relay ? "1" : undefined },
+      process.platform,
+      service,
+      profile?.host ?? "",
+    );
     return { def, api: controller(def) };
   });
   if (action === "stop") {

@@ -128,3 +128,57 @@ it("ホストをまたぐ申請と失効済みの中継からの承認を拒む"
     (await call("connections/runners", "admin", { host: "office", key_id, enabled: true })).status,
   ).toBe(412);
 });
+
+it("参加コードは一度だけ引き換え、別ホストの上書きや平文の保存をしない", async () => {
+  env.RUNNER_HUB_URL = "https://hub.example";
+  env.RUNNER_REPOSITORY = "owner/repo";
+  env.RUNNER_BUNDLE = {
+    fetch: async () => Response.json({ relay: "file", runner: "file" }),
+  } as unknown as Env["RUNNER_BUNDLE"];
+  const issue = () => call("connections/runner-invite", "admin", { host: "lab" });
+  const first = await issue();
+  expect(first.status).toBe(201);
+  const second = await issue();
+  const code = second.body.code;
+  const get = (key: string) => call("connections/installer", key, {});
+  expect((await get("admin")).status).toBe(401);
+  expect((await get(first.body.code)).status).toBe(401);
+  expect((await get(code)).body).toMatchObject({
+    existing: false,
+    host: "lab",
+    repository: "owner/repo",
+  });
+  const saved = await env.DB.prepare("SELECT * FROM runner_invitations").all();
+  expect(JSON.stringify(saved).includes(code)).toBe(false);
+  const relay = token();
+  const runner = token();
+  const registration = {
+    host: "lab",
+    root: "~/作業 用",
+    platform: "linux",
+    runner_hash: hash(runner),
+    relay_hash: hash(relay),
+  };
+  const enroll = (diff = {}) => call("connections/enroll", code, { ...registration, ...diff });
+  expect((await enroll({ host: "desk" })).status).toBe(401);
+  expect((await enroll({ root: "~/../unsafe" })).status).toBe(400);
+  expect((await enroll({ root: "~/$(command)" })).status).toBe(400);
+  expect((await enroll({ relay_hash: registration.runner_hash })).status).toBe(400);
+  expect((await Promise.all([enroll(), enroll()])).map((r) => r.status).sort()).toEqual([201, 401]);
+  expect((await issue()).status).toBe(409);
+  expect((await get(code)).status).toBe(401);
+  expect((await get(relay)).body).toMatchObject({ existing: true, host: "lab" });
+  expect((await call("connections/self", relay)).body.role).toBe("relay");
+  expect((await call("connections/runner", runner)).body.root).toBe("~/作業 用");
+  expect((await call("connections/runner-invite", runner, { host: "office2" })).status).toBe(403);
+  expect((await call("runner/lab/poll", relay)).status).toBe(403);
+  expect(
+    (await call("connections/runners")).body.find((v: { host: string }) => v.host === "lab").state,
+  ).toBe("checking");
+  const keys = await env.DB.prepare("SELECT * FROM connection_keys WHERE device='lab'").all();
+  expect(keys.results).toHaveLength(2);
+  expect(JSON.stringify(keys).includes(runner) || JSON.stringify(keys).includes(relay)).toBe(false);
+  const stale = await call("connections/runner-invite", "admin", { host: "expired" });
+  await env.DB.prepare("UPDATE runner_invitations SET expires_at='2001-01-01T00:00:00Z'").run();
+  expect((await get(stale.body.code)).status).toBe(401);
+});

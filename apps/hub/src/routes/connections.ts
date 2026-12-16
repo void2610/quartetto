@@ -7,6 +7,7 @@ import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
 import { changeRunner, confirmRunner, runnerDevices, runnerPlan } from "../runner-devices.js";
 import { authorizedRunners } from "../runner-hosts.js";
+import { inviteRunner, registerRunner, runnerBundle } from "../runner-invitations.js";
 
 const invitation = z
   .object({ role: z.enum(CONNECTION_ROLES), device: z.string().regex(SLUG_RE) })
@@ -14,6 +15,16 @@ const invitation = z
 
 export function invitationRoutes() {
   const app = new Hono<{ Bindings: Env }>();
+  app.post("/connections/installer", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const token = c.req.header("Authorization")?.match(/^Bearer ([a-z0-9_]+)$/)?.[1] ?? "";
+    return c.json(await runnerBundle(c.env, token));
+  });
+  app.post("/connections/enroll", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const token = c.req.header("Authorization")?.match(/^Bearer ([0-9a-f]{32})$/)?.[1] ?? "";
+    return c.json(await registerRunner(c.env, token, await c.req.json().catch(() => null)), 201);
+  });
   app.post("/connections/redeem", async (c) => {
     c.header("Cache-Control", "no-store");
     return c.json(
@@ -40,6 +51,13 @@ export function connectionRoutes() {
     if (c.req.path !== "/v1/connections/self" && c.get("principal")?.kind !== "hub_token")
       throw new ApiError("forbidden", "端末の鍵の管理には Hub の管理用トークンが必要です");
     return next();
+  });
+  app.post("/connections/runner-invite", async (c) => {
+    const { host } = z
+      .object({ host: z.string() })
+      .strict()
+      .parse(await c.req.json().catch(() => null));
+    return c.json(await inviteRunner(c.env, host), 201);
   });
   app.get("/connections/runners", async (c) => c.json(await runnerDevices(c.env)));
   app.post("/connections/runners", async (c) =>
