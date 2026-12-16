@@ -47,19 +47,8 @@ async function validateDevice(env: Env, role: ConnectionRole, device: string) {
     throw notFound("host");
 }
 
-// 実行用の鍵を替えると古い鍵の Runner は報告できなくなるため、作業中の台では替えさせない。
-const RUNNER_BUSY = `EXISTS(SELECT 1 FROM worker_starts WHERE host_id=? AND status IN ('starting','running','held'))`;
-const runnerBusyMessage = (device: string) =>
-  `${device} で動いている作業があります。終わってから実行用の鍵を替えてください`;
-
-async function assertRunnerIdle(db: D1Database, device: string) {
-  if (await db.prepare(`SELECT ${RUNNER_BUSY} AS busy`).bind(device).first<number>("busy"))
-    throw new ApiError("precondition_failed", runnerBusyMessage(device));
-}
-
 export async function inviteDevice(env: Env, role: ConnectionRole, device: string) {
   await validateDevice(env, role, device);
-  if (role === "runner") await assertRunnerIdle(env.DB, device);
   const db = env.DB;
   const id = `dev_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const invitation = secret("qti_");
@@ -134,25 +123,13 @@ export async function redeemDevice(env: Env, authorization: string | undefined, 
   const exchange = db
     .prepare(`UPDATE connection_keys SET key_hash=?,invitation_hash=NULL,redeemed_at=?
     WHERE invitation_hash=? AND revoked_at IS NULL AND redeemed_at IS NULL AND invitation_expires_at>?
-      AND NOT (role='runner' AND EXISTS(SELECT 1 FROM worker_starts s WHERE s.host_id=connection_keys.device
-        AND s.status IN ('starting','running','held')))
     RETURNING id,role,device`)
     .bind(await sha256Hex(token), ts, hash, ts);
   type Issued = Pick<ConnectionKeyInfo, "id" | "role" | "device">;
   const row = stage
     ? (await db.batch<Issued>([stage, exchange]))[1]?.results[0]
     : await exchange.first<Issued>();
-  if (!row) {
-    // 招待は使わずに残し、作業が終わってから同じコードで引き換えられるようにする。
-    const pending = await db
-      .prepare(
-        "SELECT device FROM connection_keys WHERE invitation_hash=? AND role='runner' AND revoked_at IS NULL AND redeemed_at IS NULL AND invitation_expires_at>?",
-      )
-      .bind(hash, ts)
-      .first<string>("device");
-    if (pending) throw new ApiError("precondition_failed", runnerBusyMessage(pending));
-    throw invalid();
-  }
+  if (!row) throw invalid();
   return { ...row, token };
 }
 
