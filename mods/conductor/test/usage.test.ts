@@ -13,7 +13,7 @@ import {
 } from "@quartetto/core/pure/usage";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
-import { parseAccountUsage, readOauthToken } from "../src/adapters/claude-usage.js";
+import { parseClaudeUsage } from "../src/adapters/claude-usage.js";
 import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
 import { createAdapter } from "../src/adapters/registry.js";
 import { readUsage } from "../src/adapters/usage-common.js";
@@ -102,17 +102,17 @@ describe("Claude の契約枠の使用量", () => {
     hubUsage?: unknown,
   ) => poolUsageTick(claudeSource, caps, "https://hub", now, measure);
 
-  it("アカウント全体の使用量の応答から 5時間と1週間を取り出す", () => {
+  it("Claude の契約全体の 5 時間と週間だけを UTC で受け取る", () => {
     expect(
-      parseAccountUsage({
-        five_hour: { utilization: 3.0, resets_at: "2026-11-29T20:59:59.740385+00:00" },
-        seven_day: { utilization: 88.0, resets_at: "2026-12-01T21:59:59.740403+00:00" },
-        seven_day_opus: null,
-      }),
-    ).toEqual([
-      { kind: "five_hour", percent_used: 3, resets_at: "2026-11-29T20:59:59.740Z" },
-      { kind: "seven_day", percent_used: 88, resets_at: "2026-12-01T21:59:59.740Z" },
-    ]);
+      parseClaudeUsage(
+        usageReply([
+          "Current session: 3% used · 2h of 5h · resets Nov 30 at 5am (UTC)",
+          "Current week (all models): 88% used · day 1 of 7 · resets Dec 1 at 10pm (UTC)",
+          "Current week (Fable): 42% used · resets Dec 1 at 10pm (UTC)",
+        ]),
+        new Date("2026-11-30T01:00:00Z"),
+      ),
+    ).toEqual(windows(3, 88));
   });
 
   it("節約の水準に入ったら Hub に書いて一度だけ起こし、同じ水準では起こさない", async () => {
@@ -416,9 +416,9 @@ describe("Claude の契約枠の使用量", () => {
 
   it("Claude は代わりの値も取れないときだけ原因を返す", async () => {
     const { caps } = fakeCaps();
-    caps.processRun = async (args) => ({
-      exitCode: 0,
-      stdout: args[0] === "curl" ? "{}\n401" : "{}",
+    caps.processRun = async () => ({
+      exitCode: 1,
+      stdout: usageReply(["Please log in with /login"]),
       stderr: "",
       isStdoutTruncated: false,
       isStderrTruncated: false,
@@ -498,24 +498,61 @@ describe("Claude の契約枠の使用量", () => {
   });
 });
 
-describe("readOauthToken", () => {
-  const credential = JSON.stringify({ claudeAiOauth: { accessToken: "tok" } });
-  const capsWith = (outputs: Record<string, { exitCode: number; stdout: string }>) =>
-    ({
-      processRun: async (argv: string[]) =>
-        outputs[argv[0] ?? ""] ?? { exitCode: 1, stdout: "", stderr: "" },
-    }) as unknown as Caps;
-
-  it("キーチェーンに無い Linux では ~/.claude/.credentials.json から読む", async () => {
-    const caps = capsWith({ sh: { exitCode: 0, stdout: credential } });
-    expect(await readOauthToken(caps)).toBe("tok");
+function usageReply(lines: string[], extra: Record<string, unknown> = {}) {
+  return JSON.stringify({
+    type: "result",
+    local_command: "usage",
+    num_turns: 0,
+    is_error: false,
+    result: lines.join("\n"),
+    ...extra,
   });
+}
 
-  it("キーチェーンにあればそれを使い、どこにも無ければ null", async () => {
-    expect(await readOauthToken(capsWith({ security: { exitCode: 0, stdout: credential } }))).toBe(
-      "tok",
+describe("Claude Code の /usage", () => {
+  it("年越しと正午、深夜を UTC で解釈する", () => {
+    const raw = usageReply([
+      "Current session: 3.5% used · resets Jan 1 at 12:05am (UTC)",
+      "Current week (all models): 99% used · resets Jan 3 at 12pm (UTC)",
+    ]);
+    expect(parseClaudeUsage(raw, new Date("2026-12-31T22:29:00Z"))).toEqual([
+      { kind: "five_hour", percent_used: 3.5, resets_at: "2027-01-01T00:05:00.000Z" },
+      { kind: "seven_day", percent_used: 99, resets_at: "2027-01-03T12:00:00.000Z" },
+    ]);
+  });
+  it("モデルの返答、異常値、解釈できないリセット時刻を計測結果にしない", () => {
+    const row = "Current session: 2% used";
+    for (const value of [
+      "not JSON",
+      usageReply([row], { num_turns: 1 }),
+      usageReply([row], { local_command: null }),
+      usageReply([row, row]),
+      usageReply(["Current session: 101% used"]),
+      usageReply([`${row} · resets tomorrow`]),
+      usageReply(["Current week (Fable): 23% used"]),
+    ])
+      expect(parseClaudeUsage(value)).toEqual([]);
+  });
+  it("監視ではキーチェーンを開かずローカルコマンドを一度だけ使う", async () => {
+    const { caps } = fakeCaps();
+    const processRun = vi.fn(async () => ({
+      exitCode: 0,
+      stdout: usageReply(["Current session: 0% used"]),
+      stderr: "",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    }));
+    caps.processRun = processRun;
+    const src = sourceOf(CLAUDE_USAGE_POOL_ID);
+    expect(await readUsage(src.measure, caps, src.agent, "")).toEqual({
+      ok: true,
+      windows: [{ kind: "five_hour", percent_used: 0, resets_at: null }],
+    });
+    expect(processRun).toHaveBeenCalledOnce();
+    expect(processRun).toHaveBeenCalledWith(
+      expect.arrayContaining(["-p", "/usage", "--no-session-persistence", "--strict-mcp-config"]),
+      expect.objectContaining({ env: expect.objectContaining({ TZ: "UTC" }) }),
     );
-    expect(await readOauthToken(capsWith({ sh: { exitCode: 0, stdout: "{}" } }))).toBeNull();
   });
 });
 

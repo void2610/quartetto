@@ -280,7 +280,7 @@ Conductor の1つのターンが長引いても、Console の人間の発言が�
 
 ## Claude の使用量
 
-- 監視プロセスが5分ごとに、Claude Code の /usage と同じ API (`https://api.anthropic.com/api/oauth/usage`) からアカウント全体の 5時間・1週間の使用率を取り、Hub の pool `claude-subscription` の `usage` に書く。トークンは Conductor の稼働ホストのキーチェーン (`Claude Code-credentials`) から読み、curl の標準入力で渡す。読めなければ `$.session.usage()` の値で代える。
+- 監視プロセスは 5 分ごとに Claude Code のローカルコマンド `/usage` で 5 時間と 1 週間の使用率を取得し、Hub の `claude-subscription` に記録する。Claude Code が契約の認証を管理する。計測時は API 用の環境変数とツールを無効にし、モデルを呼んでいない応答だけを採用する。年のないリセット時刻は UTC で直近の週に照合する。読み取れなければ会話側の使用率を参照し、どちらも読めなければ直前の計測値と停止期限を保つ。
 - 境目は `packages/core/src/pure/usage.ts` の `USAGE_THRESHOLDS`。節約 (5時間 80% / 1週間 85%) では G-15 が Claude のエージェントへの `qt_exec_start` を止め、新しい作業は自動割り当てに任せる。人間が Console で「Claude で進めろ」と言うか、カードで G-15 を通す答えを選んだ後の1時間は通す。「使用量は気にするな」と言った後は12時間通す。上限の手前 (95% / 97%) では pool の `usage_paused_until` を窓が戻る時刻にして Hub が新しい Claude の lease を断り、Conductor が動いている Claude の Worker を止める。ただし G-15 を通す言いつけの間は、上限の手前でも pool を止めず、Worker も止めない。
 - G-17 は Claude の共有枠への明示指定に `claude_reason` を求める。理由は lease の `external_ref.claude_reason` に残る。通常の自動割り当てではこの共有枠を除く。
 - 使用量の水準にかかわらず、G-18 が Conductor の裏のエージェント（Agent）を、会話をまるごと引き継ぐ fork と、model に sonnet・haiku を書かない呼び出しで止める。fork は呼び出しのたびに Conductor の大きな会話を読み直し、model を省くと Conductor と同じ重いモデルで走るため。

@@ -1,85 +1,107 @@
 import type { UsageWindow } from "../pure/usage.js";
 import type { Caps } from "../caps.js";
-import { createCurlHubFetch } from "../hub-client.js";
-import { UsageReadError, isoOrNull, usageFailureReason } from "./usage-common.js";
+import { clearClaudeEnvironment } from "./claude-headless.js";
+import { UsageReadError, checkUsageCommand, isoOrNull } from "./usage-common.js";
 
-/** Claude Code の /usage と同じ、アカウント全体の使用量 (Worker が使った分も入る) */
-export const ACCOUNT_USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
-const WINDOW_KINDS = ["five_hour", "seven_day"];
+const windows = [
+  ["Current session", "five_hour"],
+  ["Current week (all models)", "seven_day"],
+] as const;
 
-/** $.session.usage() の rateLimits の1件 */
-export interface SessionRateLimit {
-  kind: string;
-  percentUsed: number;
-  resetsAt?: string;
-}
-
-/** /api/oauth/usage の応答から 5時間と1週間の窓を取り出す */
-export function parseAccountUsage(body: unknown): UsageWindow[] {
-  const out: UsageWindow[] = [];
-  if (typeof body !== "object" || body === null) return out;
-  for (const kind of WINDOW_KINDS) {
-    const w = (body as Record<string, unknown>)[kind] as
-      | { utilization?: unknown; resets_at?: unknown }
-      | null
-      | undefined;
-    if (!w || typeof w.utilization !== "number") continue;
-    out.push({ kind, percent_used: w.utilization, resets_at: isoOrNull(w.resets_at) });
-  }
-  return out;
-}
-
-export function fromSessionRateLimits(raw: readonly SessionRateLimit[]): UsageWindow[] {
-  return raw
-    .filter((r) => WINDOW_KINDS.includes(r.kind))
-    .map((r) => ({ kind: r.kind, percent_used: r.percentUsed, resets_at: isoOrNull(r.resetsAt) }));
-}
-
-const CREDENTIAL_READERS: readonly (readonly string[])[] = [
-  ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
-  // Linux の Claude Code はキーチェーンが無く、同じ JSON をこのファイルに置く
-  ["sh", "-c", 'cat "$HOME/.claude/.credentials.json"'],
-];
-
-/** Claude Code が置く OAuth のトークン。値は呼び出し元へ返すだけで記録しない */
-export async function readOauthToken(caps: Caps): Promise<string | null> {
-  for (const argv of CREDENTIAL_READERS) {
-    const r = await caps.processRun([...argv]).catch(() => null);
-    if (!r || r.exitCode !== 0) continue;
-    try {
-      const token = (JSON.parse(r.stdout) as { claudeAiOauth?: { accessToken?: unknown } })
-        .claudeAiOauth?.accessToken;
-      if (typeof token === "string" && token) return token;
-    } catch {
-      // 次の置き場を見る
-    }
+function resetTime(text: string, now: Date): string | null {
+  const match =
+    /\bresets ([A-Z][a-z]{2}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm) \((?:UTC|GMT)\)/.exec(
+      text,
+    );
+  if (!match) return null;
+  const month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+    .split(" ")
+    .indexOf(match[1] ?? "");
+  const day = Number(match[2]);
+  const hour = Number(match[3]);
+  const minute = Number(match[4] ?? 0);
+  if (month < 0 || hour < 1 || hour > 12 || minute > 59) return null;
+  // /usage は年を省く。年越しと計測中のリセットだけを許し、不明な時刻で長期間止めない。
+  const year = now.getUTCFullYear();
+  for (const y of [year, year + 1, year - 1]) {
+    const reset = new Date(
+      Date.UTC(y, month, day, (hour % 12) + (match[5] === "pm" ? 12 : 0), minute),
+    );
+    const delta = +reset - +now;
+    if (reset.getUTCMonth() === month && delta >= -60_000 && delta <= 8 * 86400_000)
+      return reset.toISOString();
   }
   return null;
 }
 
-/** アカウント全体の使用量。読めなければ、このセッションの最後の応答が伝えた窓で代える */
-export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
-  const fetch = createCurlHubFetch(caps.processRun, () => readOauthToken(caps));
-  let failure: unknown;
-  const res = await fetch(ACCOUNT_USAGE_URL, {
-    method: "GET",
-    headers: { "anthropic-beta": "oauth-2025-04-20" },
-  }).catch((err) => {
-    failure = err;
-    return null;
-  });
-  if (res?.ok) {
-    try {
-      const windows = parseAccountUsage(JSON.parse(res.text));
-      if (windows.length > 0) return windows;
-    } catch {
-      // 代わりの値へ落とす
-    }
+export function parseClaudeUsage(stdout: string, now = new Date()): UsageWindow[] {
+  let reply: Record<string, unknown>;
+  try {
+    reply = JSON.parse(stdout);
+  } catch {
+    return [];
   }
-  const raw = caps.sessionRateLimits ? await caps.sessionRateLimits().catch(() => []) : [];
-  const windows = fromSessionRateLimits(raw);
-  if (windows.length) return windows;
-  if (res?.status === 401 || res?.status === 403) throw new UsageReadError("unauthenticated");
-  if (!res?.ok) throw new UsageReadError(usageFailureReason(failure));
+  if (
+    !reply ||
+    reply.type !== "result" ||
+    reply.local_command !== "usage" ||
+    reply.num_turns !== 0 ||
+    reply.is_error !== false ||
+    typeof reply.result !== "string"
+  )
+    return [];
+  if (/not logged in|please (?:log|sign) in|run \/login/i.test(reply.result))
+    throw new UsageReadError("unauthenticated");
+  const lines = reply.result.split(/\r?\n/).map((s) => s.trim());
+  const out: UsageWindow[] = [];
+  for (const [label, kind] of windows) {
+    const matches = lines.filter((line) => line.startsWith(`${label}:`));
+    if (matches.length === 0) continue;
+    const detail = matches[0]?.slice(label.length + 1) ?? "";
+    const percent = /^\s*(\d+(?:\.\d+)?)% used\b/.exec(detail);
+    if (matches.length !== 1 || !percent || Number(percent[1]) > 100) return [];
+    const resets_at = resetTime(detail, now);
+    if (/\bresets\b/.test(detail) && !resets_at) return [];
+    out.push({ kind, percent_used: Number(percent[1]), resets_at });
+  }
+  return out;
+}
+
+export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
+  let failure: unknown;
+  try {
+    const result = await caps.processRun(
+      [
+        "/bin/sh",
+        "-c",
+        `${clearClaudeEnvironment}; exec claude "$@"`,
+        "qt-usage",
+        "-p",
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--tools",
+        "",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+        "--system-prompt",
+        "Respond to local commands only.",
+        "/usage",
+      ],
+      { env: { TZ: "UTC", LC_ALL: "en_US.UTF-8" }, timeoutMs: 25_000, stdin: "" },
+    );
+    const measured = parseClaudeUsage(result.stdout);
+    checkUsageCommand(result);
+    if (measured.length) return measured;
+  } catch (err) {
+    failure = err;
+  }
+  const raw = await caps.sessionRateLimits?.().catch(() => []);
+  const fallback = (raw ?? [])
+    .filter((r) => windows.some(([, kind]) => r.kind === kind))
+    .map((r) => ({ kind: r.kind, percent_used: r.percentUsed, resets_at: isoOrNull(r.resetsAt) }));
+  if (fallback.length) return fallback;
+  if (failure) throw failure;
   return [];
 }
