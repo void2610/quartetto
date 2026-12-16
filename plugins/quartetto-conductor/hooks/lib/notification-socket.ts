@@ -146,13 +146,7 @@ async function runConsoleSocket(
   for (;;) {
     if (deps.signal?.aborted) return { provedAlive, openMs: 0, reason: "待ち受けを終了しました" };
     const waiting = nextEvent();
-    const event = await Promise.race([
-      waiting,
-      deps
-        .sleep(deps.pingMs)
-        .then(() => null)
-        .catch(() => null),
-    ]);
+    const event = await Promise.race([waiting, deps.sleep(deps.pingMs).then(() => null)]);
     if (event !== null && pendingEvent === waiting) pendingEvent = null;
     if (event === null) {
       // ping の時刻。開く前なら何もしない (開くか切れるかを待つ)
@@ -233,10 +227,11 @@ async function runConsoleSocket(
  * 待ち受けを途切れなく続ける (CN-12)。接続は1本を保ち、切れたら指数の待ち
  * (1 秒から倍々、上限 60 秒) で張り直す。張り直すたびに今の認証で接続する。
  * 待ちは $.clock.sleep (Caps.clockSleep) で行う (F-39)。setTimeout は使わない。
- * 待ちそのものが失敗しても、待ち受けは止めない。
+ * 再接続の待機ができない環境では未読を定期照会で回収する。
  */
 export async function listen(caps: Caps, hubUrl: string, options: Listener): Promise<void> {
-  const sleep = options.sleep ?? caps.clockSleep ?? (async () => undefined);
+  const sleep = options.sleep ?? caps.clockSleep;
+  if (!sleep) return;
   const now = options.now ?? (() => Date.now());
   const pingMs = options.pingMs ?? CONSOLE_SOCKET_PING_MS;
   let retryMs = CONSOLE_SOCKET_RETRY_MIN_MS;
@@ -266,6 +261,9 @@ export async function listen(caps: Caps, hubUrl: string, options: Listener): Pro
           tick: options.tick,
           signal: options.signal,
         });
+      } catch (err) {
+        close();
+        throw err;
       } finally {
         options.signal?.removeEventListener("abort", close);
       }
@@ -296,7 +294,8 @@ export async function listen(caps: Caps, hubUrl: string, options: Listener): Pro
     try {
       await sleep(retryMs);
     } catch {
-      // 待ちの失敗は吸って、次の接続へ進む
+      // 待機できない環境で再接続を連打せず、未読は定期照会に任せる。
+      return;
     }
     retryMs = Math.min(retryMs * 2, CONSOLE_SOCKET_RETRY_MAX_MS);
   }
