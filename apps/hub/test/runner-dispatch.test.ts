@@ -5,6 +5,38 @@ import { expect, it } from "vitest";
 import { taskQueries } from "../src/console-tasks.js";
 import { call, env, fakeMuse, input, runner, withRunner } from "./runner-fixture.js";
 
+it("Muse のエージェントの SSH 設定を Runner の作業ホストと取り違えない", async () => {
+  await env.DB.prepare(
+    "UPDATE agents SET config=json_set(config,'$.ssh_host','muse-control') WHERE id='muse'",
+  ).run();
+  try {
+    await withRunner(input, async ({ home, conductor, poll, faults }) => {
+      await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
+      faults.muse = true;
+      const start = await conductor("start", {
+        project_id: "quartetto",
+        agent_id: "muse",
+        host_id: "mac-a",
+        goal: "操作と作業の割り当てを確認",
+        acceptance: ["確認"],
+      });
+      expect(start.lease).toMatchObject({ host_id: "mac-a" });
+      await poll();
+      const status = (await call(`starts/${start.request_id}`)).body;
+      expect(status, status.reason).toMatchObject({ status: "running" });
+      expect(await readFile(join(home, "operations"), "utf8")).toBe("submit\n");
+      await conductor("cancel", { lease_id: start.lease.id });
+      await poll();
+      await writeFile(join(home, "stopped"), "");
+      await poll();
+    });
+  } finally {
+    await env.DB.prepare(
+      "UPDATE agents SET config=json_remove(config,'$.ssh_host') WHERE id='muse'",
+    ).run();
+  }
+}, 30000);
+
 it("操作先の設定を失った Runner は未起動の予約を返し、実行中の担当は復旧まで保持する", async () => {
   await withRunner(input, async ({ home, conductor, poll, faults }) => {
     const job = { project_id: "quartetto", agent_id: "muse", goal: "調査", acceptance: ["確認"] };
