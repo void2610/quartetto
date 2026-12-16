@@ -5,9 +5,12 @@ import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/wo
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import { canInterruptRunner, validRunnerTarget } from "@quartetto/core/pure/worker-target";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
+import { verifyBearer } from "../auth.js";
 import { notifyConsoleView } from "../console-inbox.js";
-import { now } from "../db/helpers.js";
+import { addEvent, now } from "../db/helpers.js";
+import { grantRefusal, parseDuetGrant } from "../duet-grant.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { tryAcquire } from "../lease-capacity.js";
@@ -120,7 +123,7 @@ const find = (db: D1Database, key: string) =>
 function view(row: Row | null) {
   if (!row) throw notFound("start");
   const input = JSON.parse(row.input) as z.infer<typeof request> & {
-    origin?: "conductor";
+    origin?: "conductor" | "duet";
     organizer_delivery?: "direct" | "redeem";
   };
   const { requester: _requester, ...rest } = row;
@@ -134,10 +137,16 @@ function view(row: Row | null) {
   };
 }
 
-async function register(env: Env, input: z.infer<typeof request>, requester: string | null) {
+async function register(
+  env: Env,
+  input: z.infer<typeof request>,
+  requester: string | null,
+  origin?: "duet",
+) {
   const db = env.DB;
   const key = input.request_id;
-  const body = JSON.stringify(input);
+  // Duet の依頼は人間の発言の代わりに、人間が置いた許可で受けたことを依頼に残す。
+  const body = JSON.stringify(origin ? { ...input, origin } : input);
   const existing = (row: Row) => {
     if (row.input !== body || !visibleTo(row, requester))
       throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
@@ -156,7 +165,7 @@ async function register(env: Env, input: z.infer<typeof request>, requester: str
   if (project.status === "archived")
     throw new ApiError("project_archived", "保管済みのプロジェクトです");
   projectDefaultRequires(input.project_id, project.config);
-  if (!(await hasHumanOrigin(db, input.project_id, { data: input })))
+  if (!origin && !(await hasHumanOrigin(db, input.project_id, { data: input })))
     throw new ApiError(
       "validation_failed",
       "依頼元の人間の発言を human_message_id に指定してください",
@@ -194,6 +203,152 @@ async function register(env: Env, input: z.infer<typeof request>, requester: str
     throw err;
   }
   return view(await find(db, key));
+}
+
+const DUET_BATCH = 8;
+
+/**
+ * Duet の受付箱の行を、人間が置いた許可 (DUET_START_GRANT) の範囲でだけ起動依頼に移す。
+ * 許可が無いときは、cron の呼び出し (refuseWithoutGrant) でだけ断り、Runner の取得では読まない。
+ */
+export async function admitDuetStarts(env: Env, refuseWithoutGrant: boolean) {
+  const db = env.DB;
+  const decision = parseDuetGrant(env.DUET_START_GRANT, Date.now());
+  if (!decision.ok && !refuseWithoutGrant) return 0;
+  const { results } = await db
+    .prepare(
+      "SELECT id,input FROM duet_start_inbox WHERE status='pending' ORDER BY created_at,id LIMIT ?",
+    )
+    .bind(DUET_BATCH)
+    .all<{ id: string; input: string }>();
+  let changed = 0;
+  for (const row of results) {
+    let status: "accepted" | "refused" = "refused";
+    let reason: string | null = null;
+    let taskId: string | null = null;
+    if (!decision.ok) reason = decision.reason;
+    else {
+      let value: unknown;
+      try {
+        value = JSON.parse(row.input);
+      } catch {
+        value = null;
+      }
+      const parsed = request.safeParse(value);
+      if (!parsed.success)
+        reason = `依頼の形式が不正です: ${[
+          ...new Set(parsed.error.issues.map((i) => i.path.join(".") || "(body)")),
+        ].join(", ")}`;
+      else if (parsed.data.request_id !== row.id)
+        reason = "request_id を受付箱の id と同じにしてください";
+      else if (parsed.data.human_message_id) reason = "Duet の依頼に human_message_id は書けません";
+      else {
+        const kind = parsed.data.kind ?? DEFAULT_RUNNER_KIND;
+        reason = grantRefusal(decision.grant, parsed.data.project_id, kind);
+        if (!reason) {
+          try {
+            taskId = (await register(env, parsed.data, "duet", "duet")).task_id;
+            status = "accepted";
+          } catch (err) {
+            if (!(err instanceof ApiError) || err.code === "internal") continue;
+            reason = err.message;
+          }
+        }
+      }
+    }
+    const updated = await db
+      .prepare(
+        "UPDATE duet_start_inbox SET status=?,reason=?,updated_at=? WHERE id=? AND status='pending'",
+      )
+      .bind(status, reason, now(), row.id)
+      .run();
+    if (!updated.meta.changes) continue;
+    changed++;
+    await addEvent(db, { taskId }, "start.duet", { inbox_id: row.id, status, reason });
+  }
+  return changed;
+}
+
+const duetId = z.string().regex(/^duet-[a-zA-Z0-9_-]{1,91}$/);
+
+function duetInput(body: unknown) {
+  const input = request.parse(body);
+  duetId.parse(input.request_id);
+  if (input.human_message_id)
+    throw new ApiError("validation_failed", "Duet の依頼に human_message_id は書けません");
+  return input;
+}
+
+export function duetStartRoutes() {
+  const app = new Hono<{ Bindings: Env }>();
+  const auth = async (env: Env, header: string | undefined) => {
+    if (!env.DUET_START_TOKEN || !(await verifyBearer(header, env.DUET_START_TOKEN)))
+      throw new ApiError("unauthorized", "Duet の依頼用の鍵が必要です");
+    const decision = parseDuetGrant(env.DUET_START_GRANT, Date.now());
+    if (!decision.ok) throw new ApiError("forbidden", decision.reason);
+    return decision.grant;
+  };
+
+  app.post(
+    "/duet/starts",
+    bodyLimit({
+      maxSize: 16384,
+      onError: () => {
+        throw new ApiError("payload_too_large", "Duet の依頼は 16 KiB 以下にしてください");
+      },
+    }),
+    async (c) => {
+      const grant = await auth(c.env, c.req.header("Authorization"));
+      const body: unknown = await c.req.json().catch(() => {
+        throw new ApiError("validation_failed", "Duet の依頼は JSON にしてください");
+      });
+      const input = duetInput(body);
+      const refusal = grantRefusal(grant, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
+      if (refusal) throw new ApiError("forbidden", refusal);
+
+      const db = c.env.DB;
+      const serialized = JSON.stringify(input);
+      const at = now();
+      await db
+        .prepare(
+          "INSERT INTO duet_start_inbox(id,input,status,created_at,updated_at) VALUES (?,?,'pending',?,?) ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(input.request_id, serialized, at, at)
+        .run();
+      const row = await db
+        .prepare("SELECT input,status FROM duet_start_inbox WHERE id=?")
+        .bind(input.request_id)
+        .first<{ input: string; status: string }>();
+      if (row?.input !== serialized)
+        throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
+      return c.json({ request_id: input.request_id, status: row.status }, 202);
+    },
+  );
+
+  app.get("/duet/starts/:key", async (c) => {
+    const grant = await auth(c.env, c.req.header("Authorization"));
+    const key = duetId.parse(c.req.param("key"));
+    const row = await c.env.DB.prepare(
+      "SELECT input,status,reason FROM duet_start_inbox WHERE id=?",
+    )
+      .bind(key)
+      .first<{ input: string; status: string; reason: string | null }>();
+    if (!row) throw notFound("start");
+    const input = request.safeParse(JSON.parse(row.input));
+    if (
+      !input.success ||
+      grantRefusal(grant, input.data.project_id, input.data.kind ?? DEFAULT_RUNNER_KIND)
+    )
+      throw notFound("start");
+    const start = row.status === "accepted" ? await find(c.env.DB, key) : null;
+    return c.json({
+      request_id: key,
+      status: row.status,
+      reason: row.reason,
+      worker_status: start?.requester === "duet" ? start.status : null,
+    });
+  });
+  return app;
 }
 
 async function claim(
@@ -599,6 +754,8 @@ export function startRoutes() {
   });
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
+    // 許可がある間だけ、Runner の取得のたびに受付箱を移す。許可が無ければ受付箱を読まない。
+    if (c.env.DUET_START_GRANT) await admitDuetStarts(c.env, false);
     const kinds = JSON.stringify(supported(c.req.query("kinds")));
     // 設定を失っても担当済みの作業と未送信の終了報告は同じホストに残る。
     const assigned = c.req.query("assigned") === "all";
