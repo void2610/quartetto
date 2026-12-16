@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
@@ -11,7 +11,6 @@ import { claudeCliSpec } from "../src/adapters/claude-cli.js";
 import { createHeadlessCliAdapter } from "../src/adapters/cli-common.js";
 import { codexSpec } from "../src/adapters/codex.js";
 import type { Caps } from "../src/caps.js";
-import { shellQuote } from "../src/host-shell.js";
 import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
 
 const scenarios = [
@@ -43,6 +42,8 @@ it.each(scenarios)(
   "$spec.kind はログ先頭の会話を再開し前のターンの報告を破棄する",
   async ({ spec, init, option, event }) => {
     const home = mkdtempSync(join(tmpdir(), "qt-resume-"));
+    const workdir = join(home, "再開 '作業' $1");
+    mkdirSync(workdir);
     const path = (name: string) => join(home, name);
     const write = (name: string, text: string) => writeFileSync(path(name), text, { mode: 0o700 });
     const read = (name: string) => readFileSync(path(name), "utf8");
@@ -60,7 +61,7 @@ it.each(scenarios)(
       lease: {
         id: "lse_0000000000000001",
         task_id: "tsk_0000000000000001",
-        external_ref: { run_dir: home, prepared_workdir: shellQuote(home) },
+        external_ref: { run_dir: home, prepared_workdir: workdir },
       },
       worker: {
         id: "worker",

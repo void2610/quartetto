@@ -32,7 +32,7 @@ import { RPC_CLIENT } from "./cli-rpc.js";
 import { GUI_PATH, GUI_RUN, hostPlatformOf, residentStopShell } from "./host-platform.js";
 import { InstructionRejected } from "./instruction-error.js";
 import { verifyFinished } from "./verify.js";
-import { projectLocalOf, workDirShell } from "./workspace.js";
+import { projectLocalOf, workDirArgument } from "./workspace.js";
 
 /** CLI のイベントログから取り出した状態の材料 */
 export interface CliEvents {
@@ -278,7 +278,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       "#!/bin/sh",
       // GUI 経由では呼び出し元の PID と実行中のシェルの PID が異なる。
       ...(onMacGui(lease) ? [`echo "$$" > ${shellQuote(`${dir}/run.pid`)}`] : []),
-      `cd "${workDirShell(lease)}" || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
+      `cd ${workDirArgument(lease)} || { echo 97 > ${shellQuote(`${dir}/exit_code`)}; exit 97; }`,
       ...binaryResolve(lease),
       ...(fixedPath ? fixedPathProbe(fixedPath) : []),
       `${command} >${shellQuote(`${dir}/events.jsonl`)} 2> ${shellQuote(`${dir}/stderr.log`)}`,

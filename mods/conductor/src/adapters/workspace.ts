@@ -7,7 +7,7 @@ export {
 } from "@quartetto/core/pure/workspace-path";
 import { type LeaseWithContext, leaseConfigString, profileOf } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
-import { runShellOnHost } from "../host-shell.js";
+import { runShellOnHost, shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import { HOST_JOB_PREFIX } from "./host-platform.js";
 
 export function sshHost(lease: LeaseWithContext): string {
@@ -36,6 +36,16 @@ export function workDirShell(lease: LeaseWithContext): string {
   const prepared = lease.lease.external_ref?.prepared_workdir;
   if (typeof prepared === "string" && prepared) return prepared;
   return projectWorkDirShell(lease);
+}
+
+export function workDirArgument(lease: LeaseWithContext): string {
+  const path = workDirShell(lease);
+  // 引用済みの絶対パスを受け取っても、シェルに展開させるのは先頭の HOME だけにする。
+  if (path.startsWith("'/") && path.endsWith("'")) {
+    const raw = path.slice(1, -1).replaceAll("'\\''", "'");
+    if (shellQuote(raw) === path) return path;
+  }
+  return shellQuoteHomePath(path.replace(/^\$HOME\//, "~/"));
 }
 
 export function projectWorkDirShell(lease: LeaseWithContext): string {

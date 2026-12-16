@@ -10,7 +10,7 @@ import {
   parseCliEvents,
 } from "./cli-common.js";
 import { DEFAULT_CODEX_MODEL, codexInput } from "./codex-rpc.js";
-import { workDirShell } from "./workspace.js";
+import { workDirArgument } from "./workspace.js";
 
 export function parseCodexEvents(text: string): CliEvents {
   return parseCliEvents(text, (out, ev) => {
@@ -55,7 +55,7 @@ export const codexSpec: HeadlessCliSpec = {
       : "";
     // sandbox は .git を読み取り専用にするので、git dir と共通の git dir を --add-dir で足す
     const script = [
-      `cd "${workDirShell(lease)}" || exit 1`,
+      `cd ${workDirArgument(lease)} || exit 1`,
       "git rev-parse --absolute-git-dir || exit 1",
       "qt_common=$(git rev-parse --git-common-dir) || exit 1",
       `case "$qt_common" in /*) printf '%s\\n' "$qt_common" ;; *) (cd "$qt_common" && pwd -P) ;; esac`,
