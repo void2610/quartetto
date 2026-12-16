@@ -207,6 +207,17 @@ export function agentDefinition(kind: string): Definition | undefined {
   return agent ? definitions[agent] : undefined;
 }
 
+/**
+ * 台を持たずに動くエージェントか。ブラウザの会話で動く種類 (profile.session が browser) で、
+ * 今の形の設定 (操作する台の指定など) がそろっているときだけ台なしで照らす。旧来の台付きの設定は台に縛る
+ */
+export function runsWithoutHost(kind: string, config: Record<string, unknown>): boolean {
+  const def = agentDefinition(kind);
+  if (def?.profile?.session !== "browser") return false;
+  const keys = Object.keys(def.config);
+  return keys.length > 0 && keys.every((key) => typeof config[key] === "string");
+}
+
 export function hostAdapter(kind: string, start?: string): string {
   if (!Object.hasOwn(definitions, kind)) return kind;
   const mapping = definitions[kind as AgentKind].byHost;
