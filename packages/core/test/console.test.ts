@@ -57,6 +57,7 @@ import {
   workerStatusLabel,
 } from "../src/index.js";
 import type { ConsoleSnapshot } from "../src/pure/console.js";
+import { leaseActivityFor } from "../src/pure/worker-progress.js";
 
 describe("console_messages の ID (CN-07)", () => {
   it("con_ + 16進16桁を生成する", () => {
@@ -694,6 +695,21 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
     });
     expect(isTaskStalled(task(), [waitingCi], now)).toBe(false);
   });
+  it("完了報告の書き出しで直前の進捗や時刻を上書きしない", () => {
+    const prev = { activityText: "検証中", lastActivityAt: "2026-12-10T02:00:00Z" };
+    for (const note of [
+      "```qt-report",
+      'qt-report\n{"status":"done"}',
+      "Muse のスレッド: ```qt-report",
+    ]) {
+      expect(leaseActivityFor({ state: "working", note }, prev, new Date())).toEqual({
+        activity_text: prev.activityText,
+        last_activity_at: prev.lastActivityAt,
+      });
+    }
+    expect(activityLine("qt-report の内容を検証中です")).toBe("qt-report の内容を検証中です");
+  });
+
   it("activityLine は先頭の行を1行に寄せ、Muse の接頭辞を外し、120字で切る", () => {
     expect(activityLine("Muse のスレッド: テストを  書いています\n次の行")).toBe(
       "テストを 書いています",
