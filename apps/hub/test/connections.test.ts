@@ -187,6 +187,15 @@ it("端末鍵には用途とホストごとの操作だけを許す", async () =
   }
   expect((await call("projects", hub)).status).toBe(200);
   expect((await call("muse-keys", hub, {})).status).toBe(403);
+  // 中継の共有トークンは他の API を呼べても、Muse の鍵の発行・一覧・取り消しには使えない
+  for (const [path, body] of [
+    ["muse-keys", { name: "x", hosts: ["mac-a"] }],
+    ["muse-keys", undefined],
+    ["muse-keys/mky_x/revoke", {}],
+    ["muse-keys/mky_x/hosts", { hosts: ["mac-a"] }],
+  ] as const)
+    expect((await call(path, "legacy", body)).status).toBe(403);
+  expect((await call("muse-keys")).status).toBe(200);
   expect((await call("runner/mac-a/poll", hub)).status).toBe(403);
   expect((await call("runner/mac-a/poll", request)).status).toBe(403);
   expect((await call("runner/mac-a/poll", runner)).status).toBe(200);
