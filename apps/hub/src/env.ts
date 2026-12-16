@@ -9,6 +9,8 @@ export interface Env {
   RUNNER_REPOSITORY?: string;
   RUNNER_BUNDLE?: Pick<Fetcher, "fetch">;
   START_REQUEST_TOKEN?: string;
+  /** Duet の受付箱から起動してよい範囲 (docs/design/duet-starts.md)。値は人間が入れる */
+  DUET_START_GRANT?: string;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
