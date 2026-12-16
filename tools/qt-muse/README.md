@@ -48,6 +48,7 @@ Runner に `QT_MUSE_CONTROL_HOST` を指定する。値は `control_host` と同
 
 ## Muse を操作するホストの準備
 
+- Nix の常駐ジョブには `nix build .#qt-muse` で作る `result/bin/qt-muse` を使える。Node.js と Playwright を含み、作業コピーにはアクセスしない。監視ジョブの設定は [セルフホストの手順](../../docs/design/self-hosting.md#nix-で監視を常駐させる) を参照。
 - Node 24 で `pnpm --filter @quartetto/qt-muse build` し、`bin/qt-muse.mjs` を
   `~/.local/bin/qt-muse` から呼べるようにする。Runner はこのパスを使う。
   起動のたびに src と packages/core が dist より新しければ作り直し、成功したときだけ

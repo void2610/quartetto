@@ -114,6 +114,8 @@ Hub と Console を別々に配信した場合も、Conductor は同じ環境の
 
 `nix build .#qt-monitor` で、Node.js を含む監視用のコマンドを作れる。`result/bin/qt-monitor` は作業コピーや `node_modules` を開かない。macOS の書類フォルダに作業コピーがあっても、常駐ジョブの作業ディレクトリはホームディレクトリにしておく。
 
+同じホストで Muse を操作する場合は `nix build .#qt-muse -o result-muse` も実行し、`result-muse/bin` の絶対パスを監視ジョブの `PATH` の先頭に置く。作業コピーを参照する CLI が先に見つかると、書類フォルダのアクセス確認で使用量の取得や完了通知の保存が遅れる。Chrome と [ログイン済みのプロファイル](../../tools/qt-muse/README.md) は操作ホストのものを使う。
+
 Conductor を割り当てたホストで、ログインユーザーの `HOME` と `QT_CONNECTION_FILE` を設定する。接続設定にはホスト ID と `hub` の端末鍵が必要になる。継続して監視する場合は引数を付けずに起動する。動作確認だけなら `--once` で一度だけ見回る。`./quartetto start monitor` と併用しない。
 
 ## 診断
