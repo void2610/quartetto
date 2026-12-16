@@ -6,7 +6,7 @@ import { inviteDevice, listDevices, redeemDevice, revokeDevice } from "../connec
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
 import { changeRunner, confirmRunner, runnerDevices, runnerPlan } from "../runner-devices.js";
-import { authorizedRunners } from "../runner-hosts.js";
+import { authorizedRunners, runnerKeyMatches } from "../runner-hosts.js";
 import { inviteRunner, registerRunner, runnerBundle } from "../runner-invitations.js";
 
 const invitation = z
@@ -65,23 +65,25 @@ export function connectionRoutes() {
   );
   app.get("/connections/self", async (c) => {
     const user = c.get("principal");
-    const hosts = await authorizedRunners(c.env);
     if (user.kind === "connection_key")
       return c.json({
         role: user.role,
         id: user.id,
         device: user.device,
         runner_host:
-          user.role === "runner" && hosts.includes(user.device) ? user.device : undefined,
+          user.role === "runner" && (await runnerKeyMatches(c.env, user.device, user.id, true))
+            ? user.device
+            : undefined,
       });
     if (user.kind === "relay_token")
       return c.json({
         role: "relay",
         device: user.host,
         legacy: true,
-        runner_host: hosts.includes(user.host) ? user.host : undefined,
+        runner_host: (await runnerKeyMatches(c.env, user.host, null)) ? user.host : undefined,
       });
     if (user.kind === "request_token") return c.json({ role: "request", legacy: true });
+    const hosts = await authorizedRunners(c.env);
     if (user.kind === "hub_token")
       return c.json({
         role: "hub",
