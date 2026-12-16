@@ -6,6 +6,7 @@
 //              [--keep] -- <コマンド...>
 // 終了コードはコマンドのものをそのまま返す。使い方の誤りは 2、
 // 二重起動や bootstrap の失敗は 1。
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { GuiRunError, type GuiRunOptions, runGuiCommand } from "./run.js";
 
@@ -102,6 +103,6 @@ async function main(): Promise<number> {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main().then((code) => process.exit(code));
 }

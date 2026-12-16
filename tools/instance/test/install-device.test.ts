@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { readProfile } from "@quartetto/connection";
 import { storeProfile, writePrivate } from "@quartetto/connection/profile";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildDistribution } from "../src/distribution.js";
-import { checkRoot, installDevice } from "../src/install-device.js";
+import { checkRoot, installDevice, installGuiProgram, stopDevice } from "../src/install-device.js";
 import { job } from "../src/jobs.js";
 
 const dirs: string[] = [];
@@ -24,7 +25,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const delivery = {
-  files: { relay: "relay", runner: "runner" },
+  files: { relay: "relay", runner: "runner", gui: "gui" },
   host: "desk",
   repository: "owner/repo",
   existing: false,
@@ -34,6 +35,13 @@ it("配布先に開発環境やソースツリーがなくても常駐サービ�
   const { env } = setup();
   await buildDistribution(env.HOME);
   const files = JSON.parse(readFileSync(join(env.HOME, "client.json"), "utf8"));
+  installGuiProgram(env.HOME, files.gui);
+  const gui = spawnSync(join(env.HOME, "qt-gui-run"), [], {
+    env: { HOME: env.HOME, PATH: `${join(process.execPath, "..")}:/usr/bin:/bin` },
+    encoding: "utf8",
+  });
+  expect(gui.status).toBe(2);
+  expect(gui.stderr).toContain("使い方: qt-gui-run");
   for (const role of ["relay", "runner"] as const) {
     expect(files[role].length).toBeGreaterThan(1000);
     expect(files[role].includes(process.cwd())).toBe(false);
@@ -108,4 +116,18 @@ it("無効な作業場所と登録失敗で鍵を上書きしない", async () =
   expect(options.start).not.toHaveBeenCalled();
   expect(existsSync(options.env.QT_CONNECTION_FILE)).toBe(false);
   expect(existsSync(join(options.env.HOME, "config/keys/relay"))).toBe(false);
+});
+
+it("実行中の端末を更新せず、別の接続先から常駐を解除しない", async () => {
+  const options = setup();
+  storeProfile(options.env, { host: "desk", hub_url: hub, token_files: { relay: "keys/relay" } });
+  writePrivate(join(options.env.HOME, "config/keys/relay"), "test");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(Response.json({ ...delivery, existing: true, busy: true })),
+  );
+  await expect(installDevice(options)).rejects.toThrow(/終了してから/);
+  expect(options.start).not.toHaveBeenCalled();
+  expect(() => stopDevice(options.env, "https://other.example")).toThrow(/接続先/);
+  expect(stopDevice(options.env, hub)).toEqual([]);
 });

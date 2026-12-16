@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   constants,
   accessSync,
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -28,7 +29,13 @@ import type { Env } from "./config.js";
 import { controller, job } from "./jobs.js";
 
 type Programs = Record<"runner" | "relay", string>;
-type Delivery = { host: string; existing: boolean; repository: string; files: Programs };
+type Delivery = {
+  host: string;
+  existing: boolean;
+  busy?: boolean;
+  repository: string;
+  files: Programs & { gui: string };
+};
 type Options = {
   env: Env;
   hub: string;
@@ -123,19 +130,46 @@ function writeProgram(file: string, source: string) {
   writePrivate(file, source, !!stat);
 }
 
+function target(env: Env, host: string, dir: string, role: keyof Programs) {
+  const def = job(env, process.platform, role, host, dir);
+  const api = controller(def);
+  const state = api.inspect();
+  const current = state.registered ? readFileSync(def.file, "utf8") : null;
+  if (current && !current.includes(join(dir, `${role}.mjs`)))
+    throw new Error(`${role} は別の場所から起動されています`);
+  return { def, api, state, current };
+}
+
+export function stopDevice(env: Env, hub: string) {
+  const profile = readProfile(env);
+  const runtime = runtimeDirectory(env);
+  if (!runtime || !profile?.host || profile.hub_url !== connectionUrl(hub))
+    throw new Error("接続先と端末名を確認してください");
+  const host = profile.host;
+  const dir = join(runtime, "client");
+  const roles = (["runner", "relay"] as const).filter((role) =>
+    existsSync(join(dir, `${role}.mjs`)),
+  );
+  const targets = roles
+    .map((role) => target(env, host, dir, role))
+    .filter((t) => t.current && !t.state.external);
+  for (const { api } of targets) api.stop();
+  return targets.map((t) => t.def.service);
+}
+
 async function startPrograms(env: Env, host: string, dir: string, roles: (keyof Programs)[]) {
   const targets = roles.map((role) => {
-    const def = job(env, process.platform, role, host, dir);
-    return { def, api: controller(def) };
+    const version = hash(readFileSync(join(dir, `${role}.mjs`), "utf8"));
+    return target({ ...env, QT_CLIENT_VERSION: version }, host, dir, role);
   });
-  for (const { api, def } of targets) {
-    const state = api.inspect();
+  for (const { state, def } of targets) {
     if (state.external)
       throw new Error(`${def.service} はシステム側で管理されています。そちらで更新してください`);
-    if (state.registered && !readFileSync(def.file, "utf8").includes(dir))
-      throw new Error(`${def.service} は別の場所から起動されています`);
   }
-  for (const { api } of targets) api.start();
+  for (const { api, current, def } of targets) {
+    if (current && current !== def.text) api.stop();
+    api.start();
+  }
   const end = Date.now() + 25_000;
   for (;;) {
     const pending = targets.filter(({ api }) => !api.inspect().ready);
@@ -181,14 +215,20 @@ export async function installDevice({
     (profile && profile.host !== delivery.host)
   )
     throw new Error("端末名が接続設定と異なります");
+  if (delivery.busy) throw new Error("この端末のタスクが終了してから更新してください");
   const repository = repositoryName(delivery.repository);
-  if (typeof delivery.files?.relay !== "string" || typeof delivery.files?.runner !== "string")
+  if (
+    typeof delivery.files?.relay !== "string" ||
+    typeof delivery.files?.runner !== "string" ||
+    typeof delivery.files?.gui !== "string"
+  )
     throw new Error("配信ファイルが不足しています");
   const roles: (keyof Programs)[] =
     !profile || existsSync(join(dir, "relay.mjs")) ? ["relay", "runner"] : ["runner"];
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (realpathSync(dir) === realpathSync(homedir()))
     throw new Error("プログラムの保存先が不正です");
+  if (process.platform === "darwin") installGuiProgram(dir, delivery.files.gui);
   for (const role of roles) writeProgram(join(dir, `${role}.mjs`), delivery.files[role]);
   if (!profile) {
     const root = checkRoot(chooseRoot(), env.HOME);
@@ -198,6 +238,13 @@ export async function installDevice({
   }
   await start(env, delivery.host, dir, roles);
   return { host: delivery.host, existing: !!profile };
+}
+
+export function installGuiProgram(dir: string, source: string) {
+  writeProgram(join(dir, "gui.mjs"), source);
+  const file = join(dir, "qt-gui-run");
+  writeProgram(file, '#!/bin/sh\nexec node "$(dirname "$0")/gui.mjs" "$@"\n');
+  chmodSync(file, 0o700);
 }
 
 export function checkServiceManager() {
