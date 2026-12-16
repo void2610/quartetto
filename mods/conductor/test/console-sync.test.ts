@@ -297,6 +297,31 @@ describe("待ち受け (CN-12)", () => {
     expect(eventTypes).toContain("conductor.console_socket_reconnected");
   });
 
+  it("待機できないときはソケットを閉じ、即座に再接続し続けない", async () => {
+    const { fetch } = fakeFetch(() => ({ items: [] }));
+    const socket = new FakeSocket();
+    let opened = 0;
+    const options = {
+      iterations: 3,
+      connect: () => {
+        opened++;
+        return socket;
+      },
+    };
+    const caps = { fetch } as Caps;
+    await listenForInbox(caps, "https://hub.example", options);
+    expect(opened).toBe(0);
+    await listenForInbox(caps, "https://hub.example", {
+      ...options,
+      sleep: async () => {
+        throw new Error("時計を利用できません");
+      },
+    });
+    expect(opened).toBe(1);
+    expect(socket.closed).toBe(true);
+    expect(socket.pings).toBe(0);
+  });
+
   it("張り直しの待ちは上限で止まる", async () => {
     const { fetch } = fakeFetch(() => ({ items: [] }));
     const caps = { fetch, promptSubmit: async () => undefined } as unknown as Caps;

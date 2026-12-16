@@ -59,6 +59,8 @@ function setup(on: On, remoteUrl = "git@github.com:sample-team/quartetto.git") {
   on("ui.toast", () => ({ value: undefined }));
   on("ui.log", () => ({ value: undefined }));
   on("clock.every", () => ({ value: { cancel: () => undefined } }));
+  // 通知の再接続で仮想時計を進め続けると、フックの試験が終わらない。
+  on("clock.sleep", () => new Promise(() => {}));
   on("process.run", (_$, e: { argv: string[] }) => {
     if (e.argv[0] === "printenv") {
       if (e.argv[1] === "QT_HUB_URL")
