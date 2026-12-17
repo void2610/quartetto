@@ -19,6 +19,7 @@ import {
   mcpOAuthVerify,
   runPermission,
 } from "./mcp-oauth.js";
+import { isReviewReadTool, readReviewMetadata, reviewReadTools } from "./mcp-review-tools.js";
 import { callRunTool, runToolDefinitions, runToolNames } from "./mcp-run-tools.js";
 import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-task-tools.js";
 import { verifyTaskCreationReceipt } from "./mcp-task-write-tools.js";
@@ -62,6 +63,7 @@ const client = z
     start_client_id: id.optional(),
     run_permissions: z.array(runPermission).max(3).optional(),
     task_write_projects: z.array(id).min(1).max(50).optional(),
+    review_read_projects: z.array(id).min(1).max(50).optional(),
   })
   .strict();
 type StaticClient = z.infer<typeof client>;
@@ -94,6 +96,9 @@ function servicePrincipal(entry: StaticClient): McpPrincipal {
     run_client_id: entry.start_client_id,
     run_permissions: entry.run_permissions,
     task_write_projects: entry.task_write_projects?.filter((project) =>
+      entry.projects.includes(project),
+    ),
+    review_read_projects: entry.review_read_projects?.filter((project) =>
       entry.projects.includes(project),
     ),
     tokenExpiresAt: Date.parse(entry.expires_at),
@@ -406,6 +411,12 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
     })
     .strict()
     .parse(params);
+  if (isReviewReadTool(base.name)) {
+    const result = await readReviewMetadata(env, principal, base.name, base.arguments ?? {});
+    if ("data" in result) return toolResult(result.data);
+    if (result.error === "denied") throw new RpcError(-32001, "Review read is not permitted");
+    return { content: [{ type: "text", text: "Not found." }], isError: true };
+  }
   if (isTaskWriteTool(base.name)) {
     const result = await writeTaskMetadata(env, principal, base.name, base.arguments ?? {});
     if ("data" in result) return toolResult(result.data);
@@ -595,6 +606,7 @@ async function dispatch(
           taskStatusTool,
           artifactTool,
           ...taskMetadataTools,
+          ...(principal.review_read_projects?.length ? reviewReadTools : []),
           ...(startPrincipal(env, principal, true) ? runToolDefinitions(principal) : []),
           ...(principal.task_write_projects?.length ? taskWriteTools : []),
           ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),

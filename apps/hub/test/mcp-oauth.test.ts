@@ -66,6 +66,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
         "quartetto:start",
         "quartetto:task-write",
         "quartetto:start:existing-task",
+        "quartetto:review:read",
         "quartetto:run:read",
         "quartetto:run:instruct",
         "quartetto:run:control",
