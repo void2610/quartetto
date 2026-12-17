@@ -1,7 +1,9 @@
+import { isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { z } from "zod";
 import { sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
+import { type ExternalGrant, clientsWithEphemeral, mcpOperatorId } from "./external-clients.js";
 import { publicHttpsUrl } from "./mcp-event-transport.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -52,6 +54,7 @@ type Config = z.infer<typeof config>;
 export type McpPrincipal = z.infer<typeof projectGrant> & {
   id: string;
   tokenExpiresAt?: number;
+  operationExpiresAt?: number;
   run_client_id?: string;
 };
 
@@ -75,6 +78,59 @@ function oauth(env: Env): Config | undefined {
   } catch {
     return;
   }
+}
+
+const accessOperator = z
+  .object({
+    sub: z.string().email(),
+    projects: projectGrant.shape.projects,
+    kinds: z.array(z.string().refine(isRunnerKind)).min(1),
+    expires_at: z.string().datetime(),
+  })
+  .strict();
+
+function configuredOperator(env: Env, cfg = oauth(env)) {
+  if (!cfg || !("mode" in cfg) || !env.MCP_ACCESS_OPERATOR) return null;
+  try {
+    const operator = accessOperator.parse(JSON.parse(env.MCP_ACCESS_OPERATOR));
+    if (Date.parse(operator.expires_at) <= Date.now()) return null;
+    const subject = cfg.subjects.find(({ sub }) => sub === operator.sub);
+    const projects = operator.projects.filter((project) => subject?.projects.includes(project));
+    return projects.length ? { ...operator, projects } : null;
+  } catch {
+    return null;
+  }
+}
+
+// An operator grant is usable only through authenticated MCP, not the HTTP bearer entry point.
+export function mcpStartGrants(env: Env, includeEphemeral = false): ExternalGrant[] {
+  const existing = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined);
+  const entries = includeEphemeral
+    ? clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, env.EXTERNAL_START_CLIENTS_EPHEMERAL)
+    : existing;
+  const operator = configuredOperator(env);
+  // Never allow an HTTP-authenticated grant to use the MCP-only identity.
+  const isolated = entries.filter(({ id }) => id !== mcpOperatorId);
+  if (!operator || existing.some(({ id }) => id === mcpOperatorId)) return isolated;
+  const { sub: _, ...grant } = operator;
+  return [...isolated, { ...grant, id: mcpOperatorId }];
+}
+
+function accessRights(env: Env, cfg: Config, owner: (typeof cfg.subjects)[number]) {
+  const { sub, ...rights } = owner;
+  const operator = configuredOperator(env, cfg);
+  const hasCollision = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).some(
+    ({ id }) => id === mcpOperatorId,
+  );
+  if (!operator || operator.sub !== sub || hasCollision) return rights;
+  return {
+    ...rights,
+    start_client_id: mcpOperatorId,
+    run_permissions: runPermission.options,
+    existing_task_start_projects: operator.projects,
+    task_write_projects: operator.projects,
+    review_read_projects: operator.projects,
+  };
 }
 
 const metadataPath = "/.well-known/oauth-protected-resource/mcp";
@@ -143,17 +199,17 @@ export async function mcpOAuthOwners(env: Env): Promise<McpPrincipal[]> {
   const cfg = oauth(env);
   if (!cfg) return [];
   return Promise.all(
-    cfg.subjects.map(async ({ sub, ...owner }) => ({
-      ...owner,
-      id: await subjectKey(cfg, sub),
+    cfg.subjects.map(async (owner) => ({
+      ...accessRights(env, cfg, owner),
+      id: await subjectKey(cfg, owner.sub),
     })),
   );
 }
 
-export async function verifyAccessEmail(
+async function verifyAccessIdentity(
   request: Request,
   cfg: { issuer: string; audience: string },
-): Promise<string | null> {
+): Promise<{ email: string; expiresAt: number } | null> {
   // Access exchanges an opaque OAuth token for a signed user assertion at the edge.
   // Never accept an unsigned identity header, a service token, or a different app's assertion.
   const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
@@ -187,7 +243,9 @@ export async function verifyAccessEmail(
       console.info("mcp_access_denied", "identity_claim");
       return null;
     }
-    return typeof payload.email === "string" ? payload.email : null;
+    return typeof payload.email === "string"
+      ? { email: payload.email, expiresAt: payload.exp * 1000 }
+      : null;
   } catch (error) {
     const code = error instanceof errors.JOSEError ? error.code : "unknown";
     const claim =
@@ -203,22 +261,30 @@ export async function verifyAccessEmail(
   }
 }
 
+export async function verifyAccessEmail(
+  request: Request,
+  cfg: { issuer: string; audience: string },
+) {
+  return (await verifyAccessIdentity(request, cfg))?.email ?? null;
+}
+
 export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPrincipal | null> {
   const cfg = oauth(env);
   if (!cfg || request.url !== cfg.resource) return null;
   if ("mode" in cfg) {
-    const email = await verifyAccessEmail(request, cfg);
-    if (!email) return null;
-    const owner = cfg.subjects.find((entry) => entry.sub === email);
+    const identity = await verifyAccessIdentity(request, cfg);
+    if (!identity) return null;
+    const owner = cfg.subjects.find((entry) => entry.sub === identity.email);
     if (!owner) {
       console.info("mcp_access_denied", "subject_not_allowed");
       return null;
     }
-    const { sub, ...rights } = owner;
+    const rights = accessRights(env, cfg, owner);
     return {
       ...rights,
-      run_client_id: owner.start_client_id,
-      id: await subjectKey(cfg, sub),
+      run_client_id: rights.start_client_id,
+      operationExpiresAt: identity.expiresAt,
+      id: await subjectKey(cfg, owner.sub),
     };
   }
   const token = request.headers

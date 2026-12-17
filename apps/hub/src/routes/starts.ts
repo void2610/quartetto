@@ -16,7 +16,7 @@ import { addEvent, now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import {
-  type ExternalClient,
+  type ExternalGrant,
   authenticateExternalClient,
   clientsWithEphemeral,
   externalRefusal,
@@ -24,7 +24,7 @@ import {
 } from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
-import { mcpOAuthOwners } from "../mcp-oauth.js";
+import { mcpOAuthOwners, mcpStartGrants } from "../mcp-oauth.js";
 import { mcpTaskProgress } from "../mcp-task-progress.js";
 import { runnerDocumentStatements } from "../runner-deliverables.js";
 import {
@@ -167,9 +167,7 @@ interface ExistingTaskBinding {
 }
 
 async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind: string) {
-  const grant = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).find(
-    (entry) => entry.id === binding.client_id,
-  );
+  const grant = mcpStartGrants(env).find((entry) => entry.id === binding.client_id);
   const owner = (await mcpOAuthOwners(env)).find((entry) => entry.id === binding.principal_id);
   if (
     binding.expires_at <= Date.now() ||
@@ -187,7 +185,7 @@ async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind:
 
 async function reusableSource(
   env: Env,
-  client: ExternalClient,
+  client: ExternalGrant,
   binding: ExistingTaskBinding,
   kind: string,
 ) {
@@ -271,9 +269,7 @@ async function register(
       "依頼元の人間の発言を human_message_id に指定してください",
     );
   if (binding?.source_request_id) {
-    const client = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).find(
-      (entry) => entry.id === binding.client_id,
-    );
+    const client = mcpStartGrants(env).find((entry) => entry.id === binding.client_id);
     if (!client) throw notFound("start");
     const { source, placement } = await reusableSource(
       env,
@@ -414,10 +410,7 @@ const readExternalBody = (body: string) => {
 
 export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean) {
   const db = env.DB;
-  const clients = clientsWithEphemeral(
-    env.EXTERNAL_START_CLIENTS,
-    env.EXTERNAL_START_CLIENTS_EPHEMERAL,
-  );
+  const clients = mcpStartGrants(env, true);
   if (!clients.some((entry) => Date.parse(entry.expires_at) > Date.now()) && !refuseWithoutGrant)
     return 0;
   const { results } = await db
@@ -484,7 +477,7 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
 
 export async function submitExternalStart(
   env: Env,
-  client: ExternalClient,
+  client: ExternalGrant,
   body: unknown,
   mcpOwner?: string,
   binding?: Pick<
@@ -582,7 +575,7 @@ export async function submitExternalStart(
 
 export async function externalStartStatus(
   env: Env,
-  client: ExternalClient,
+  client: ExternalGrant,
   key: string,
   project?: string,
   mcpOwner?: string,
@@ -627,7 +620,7 @@ export async function externalStartStatus(
 
 export async function ownedExternalRun(
   env: Env,
-  client: ExternalClient,
+  client: ExternalGrant,
   owner: string,
   key: string,
   project: string,
@@ -1197,7 +1190,11 @@ export function startRoutes() {
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
     // 許可が設定されている場合だけ、Runner の取得時に外部受付を確認する。
-    if (c.env.EXTERNAL_START_CLIENTS || c.env.EXTERNAL_START_CLIENTS_EPHEMERAL)
+    if (
+      c.env.EXTERNAL_START_CLIENTS ||
+      c.env.EXTERNAL_START_CLIENTS_EPHEMERAL ||
+      c.env.MCP_ACCESS_OPERATOR
+    )
       await admitExternalStarts(c.env, false);
     const kinds = JSON.stringify(supported(c.req.query("kinds")));
     // 設定を失っても担当済みの作業と未送信の終了報告は同じホストに残る。
