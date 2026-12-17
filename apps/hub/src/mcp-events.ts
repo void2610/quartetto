@@ -27,6 +27,7 @@ import { isTaskWriteTool, taskWriteTools, writeTaskMetadata } from "./mcp-task-w
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 
 const maxTtl = 24 * 60 * 60_000;
+const maxLoopTtl = 7 * maxTtl;
 const verificationTtl = 30 * 60_000;
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
 const events = [
@@ -255,10 +256,16 @@ async function createSubscription(
   const master = env.MCP_EVENTS_ENCRYPTION_KEY;
   if (!master) throw new RpcError(-32603, "Event storage not configured");
   const existing = await env.DB.prepare(
-    "SELECT secret_digest,verified_at,expires_at FROM mcp_event_subscriptions WHERE id=?",
+    "SELECT secret_digest,verified_at,expires_at,loop_interval_ms,loop_next_at FROM mcp_event_subscriptions WHERE id=?",
   )
     .bind(subscriptionId)
-    .first<{ secret_digest: string; verified_at: number; expires_at: number }>();
+    .first<{
+      secret_digest: string;
+      verified_at: number;
+      expires_at: number;
+      loop_interval_ms: number | null;
+      loop_next_at: number | null;
+    }>();
   let checkedAt = Date.now();
   if (
     existing &&
@@ -279,11 +286,19 @@ async function createSubscription(
     checkedAt = Date.now();
   }
   const refreshAt = Date.now();
+  const lifetime = interval === null ? maxTtl : maxLoopTtl;
   const expires = Math.min(
-    refreshAt + Math.min(input.ttlMs ?? maxTtl, maxTtl),
+    refreshAt + Math.min(input.ttlMs ?? lifetime, lifetime),
     owner.tokenExpiresAt ?? Number.POSITIVE_INFINITY,
   );
   if (expires <= refreshAt) throw new RpcError(-32001, "Access has expired");
+  if (interval !== null) {
+    const next =
+      existing && existing.expires_at > refreshAt && existing.loop_interval_ms === interval
+        ? (existing.loop_next_at ?? refreshAt + interval)
+        : refreshAt + interval;
+    if (expires <= next) throw new RpcError(-32001, "Subscription expires before the next tick");
+  }
   const encrypted = await encryptCallbackSecret(input.delivery.secret, master, subscriptionId);
   await env.DB.prepare(
     `INSERT INTO mcp_event_subscriptions
