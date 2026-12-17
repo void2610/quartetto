@@ -16,6 +16,7 @@ import { findStoredResponse, storeResponse } from "./idempotency.js";
 import { configuredWebhookOrigins } from "./mcp-event-transport.js";
 import { mcpRpc } from "./mcp-events.js";
 import { mcpOAuthMetadata, mcpResourceMetadataPath } from "./mcp-oauth.js";
+import { mcpReadPath, mcpReadRpc } from "./mcp-read.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import {
   d1OrganizerTokenLookup,
@@ -100,6 +101,11 @@ export function createApp(): HubApp {
   app.get(mcpResourceMetadataPath, (c) => mcpOAuthMetadata(c.req.raw, c.env));
   app.post("/mcp", bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.body(null, 413) }), (c) =>
     mcpRpc(c.req.raw, c.env),
+  );
+
+  app.on(["GET", "DELETE"], mcpReadPath, (c) => mcpReadRpc(c.req.raw, c.env));
+  app.post(mcpReadPath, bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.body(null, 413) }), (c) =>
+    mcpReadRpc(c.req.raw, c.env),
   );
 
   app.get("/install", (c) => {

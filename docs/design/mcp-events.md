@@ -146,3 +146,27 @@ AUD・対象 URL を検証します。固定キー用の `MCP_EVENTS_CLIENTS` �
 購読は短寿命のアクセストークンとは別に期限を持ちます。購読を直ちに止めるには、購読を解除するか、
 Hub 側の対象主体・プロジェクトの許可を削除します。Access のブラウザセッションだけを失効させても、
 すでに登録された購読が解除されるわけではありません。
+
+#### 状態と成果物の種別に限定した接続先
+
+接続先に状態と成果物の種別だけを渡す場合は、`/mcp-read` を使う。`/mcp` とは別の
+Cloudflare Access アプリとして **正確に `/mcp-read` のパスだけ**を保護し、マネージド OAuth
+を設定する。既存の Access アプリや許可リダイレクトは変更しない。新しい Access アプリの
+AUD と正確なリダイレクト URI を使う。同じ OAuth 方式であり、別の鍵や認証経路は設けない。
+
+Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の Access アプリと許可する
+ユーザー・プロジェクトで置き換える。未設定または不正なら経路は無効になる。
+既存の `/mcp` と AUD が同じ場合も無効になる。
+
+```json
+{
+  "issuer": "https://team.cloudflareaccess.com",
+  "audience": "<new Access application AUD>",
+  "resource": "https://hub.example.com/mcp-read",
+  "subjects": [{ "sub": "owner@example.com", "projects": ["example"] }]
+}
+```
+
+利用できるのは、指定したプロジェクトにおける `get_task_status` と
+`list_task_artifacts` の2つだけ。成果物は既知の利用者向け種類の一覧だけを返す。内部記録や独自の自由記述は返さない。タスク一覧、予定、購読、
+作業開始、更新、管理操作は扱わない。秘密や OAuth トークンを接続先の URL に付けない。
