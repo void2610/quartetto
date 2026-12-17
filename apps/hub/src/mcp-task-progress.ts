@@ -14,7 +14,12 @@ export function mcpTaskProgress(
   progress: string | null,
   observed: string,
 ): D1PreparedStatement[] {
-  if (!env.MCP_EVENTS_CLIENTS || !env.MCP_EVENTS_ENCRYPTION_KEY || !row.lease_id) return [];
+  if (
+    !(env.MCP_EVENTS_CLIENTS || env.MCP_EVENTS_OAUTH) ||
+    !env.MCP_EVENTS_ENCRYPTION_KEY ||
+    !row.lease_id
+  )
+    return [];
   const db = env.DB;
   const seen = Date.parse(observed);
   if (!quiet || !progress || progress !== previousProgress || row.task_status !== "in_progress") {

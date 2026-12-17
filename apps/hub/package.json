@@ -2,6 +2,7 @@
   "dependencies": {
     "@quartetto/core": "workspace:*",
     "hono": "^4.7.0",
+    "jose": "^6.3.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {

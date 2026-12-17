@@ -11,6 +11,12 @@ import {
   signedCallback,
   verifyCallback,
 } from "./mcp-event-transport.js";
+import {
+  type McpPrincipal,
+  mcpOAuthChallenge,
+  mcpOAuthOwners,
+  mcpOAuthVerify,
+} from "./mcp-oauth.js";
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 
 const maxTtl = 24 * 60 * 60_000;
@@ -26,9 +32,9 @@ const client = z
     start_client_id: id.optional(),
   })
   .strict();
-type Client = z.infer<typeof client>;
+type StaticClient = z.infer<typeof client>;
 
-function clients(raw: string | undefined): Client[] {
+function clients(raw: string | undefined): StaticClient[] {
   try {
     const parsed = z
       .array(client)
@@ -47,11 +53,11 @@ function clients(raw: string | undefined): Client[] {
   }
 }
 
-async function authenticate(env: Env, header: string | null): Promise<Client | null> {
+async function authenticate(env: Env, header: string | null): Promise<StaticClient | null> {
   const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   if (!token) return null;
   const digest = await sha256Hex(token);
-  let result: Client | null = null;
+  let result: StaticClient | null = null;
   for (const entry of clients(env.MCP_EVENTS_CLIENTS)) {
     if (equalHex(digest, entry.token_sha256)) result = entry;
   }
@@ -120,7 +126,7 @@ function definitions() {
   });
 }
 
-async function activeProject(env: Env, principal: Client, project: string) {
+async function activeProject(env: Env, principal: McpPrincipal, project: string) {
   if (!principal.projects.includes(project)) return false;
   return Boolean(
     await env.DB.prepare("SELECT 1 FROM projects WHERE id=? AND status='active'")
@@ -129,13 +135,13 @@ async function activeProject(env: Env, principal: Client, project: string) {
   );
 }
 
-async function subscriptionKey(owner: Client, target: URL, name: EventName, project: string) {
+async function subscriptionKey(owner: McpPrincipal, target: URL, name: EventName, project: string) {
   return `sub_${await sha256Hex(JSON.stringify([owner.id, target.href, name, project]))}`;
 }
 
 async function createSubscription(
   env: Env,
-  owner: Client,
+  owner: McpPrincipal,
   value: unknown,
   transport: typeof fetch,
 ) {
@@ -180,7 +186,11 @@ async function createSubscription(
     checkedAt = Date.now();
   }
   const refreshAt = Date.now();
-  const expires = refreshAt + Math.min(input.ttlMs ?? maxTtl, maxTtl);
+  const expires = Math.min(
+    refreshAt + Math.min(input.ttlMs ?? maxTtl, maxTtl),
+    owner.tokenExpiresAt ?? Number.POSITIVE_INFINITY,
+  );
+  if (expires <= refreshAt) throw new RpcError(-32001, "Access has expired");
   const encrypted = await encryptCallbackSecret(input.delivery.secret, master, subscriptionId);
   await env.DB.prepare(
     `INSERT INTO mcp_event_subscriptions
@@ -286,7 +296,7 @@ const artifactTool = {
   annotations: { readOnlyHint: true },
 };
 
-function startPrincipal(env: Env, owner: Client) {
+function startPrincipal(env: Env, owner: McpPrincipal) {
   if (!owner.start_client_id) return null;
   const grant = externalClients(env.EXTERNAL_START_CLIENTS).find(
     (entry) => entry.id === owner.start_client_id,
@@ -300,7 +310,7 @@ function toolResult(result: object) {
   return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
 }
 
-async function callTool(env: Env, principal: Client, params: unknown) {
+async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
   const input = z
     .object({
       name: z.enum([
@@ -355,7 +365,7 @@ async function callTool(env: Env, principal: Client, params: unknown) {
 
 async function dispatch(
   env: Env,
-  principal: Client,
+  principal: McpPrincipal,
   message: z.infer<typeof rpc>,
   transport: typeof fetch,
 ) {
@@ -425,10 +435,15 @@ export async function mcpRpc(
   env: Env,
   transport: typeof fetch = fetch,
 ): Promise<Response> {
-  if (!env.MCP_EVENTS_ENCRYPTION_KEY || !env.MCP_EVENTS_CLIENTS)
+  if (!env.MCP_EVENTS_ENCRYPTION_KEY || !(env.MCP_EVENTS_CLIENTS || env.MCP_EVENTS_OAUTH))
     return new Response(null, { status: 404 });
-  const principal = await authenticate(env, request.headers.get("Authorization"));
-  if (!principal) return new Response(null, { status: 401 });
+  const principal = env.MCP_EVENTS_OAUTH
+    ? await mcpOAuthVerify(request, env)
+    : await authenticate(env, request.headers.get("Authorization"));
+  if (!principal)
+    return env.MCP_EVENTS_OAUTH
+      ? mcpOAuthChallenge(request, env)
+      : new Response(null, { status: 401 });
   const value: unknown = await request.json().catch(() => undefined);
   const parsed = rpc.safeParse(value);
   if (!parsed.success)
@@ -484,8 +499,11 @@ export async function deliverMcpEvents(
   immediate?: { taskId: string; occurredAt: string },
 ) {
   const master = env.MCP_EVENTS_ENCRYPTION_KEY;
-  if (!master || !env.MCP_EVENTS_CLIENTS) return;
-  const owners = new Map(clients(env.MCP_EVENTS_CLIENTS).map((entry) => [entry.id, entry]));
+  if (!master || !(env.MCP_EVENTS_CLIENTS || env.MCP_EVENTS_OAUTH)) return;
+  const allowed = env.MCP_EVENTS_OAUTH
+    ? await mcpOAuthOwners(env)
+    : clients(env.MCP_EVENTS_CLIENTS);
+  const owners = new Map(allowed.map((entry) => [entry.id, entry]));
   const at = Date.now();
   if (owners.size === 0) return;
   const db = env.DB;
@@ -523,9 +541,9 @@ export async function deliverMcpEvents(
       e.lease_id,e.activity_at,e.occurred_at,s.principal_id,s.target,s.secret_ciphertext,
       CASE WHEN s.previous_secret_until>? THEN s.previous_secret_ciphertext END AS previous_secret_ciphertext
       FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
-      JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=?`,
+      JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=? AND s.expires_at>?`,
     )
-    .bind(at, claim)
+    .bind(at, claim, at)
     .all<Delivery>();
   await Promise.all(
     jobs.results.map(async (job) => {

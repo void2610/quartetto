@@ -13,6 +13,7 @@ export interface Env {
   EXTERNAL_START_CLIENTS?: string;
   /** Project-scoped read-only MCP observer identities and subscription-secret encryption key. */
   MCP_EVENTS_CLIENTS?: string;
+  MCP_EVENTS_OAUTH?: string;
   MCP_EVENTS_ENCRYPTION_KEY?: string;
   /** Request-scoped, not a Worker binding. Cron remains the durable recovery path. */
   scheduleTaskEvent?: (taskId: string, occurredAt: string) => void;

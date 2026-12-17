@@ -4,12 +4,28 @@
 
 ## 公開口と権限
 
-- `POST /mcp` は専用 Bearer 認証の JSON-RPC（Streamable HTTP の初期化と MCP 2.0 HTTP）。`MCP_EVENTS_CLIENTS` / `MCP_EVENTS_ENCRYPTION_KEY` が未設定なら 404。Hub の共通鍵や Cloudflare の権限は渡さない。
+- `POST /mcp` は専用 Bearer 認証の JSON-RPC。認証方式または `MCP_EVENTS_ENCRYPTION_KEY` が未設定なら 404。Hub の共通鍵や Cloudflare の権限は渡さない。
 - クライアントごとに 32 バイトの乱数をパディングなしの Base64url（43 文字）にして、サービスクライアントの安全な設定だけに保管する。`MCP_EVENTS_CLIENTS` は `[{id, token_sha256, projects, start_client_id?}]`。ハッシュはその 43 文字の SHA-256（小文字 16 進数）。プロジェクトは明示的な ID を指定する。登録の削除で、その主体の配信と照会の許可も止まる。
-- この静的トークンはローカル・サービス間の試験用。[ChatGPT の認証仕様](https://developers.openai.com/plugins/build/auth) ではカスタム API キーを登録できない。ChatGPT に接続するには、別途 OAuth 2.1 の認可サーバーと、発行元・対象・期限を検証した OAuth アクセストークンをプロジェクト権限へ結びつける実装が必要。URL に秘密を入れない。
+- 静的トークンはローカル・サービス間の試験用。[ChatGPT の認証仕様](https://developers.openai.com/plugins/build/auth) は OAuth 2.1 を要求し、カスタム API キーには対応しない。ChatGPT では下記の OAuth モードを使う。二つの方式を同時に設定すると公開しない。URL に秘密を入れない。
 - `MCP_EVENTS_ENCRYPTION_KEY` には別の 32 バイト乱数を標準 Base64 で設定する。購読ごとの署名鍵は AES-GCM で暗号化して保管し、ログやコネクタへ返さない。鍵を変える場合は再購読が必要。
 - `get_task_status` と `list_task_artifacts` はプロジェクトの状態・結果のメタデータだけを返す。ローカルのパスや URL の署名鍵、会話本文・作業メッセージは返さない。
 - `start_client_id` を指定した場合だけ既存の外部受付の設定に結び、`submit_worker_start` と `get_worker_start` を出す。MCP 側と既存外部受付の両方で許可された範囲だけに限定する。依頼 ID の再送、起動、取得・排他は既存の [外部受付](worker-starts.md#外部クライアントから依頼する) と同じ。受付成功と起動成功は別。
+
+### ChatGPT 用の OAuth 2.1
+
+既存の管理型認可サーバーを使う。Hub は認可サーバーもログイン画面も実装せず、RFC 9728 の保護リソース情報と 401 の認証チャレンジを返す。認可サーバーには、認可コードと PKCE（S256）、ChatGPT 対応の CIMD または DCR、JWT アクセストークンの発行を設定する。要求の `resource` をトークンの `aud` に反映させる。
+
+`MCP_EVENTS_CLIENTS` は外し、`MCP_EVENTS_OAUTH` を次の形式で設定する。値は例。
+
+```json
+{"issuer":"https://identity.example.com/","resource":"https://hub.example.com/mcp","jwks_uri":"https://identity.example.com/.well-known/jwks.json","subjects":[{"sub":"local-test-subject","projects":["sandbox"]}]}
+```
+
+- `issuer` はアクセストークンの `iss` と完全一致し、`jwks_uri` は同じ HTTPS オリジン。Hub が許可する署名方式は RS256 と ES256。トークンの署名・発行元・宛先・発行時刻・有効期限を検証する。
+- 読み取りには署名済みトークンの `quartetto:read` と `quartetto:project:sandbox` の両方が必要。管理者が指定した `sub` とプロジェクトの組み合わせとの積集合のみを許可する。プロジェクトの権限は認可サーバーで付与し、公開するディスカバリーにプロジェクト名は載せない。
+- 起動は追加で `quartetto:start` と主体の `start_client_id`、既存の外部受付の有効な許可が全て必要。最初のプラグインは起動の権限を持たせない。
+- OAuth 購読はトークンの有効期限（最大で発行後1時間）まで。購読更新には新しい有効なトークンが必要。Hub の許可から主体／プロジェクトを外せば次の送信以降は配信しない。認可サーバー側だけで失効した JWT は期限まで有効な場合があるため、即時停止には Hub 側の許可も外す。
+- 認可サーバーの登録・ChatGPT のプラグイン作成・実際の認可と再購読は未検収。別の環境で、プロバイダーが指定スコープと宛先の JWT を発行することを確認してから有効化する。
 
 ## 通知の意味
 
@@ -24,7 +40,7 @@
 
 ## 配信・運用
 
-1. [プラグインの MCP Events](https://developers.openai.com/plugins/build/mcp-events) から認証したプロジェクトで購読し、初回の署名付き challenge を確認する。購読期限は最大24時間。再送・再購読で同じ主体、URL、種別、プロジェクトなら同じ購読 ID。
+1. [プラグインの MCP Events](https://developers.openai.com/plugins/build/mcp-events) から認証したプロジェクトで購読し、初回の署名付き challenge を確認する。購読期限は最大24時間。再送・再購読で同じ主体、URL、種別、プロジェクトなら同じ購読 ID。再購読で署名鍵が変わる場合は新しい鍵で再検証し、最大5分は新旧の署名を併記する。
 2. Hub の状態変更と同じ D1 トランザクションで通知を配信待ちにする。購読以前の履歴の再生はしない。
 3. タスク更新・Runner の報告でイベントが確定したら、そのタスクと更新時刻に絞って即時送信を開始する。失敗・未送信分は既存の10分間隔の定期処理で拾う。両経路は同じ排他取得を使い、一度に最大16件を送る。失敗時は HTTP 408/425/429/5xx または通信失敗を再送し、配信 ID は変えない。最大6回。HTTP 2xx はコールバックの受付で、チャット側の起動・返信とは別。404/410 等の恒久エラーは再送しない。期限切れの購読・古い記録は定期処理で整理する。
 4. 購読解除は同じ主体・種別・URL・プロジェクトで行う。解除済みの配信待ちは削除するが、すでに送信中の HTTP は取り消せない。

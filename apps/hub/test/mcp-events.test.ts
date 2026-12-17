@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
+import { fetchHub } from "../src/http.js";
 import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { writeTask } from "../src/task-write.js";
 import { call, env, input, runner } from "./runner-fixture.js";
@@ -267,6 +268,55 @@ it("delivers only authoritative completion; persists stable ID and retries exact
   );
   await deliverMcpEvents(env, mock.fetch);
   expect(mock.bodies).toHaveLength(2);
+});
+
+it("the Worker schedules callback work after a real task transition, not an unrelated request", async () => {
+  const mock = transport();
+  const installed = subscribe("task.completed");
+  await rpc("events/subscribe", installed, mock.fetch);
+  const task = (await call("tasks", { project_id: "quartetto", title: "worker dispatch" })).body.id;
+  const waiting: Promise<unknown>[] = [];
+  const ctx: ExecutionContext = {
+    waitUntil: (p) => {
+      waiting.push(p);
+    },
+  } as ExecutionContext;
+  vi.stubGlobal("fetch", mock.fetch);
+  try {
+    expect((await fetchHub(new Request("https://local/v1/health"), env, ctx)).status).toBe(200);
+    expect(waiting).toEqual([]);
+    // Exercise the production state fold and write path; seed a fixture representing an older completed task.
+    await env.DB.prepare(
+      "INSERT INTO events(task_id,type,payload,created_at) VALUES (?,'task.state_seed',?,?)",
+    )
+      .bind(task, '{"to":"done"}', new Date().toISOString())
+      .run();
+    const tick = new Request("https://local/v1/events", {
+      method: "POST",
+      headers: { Authorization: "Bearer hub", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        task_id: task,
+        type: "worker.status",
+        payload: { state: "finished" },
+      }),
+    });
+    expect((await fetchHub(tick, env, ctx)).status).toBe(201);
+    expect(waiting).toHaveLength(1);
+    await Promise.all(waiting);
+    expect(mock.bodies).toEqual([
+      expect.objectContaining({
+        name: "task.completed",
+        data: { task_id: task, project_id: "quartetto" },
+      }),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    await rpc(
+      "events/unsubscribe",
+      { ...installed, delivery: { mode: "webhook", url }, cursor: undefined },
+      mock.fetch,
+    );
+  }
 });
 
 it("rotates verified signing keys with limited overlap and accepts without consuming the callback body", async () => {

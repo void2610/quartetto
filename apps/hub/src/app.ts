@@ -14,6 +14,7 @@ import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
 import { mcpRpc } from "./mcp-events.js";
+import { mcpOAuthMetadata, mcpResourceMetadataPath } from "./mcp-oauth.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import {
   d1OrganizerTokenLookup,
@@ -69,6 +70,7 @@ export function createApp(): HubApp {
     return c.json({ error: { code: "internal", message: "internal error", details: {} } }, 500);
   });
 
+  app.get(mcpResourceMetadataPath, (c) => mcpOAuthMetadata(c.req.raw, c.env));
   app.post("/mcp", bodyLimit({ maxSize: 16 * 1024 }), (c) => mcpRpc(c.req.raw, c.env));
 
   app.get("/install", (c) => {
