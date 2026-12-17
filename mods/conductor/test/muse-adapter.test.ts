@@ -406,12 +406,14 @@ describe("muse アダプター (9.4, MU-04)", () => {
         state: "needs_approval",
         approval_request: card,
         permission_request: card,
+        approval_evidence: "text_only",
         last_messages: [],
       }),
     );
     expect(await createMuseAdapter(perm).status(ctx)).toEqual({
       state: "needs_input",
       approval_waiting: true,
+      approval_evidence: "text_only",
       permission_request: card,
       questions: [`承認待ち：${card}`],
     });

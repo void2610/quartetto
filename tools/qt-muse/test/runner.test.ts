@@ -108,7 +108,20 @@ it("承認と拒否は Conductor からだけ受け付け、操作直前の内�
   driver.status.mockResolvedValue({ state: "needs_approval", permission_request: text });
   const args = ["status", "--task", url, "--lease-id", owner.lease_id, "--task-id", owner.task_id];
   const card = permissionDigest(text);
-  expect(await run(args)).toMatchObject({ permission_digest: card });
+  expect(await run(args)).toMatchObject({
+    permission_digest: card,
+    approval_evidence: "text_only",
+  });
+  // 同じ本文の別カード・ボタンの外見・未検証のフィールドは固有の要求を証明しない。
+  driver.status.mockResolvedValue({
+    state: "needs_approval",
+    permission_request: text,
+    ...{ approval_evidence: "exact_provider_scope" },
+  });
+  expect(await run(args)).toMatchObject({
+    permission_digest: card,
+    approval_evidence: "text_only",
+  });
   await expect(run(["decision", "--task", url])).rejects.toThrow();
   const options = {
     "lease-id": owner.lease_id,

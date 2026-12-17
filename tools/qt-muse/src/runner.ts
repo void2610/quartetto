@@ -72,7 +72,12 @@ export async function runMuseRequest(driver: Driver, stdin: string, directory: s
       rest.slice(4).filter((_, i) => i % 2 === 1),
     );
     return status.state === "needs_approval" && status.permission_request
-      ? { ...status, permission_digest: permissionDigest(status.permission_request) }
+      ? {
+          ...status,
+          permission_digest: permissionDigest(status.permission_request),
+          // この画面には要求ごとの識別子・機械可読の許可範囲がない。
+          approval_evidence: "text_only" as const,
+        }
       : status;
   }
   if (command === "reply" && rest.length === 2 && rest[0] === "--text" && rest[1])
