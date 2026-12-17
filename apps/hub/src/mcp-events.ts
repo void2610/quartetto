@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { equalHex, sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
-import { ApiError } from "./errors.js";
+import { ApiError, notFound } from "./errors.js";
 import { clientsWithEphemeral } from "./external-clients.js";
 import {
   callbackSecret,
@@ -21,6 +21,7 @@ import {
 } from "./mcp-oauth.js";
 import { callRunTool, runToolDefinitions, runToolNames } from "./mcp-run-tools.js";
 import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-task-tools.js";
+import { verifyTaskCreationReceipt } from "./mcp-task-write-tools.js";
 import { isTaskWriteTool, taskWriteTools, writeTaskMetadata } from "./mcp-task-write-tools.js";
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 
@@ -337,6 +338,29 @@ const startTool = {
   },
 };
 
+const existingTaskStart = {
+  name: "submit_worker_start_for_task",
+  description:
+    "Queue a Worker against your own MCP-created task using its creation receipt and current version.",
+  inputSchema: {
+    ...startTool.inputSchema,
+    properties: {
+      ...startTool.inputSchema.properties,
+      task_id: { type: "string" },
+      creation_request_id: { type: "string" },
+      original_task_title: { type: "string", minLength: 1, maxLength: 200 },
+      expected_updated_at: { type: "string", format: "date-time" },
+    },
+    required: [
+      ...startTool.inputSchema.required,
+      "task_id",
+      "creation_request_id",
+      "original_task_title",
+      "expected_updated_at",
+    ],
+  },
+  annotations: startTool.annotations,
+};
 const startStatusTool = {
   name: "get_worker_start",
   description: "Read the submission status and task ID for the client's own Worker request.",
@@ -402,10 +426,11 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
       name: z.enum([
         taskStatusTool.name,
         startTool.name,
+        existingTaskStart.name,
         startStatusTool.name,
         artifactTool.name,
         ...runToolNames,
-      ] as [string, string, string, string]),
+      ] as [string, ...string[]]),
       arguments: z.object({ project_id: id }).passthrough(),
       _meta: z.record(z.unknown()).optional(),
     })
@@ -419,6 +444,48 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
     const grant = startPrincipal(env, principal, true);
     if (!grant) throw new RpcError(-32001, "Worker operation is not permitted");
     return toolResult(await callRunTool(env, principal, grant, runTool, input.arguments));
+  }
+  if (input.name === existingTaskStart.name) {
+    const grant = startPrincipal(env, principal);
+    if (
+      !grant ||
+      !principal.tokenExpiresAt ||
+      !principal.existing_task_start_projects?.includes(project_id) ||
+      !grant.projects.includes(project_id)
+    )
+      throw new RpcError(-32001, "Start on an existing task is not permitted");
+    const { task_id, creation_request_id, original_task_title, expected_updated_at, ...request } = z
+      .object({
+        project_id: id,
+        request_id: id,
+        kind: id,
+        goal: z.string(),
+        acceptance: z.array(z.string()).min(1),
+        task_id: id,
+        creation_request_id: id,
+        original_task_title: z.string().min(1).max(200),
+        expected_updated_at: z.string().datetime({ precision: 3 }),
+      })
+      .strict()
+      .parse(input.arguments);
+    if (
+      !(await verifyTaskCreationReceipt(
+        env,
+        principal,
+        project_id,
+        task_id,
+        creation_request_id,
+        original_task_title,
+      ))
+    )
+      throw notFound("task");
+    return toolResult(
+      await submitExternalStart(env, grant, request, principal.id, {
+        task_id,
+        expected_updated_at,
+        expires_at: Math.min(principal.tokenExpiresAt, Date.parse(grant.expires_at)),
+      }),
+    );
   }
   if (input.name === startTool.name || input.name === startStatusTool.name) {
     const grant = startPrincipal(env, principal);
@@ -531,6 +598,11 @@ async function dispatch(
           ...(startPrincipal(env, principal, true) ? runToolDefinitions(principal) : []),
           ...(principal.task_write_projects?.length ? taskWriteTools : []),
           ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),
+          ...(startPrincipal(env, principal)?.projects.some((project) =>
+            principal.existing_task_start_projects?.includes(project),
+          )
+            ? [existingTaskStart]
+            : []),
         ],
       };
     case "tools/call":
