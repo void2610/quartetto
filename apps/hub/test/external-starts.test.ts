@@ -4,6 +4,7 @@ import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
 import { externalStartId } from "../src/external-clients.js";
 import { admitExternalStarts } from "../src/routes/starts.js";
+import { scheduled } from "../src/scheduled.js";
 import { applyMigrations } from "./read-cost.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
@@ -39,6 +40,7 @@ const inbox = (client: string, id: string) =>
 
 afterEach(() => {
   env.EXTERNAL_START_CLIENTS = undefined;
+  env.EXTERNAL_START_CLIENTS_EPHEMERAL = undefined;
 });
 
 it("外部専用の鍵とプロジェクト・Worker・期限のみを認める。通常の受付は引き続き人間の発言を求める", async () => {
@@ -123,6 +125,60 @@ it("受付後の期限・設定変更を再確認し、設定が重複してい�
     await useClients(...entries);
     expect((await call(endpoint, game("new"), tokenA)).status).toBe(401);
   }
+});
+
+const shortGrant = (overrides: Record<string, unknown> = {}) =>
+  entry("temporary", tokenB, {
+    issued_at: new Date(Date.now() - 1000).toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    ...overrides,
+  });
+
+it("短期鍵だけでも受付し、Runner の poll が正式な起動依頼へ移す", async () => {
+  const requestId = "temporary-poll";
+  env.EXTERNAL_START_CLIENTS_EPHEMERAL = JSON.stringify(await shortGrant());
+  expect((await call(endpoint, game(requestId, { project_id: "quartetto" }), tokenB)).status).toBe(
+    403,
+  );
+  expect((await call(endpoint, game(requestId, { kind: "codex" }), tokenB)).status).toBe(403);
+  expect((await call(endpoint, game(requestId), tokenB)).status).toBe(202);
+  const key = await externalStartId("temporary", requestId);
+  expect((await call(`${runner}poll?kinds=muse`, undefined, "relay")).body.queued).toContain(key);
+  expect((await call(`starts/${key}`)).body.input.origin).toBe("external");
+  expect(await inbox("temporary", requestId)).toMatchObject({ status: "accepted" });
+});
+
+it("短期設定の不正や重複は既存鍵に影響させない", async () => {
+  await useClients(entry("alice", tokenA));
+  const bad = [
+    "not json",
+    JSON.stringify(await shortGrant({ id: "alice" })),
+    JSON.stringify({ ...(await shortGrant()), token_sha256: await sha256Hex(tokenA) }),
+    JSON.stringify(await shortGrant({ expires_at: later })),
+    JSON.stringify(await shortGrant({ projects: ["game", "quartetto"] })),
+    JSON.stringify(await shortGrant({ kinds: ["muse", "codex"] })),
+    JSON.stringify(await shortGrant({ issued_at: new Date(Date.now() + 10_000).toISOString() })),
+  ];
+  for (const value of bad) {
+    env.EXTERNAL_START_CLIENTS_EPHEMERAL = value;
+    expect((await call(endpoint, game("bad-short"), tokenB)).status).toBe(401);
+    expect((await call(endpoint, game("existing-stays"), tokenA)).status).toBe(202);
+  }
+  expect(await inbox("temporary", "bad-short")).toBeNull();
+});
+
+it("Cron が過ぎた短期許可を再検査し、受理済みでない依頼を拒否する", async () => {
+  const requestId = "temporary-cron";
+  env.EXTERNAL_START_CLIENTS_EPHEMERAL = JSON.stringify(await shortGrant());
+  expect((await call(endpoint, game(requestId), tokenB)).status).toBe(202);
+  env.EXTERNAL_START_CLIENTS_EPHEMERAL = JSON.stringify(
+    await shortGrant({ issued_at: "2020-01-01T00:00:00Z", expires_at: "2020-01-01T00:20:00Z" }),
+  );
+  const pending: Promise<unknown>[] = [];
+  await scheduled({}, env as never, { waitUntil: (p) => pending.push(p) });
+  await Promise.all(pending);
+  expect(await inbox("temporary", requestId)).toMatchObject({ status: "refused" });
+  expect((await call(`starts/${await externalStartId("temporary", requestId)}`)).status).toBe(404);
 });
 
 it("旧受付経路に専用の経路も認証も残さない", async () => {

@@ -13,7 +13,7 @@ import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import {
   authenticateExternalClient,
-  externalClients,
+  clientsWithEphemeral,
   externalRefusal,
   externalStartId,
 } from "../external-clients.js";
@@ -231,7 +231,10 @@ const readExternalBody = (body: string) => {
 
 export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean) {
   const db = env.DB;
-  const clients = externalClients(env.EXTERNAL_START_CLIENTS);
+  const clients = clientsWithEphemeral(
+    env.EXTERNAL_START_CLIENTS,
+    env.EXTERNAL_START_CLIENTS_EPHEMERAL,
+  );
   if (!clients.some((entry) => Date.parse(entry.expires_at) > Date.now()) && !refuseWithoutGrant)
     return 0;
   const { results } = await db
@@ -289,7 +292,10 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
 export function externalStartRoutes() {
   const app = new Hono<{ Bindings: Env }>();
   const auth = async (env: Env, header: string | undefined) => {
-    const client = await authenticateExternalClient(env.EXTERNAL_START_CLIENTS, header);
+    const client = await authenticateExternalClient(
+      clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, env.EXTERNAL_START_CLIENTS_EPHEMERAL),
+      header,
+    );
     if (!client) throw new ApiError("unauthorized", "外部依頼用の鍵が必要です");
     if (Date.parse(client.expires_at) <= Date.now())
       throw new ApiError("forbidden", "外部クライアントの許可が期限切れです");
@@ -763,7 +769,8 @@ export function startRoutes() {
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
     // 許可が設定されている場合だけ、Runner の取得時に外部受付を確認する。
-    if (c.env.EXTERNAL_START_CLIENTS) await admitExternalStarts(c.env, false);
+    if (c.env.EXTERNAL_START_CLIENTS || c.env.EXTERNAL_START_CLIENTS_EPHEMERAL)
+      await admitExternalStarts(c.env, false);
     const kinds = JSON.stringify(supported(c.req.query("kinds")));
     // 設定を失っても担当済みの作業と未送信の終了報告は同じホストに残る。
     const assigned = c.req.query("assigned") === "all";
