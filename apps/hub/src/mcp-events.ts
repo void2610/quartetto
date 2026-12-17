@@ -55,6 +55,16 @@ function clients(raw: string | undefined): StaticClient[] {
   }
 }
 
+function servicePrincipal(entry: StaticClient): McpPrincipal {
+  return {
+    // Reissuing the same label with a new credential must not revive the old subscriptions.
+    id: `bearer:${entry.id}:${entry.token_sha256}`,
+    projects: entry.projects,
+    start_client_id: entry.start_client_id,
+    tokenExpiresAt: Date.parse(entry.expires_at),
+  };
+}
+
 async function authenticate(env: Env, header: string | null): Promise<McpPrincipal | null> {
   const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   if (!token) return null;
@@ -63,14 +73,7 @@ async function authenticate(env: Env, header: string | null): Promise<McpPrincip
   for (const entry of clients(env.MCP_EVENTS_CLIENTS)) {
     if (equalHex(digest, entry.token_sha256)) result = entry;
   }
-  return result
-    ? {
-        id: result.id,
-        projects: result.projects,
-        start_client_id: result.start_client_id,
-        tokenExpiresAt: Date.parse(result.expires_at),
-      }
-    : null;
+  return result ? servicePrincipal(result) : null;
 }
 
 const subscribe = z
@@ -559,7 +562,7 @@ export async function deliverMcpEvents(
     return;
   const allowed = env.MCP_EVENTS_OAUTH
     ? await mcpOAuthOwners(env)
-    : clients(env.MCP_EVENTS_CLIENTS);
+    : clients(env.MCP_EVENTS_CLIENTS).map(servicePrincipal);
   const owners = new Map(allowed.map((entry) => [entry.id, entry]));
   const at = Date.now();
   if (owners.size === 0) return;
