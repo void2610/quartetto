@@ -105,7 +105,7 @@ it("再配信時は管理鍵を読み込まず、Access の設定を足しても
   await uploadHub(run, { ...env, QT_ADMIN_TOKEN_FILE: "/not-here" }, next, false);
   expect(run.mock.calls.map(([args]) => args)).toEqual([
     ["d1", "migrations", "apply", "DB", "--remote", "--force"],
-    ["deploy"],
+    ["deploy", "--keep-vars"],
   ]);
 });
 
