@@ -82,6 +82,7 @@ async function runPass(
     const ref = details.external_ref as Obj | undefined;
     const thread = runnerProfile(row.kind ?? DEFAULT_RUNNER_KIND)?.thread;
     if (
+      details.progress_observation === undefined &&
       status === row.status &&
       result?.permission_digest === row.result?.permission_digest &&
       result?.approval_waiting === row.result?.approval_waiting &&
@@ -329,8 +330,15 @@ async function runPass(
       return report(row, "running", {
         external_ref: ref,
         activity,
-        ...(status.state === "working" && status.progress_observation
-          ? { progress_observation: status.progress_observation }
+        // Observations, unlike activity text, must reach Hub even when unchanged.
+        // An inconclusive check breaks the series of positive idle samples.
+        ...(thread
+          ? {
+              progress_observation:
+                status.state === "working" && status.progress_observation === "confirmed_idle"
+                  ? "confirmed_idle"
+                  : "unconfirmed",
+            }
           : {}),
       });
     }

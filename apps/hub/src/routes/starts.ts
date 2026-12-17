@@ -83,7 +83,7 @@ const report = z
     reason: z.string().min(1).max(2000).optional(),
     external_ref: z.record(z.unknown()).optional(),
     result: z.record(z.unknown()).optional(),
-    progress_observation: z.literal("confirmed_idle").optional(),
+    progress_observation: z.enum(["confirmed_idle", "unconfirmed"]).optional(),
     activity: leasePatchSchema
       .pick({ activity_text: true, last_activity_at: true })
       .strict()
