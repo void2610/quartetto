@@ -1,5 +1,6 @@
 // Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import {
   authenticate,
@@ -12,6 +13,9 @@ import { connectionAllows, findDevice, isDeviceToken, isStartRequest } from "./c
 import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { configuredWebhookOrigins } from "./mcp-event-transport.js";
+import { mcpRpc } from "./mcp-events.js";
+import { mcpOAuthMetadata, mcpResourceMetadataPath } from "./mcp-oauth.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import {
   d1OrganizerTokenLookup,
@@ -66,6 +70,37 @@ export function createApp(): HubApp {
     console.error(err);
     return c.json({ error: { code: "internal", message: "internal error", details: {} } }, 500);
   });
+
+  app.use("/mcp", async (c, next) => {
+    if (c.env.MCP_ENABLED !== "1") return new Response(null, { status: 404 });
+    const origin = c.req.header("Origin");
+    const ownOrigin = new URL(c.req.url).origin;
+    if (
+      origin !== undefined &&
+      origin !== ownOrigin &&
+      !configuredWebhookOrigins(c.env.MCP_CLIENT_ORIGINS).has(origin)
+    )
+      return new Response(null, { status: 403 });
+    if (origin !== undefined) {
+      c.header("Access-Control-Allow-Origin", origin);
+      c.header("Vary", "Origin", { append: true });
+      c.header("Access-Control-Expose-Headers", "WWW-Authenticate");
+    }
+    if (c.req.method === "OPTIONS" && origin !== undefined) {
+      c.header("Access-Control-Allow-Methods", "POST, OPTIONS");
+      c.header("Access-Control-Allow-Headers", "Authorization, Content-Type, MCP-Protocol-Version");
+      return c.body(null, 204);
+    }
+    if (c.req.method !== "POST") {
+      c.header("Allow", "POST, OPTIONS");
+      return c.body(null, 405);
+    }
+    return next();
+  });
+  app.get(mcpResourceMetadataPath, (c) => mcpOAuthMetadata(c.req.raw, c.env));
+  app.post("/mcp", bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.body(null, 413) }), (c) =>
+    mcpRpc(c.req.raw, c.env),
+  );
 
   app.get("/install", (c) => {
     const { hub_url } = distribution(c.env);

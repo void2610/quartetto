@@ -12,12 +12,14 @@ import { addEvent, now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import {
+  type ExternalClient,
   authenticateExternalClient,
   clientsWithEphemeral,
   externalRefusal,
   externalStartId,
 } from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
+import { mcpTaskProgress } from "../mcp-task-progress.js";
 import {
   authorizedRunners,
   readyRunners,
@@ -73,6 +75,7 @@ const report = z
     reason: z.string().min(1).max(2000).optional(),
     external_ref: z.record(z.unknown()).optional(),
     result: z.record(z.unknown()).optional(),
+    progress_observation: z.literal("confirmed_idle").optional(),
     activity: leasePatchSchema
       .pick({ activity_text: true, last_activity_at: true })
       .strict()
@@ -289,6 +292,59 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
   return changed;
 }
 
+export async function submitExternalStart(env: Env, client: ExternalClient, body: unknown) {
+  const input = parseExternalInput(body);
+  const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
+  if (refusal) throw new ApiError("forbidden", refusal);
+  const db = env.DB;
+  const serialized = JSON.stringify(input);
+  const at = now();
+  await db
+    .prepare(
+      "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
+    )
+    .bind(client.id, input.request_id, serialized, at, at)
+    .run();
+  const row = await db
+    .prepare("SELECT input,status FROM external_start_inbox WHERE client_id=? AND request_id=?")
+    .bind(client.id, input.request_id)
+    .first<{ input: string; status: string }>();
+  if (row?.input !== serialized)
+    throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
+  return { request_id: input.request_id, status: row.status };
+}
+
+export async function externalStartStatus(
+  env: Env,
+  client: ExternalClient,
+  key: string,
+  project?: string,
+) {
+  const row = await env.DB.prepare(
+    "SELECT input,status,reason FROM external_start_inbox WHERE client_id=? AND request_id=?",
+  )
+    .bind(client.id, key)
+    .first<{ input: string; status: string; reason: string | null }>();
+  const input = row ? readExternalBody(row.input) : null;
+  if (
+    !row ||
+    !input ||
+    (project !== undefined && input.project_id !== project) ||
+    externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND)
+  )
+    throw notFound("start");
+  const start =
+    row.status === "accepted" ? await find(env.DB, await externalStartId(client.id, key)) : null;
+  const owned = start?.requester === externalOwner(client.id) ? start : null;
+  return {
+    request_id: key,
+    status: row.status,
+    reason: row.reason,
+    worker_status: owned?.status ?? null,
+    task_id: owned?.task_id ?? null,
+  };
+}
+
 export function externalStartRoutes() {
   const app = new Hono<{ Bindings: Env }>();
   const auth = async (env: Env, header: string | undefined) => {
@@ -314,53 +370,16 @@ export function externalStartRoutes() {
       const body: unknown = await c.req.json().catch(() => {
         throw new ApiError("validation_failed", "外部依頼は JSON にしてください");
       });
-      const input = parseExternalInput(body);
-      const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
-      if (refusal) throw new ApiError("forbidden", refusal);
-      const db = c.env.DB;
-      const serialized = JSON.stringify(input);
-      const at = now();
-      await db
-        .prepare(
-          "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
-        )
-        .bind(client.id, input.request_id, serialized, at, at)
-        .run();
-      const row = await db
-        .prepare("SELECT input,status FROM external_start_inbox WHERE client_id=? AND request_id=?")
-        .bind(client.id, input.request_id)
-        .first<{ input: string; status: string }>();
-      if (row?.input !== serialized)
-        throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
-      return c.json({ request_id: input.request_id, status: row.status }, 202);
+      return c.json(await submitExternalStart(c.env, client, body), 202);
     },
   );
 
   app.get("/external/starts/:key", async (c) => {
     const client = await auth(c.env, c.req.header("Authorization"));
     const key = id.parse(c.req.param("key"));
-    const row = await c.env.DB.prepare(
-      "SELECT input,status,reason FROM external_start_inbox WHERE client_id=? AND request_id=?",
-    )
-      .bind(client.id, key)
-      .first<{ input: string; status: string; reason: string | null }>();
-    const input = row ? readExternalBody(row.input) : null;
-    if (
-      !row ||
-      !input ||
-      externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND)
-    )
-      throw notFound("start");
-    const start =
-      row.status === "accepted"
-        ? await find(c.env.DB, await externalStartId(client.id, key))
-        : null;
-    return c.json({
-      request_id: key,
-      status: row.status,
-      reason: row.reason,
-      worker_status: start?.requester === externalOwner(client.id) ? start.status : null,
-    });
+    const result = await externalStartStatus(c.env, client, key);
+    const { task_id: _task, ...body } = result;
+    return c.json(body);
   });
   return app;
 }
@@ -584,7 +603,18 @@ async function record(
     ? []
     : await retimeInstructions(db, update.lease_id, row.task_id, row.external_ref, ref, ts);
   // 終了報告の再送や古い監視結果で lease を二度返さないよう、出来事も同じ版に対して書く。
+  const progress = mcpTaskProgress(
+    env,
+    condition,
+    params,
+    row,
+    update.status === "running" && update.progress_observation === "confirmed_idle" && !row.control,
+    row.last_activity_at,
+    last,
+    ts,
+  );
   const results = await db.batch([
+    ...progress,
     db
       .prepare(
         `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=?,activity_text=?,last_activity_at=? WHERE id=? AND ${condition}`,
@@ -650,6 +680,8 @@ async function record(
       ),
   ]);
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
+  // Only the batch's event INSERT can request immediate delivery; duplicate/negative observations don't.
+  if (progress.length === 2 && results[1]?.meta.changes) env.scheduleTaskEvent?.(row.task_id, ts);
   if (!onlyActivity) await recomputeTaskState(env, row.task_id);
   if (
     schedule.length ||
