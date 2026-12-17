@@ -116,9 +116,9 @@ Give a read credential only the explicit `review_read_projects` subset of its no
 - `get_task_result_metadata` separates task outcome, reported worker outcome, and registered artifact evidence. `current_lease` only means that the artifact is associated with the current worker lease and was registered during it, not that an independent verifier has approved the output. Other artifacts remain `task_history`.
 - `list_task_activity` reads an allowlisted task event timeline with bounded cursor pagination. Outputs contain no raw event payloads, work prompts/results, URLs, review text, or CI log/annotation content.
 
-### 定期起動: `loop.tick`
+### 定期起動: `loop`
 
-MCP の `events/subscribe` で `name: "loop.tick"`、`arguments: {"interval_minutes":5}`
+MCP の `events/subscribe` で `name: "loop"`、`arguments: {"interval_minutes":5}`
 を指定すると、その購読先に Hub が定期イベントを送ります。間隔は 1〜1,440 分で、初回は購読から
 指定分数が経過した後です。実行する指示は MCP クライアント側に持たせます。タイマーはプロジェクトと無関係で、
 購読した本人と配信先に紐づきます。署名、更新・解除は通常のイベントと同じです。購読は最長7日で、認証の有効期限を超えず、
