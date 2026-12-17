@@ -23,6 +23,7 @@ import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
   permission_digest?: string;
+  approval_evidence?: unknown;
   ok?: boolean;
   state?: string;
   task_url?: string;
@@ -522,6 +523,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           return {
             state: "needs_input",
             approval_waiting: true,
+            ...(out.approval_evidence === "text_only"
+              ? { approval_evidence: "text_only" as const }
+              : {}),
             ...(out.permission_digest ? { permission_digest: out.permission_digest } : {}),
             ...((out.permission_request ?? out.approval_request)
               ? { permission_request: out.permission_request ?? out.approval_request }
