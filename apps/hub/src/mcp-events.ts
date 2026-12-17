@@ -321,6 +321,7 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         artifactTool.name,
       ] as [string, string, string, string]),
       arguments: z.object({ project_id: id }).passthrough(),
+      _meta: z.record(z.unknown()).optional(),
     })
     .strict()
     .parse(params);
@@ -343,10 +344,13 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         .parse(input.arguments);
       return toolResult(await submitExternalStart(env, grant, request));
     }
-    const key = id.parse(input.arguments.request_id);
+    const key = z
+      .object({ project_id: id, request_id: id })
+      .strict()
+      .parse(input.arguments).request_id;
     return toolResult(await externalStartStatus(env, grant, key, project_id));
   }
-  const task = id.parse(input.arguments.task_id);
+  const task = z.object({ project_id: id, task_id: id }).strict().parse(input.arguments).task_id;
   const result = await env.DB.prepare(
     "SELECT id AS task_id,project_id,status,updated_at FROM tasks WHERE id=? AND project_id=?",
   )
@@ -396,7 +400,7 @@ async function dispatch(
       return createSubscription(env, principal, params, transport);
     case "events/unsubscribe": {
       const input = subscribe
-        .pick({ name: true, arguments: true })
+        .pick({ name: true, arguments: true, _meta: true })
         .extend({
           delivery: z.object({ mode: z.literal("webhook"), url: z.string().max(2048) }),
         })
@@ -485,14 +489,41 @@ export async function mcpRpc(
           : caught instanceof ApiError && caught.status < 500
             ? new RpcError(-32000, caught.message, { code: caught.code })
             : new RpcError(-32603, "Internal error");
-    if (op === "events/subscribe") {
+    if (op === "events/subscribe" || op === "tools/call") {
       const reason = (err.data as { reason?: unknown } | undefined)?.reason;
       const safeReasons = ["invalid_url", "challenge_failed", "callback_http_error", "timeout"];
+      const acceptedKeys = new Set([
+        "name",
+        "arguments",
+        "project_id",
+        "task_id",
+        "request_id",
+        "delivery",
+        "mode",
+        "url",
+        "secret",
+        "cursor",
+        "ttlMs",
+        "_meta",
+        "task",
+      ]);
+      const path =
+        caught instanceof z.ZodError
+          ? caught.issues
+              .slice(0, 4)
+              .map((issue) => {
+                const safePath = issue.path
+                  .map((key) => (typeof key === "string" && acceptedKeys.has(key) ? key : "other"))
+                  .join(".");
+                return safePath ? `${issue.code}:${safePath}` : issue.code;
+              })
+              .join(",")
+          : undefined;
       stageDiagnostic(
         env,
         op,
         err.code,
-        typeof reason === "string" && safeReasons.includes(reason) ? reason : undefined,
+        typeof reason === "string" && safeReasons.includes(reason) ? reason : path,
       );
     }
     return Response.json({

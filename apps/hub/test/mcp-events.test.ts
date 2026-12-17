@@ -244,6 +244,31 @@ it("delivers only authoritative completion; persists stable ID and retries exact
     mock.fetch,
   );
   expect(status.result.structuredContent.status).toBe("done");
+  const wrapped = await rpc(
+    "tools/call",
+    {
+      name: "get_task_status",
+      arguments: { project_id: "quartetto", task_id: "nonexistent-stage-fixture" },
+      _meta: { progressToken: 1 },
+    },
+    mock.fetch,
+  );
+  expect(wrapped.result).toMatchObject({
+    content: [{ type: "text", text: "Task not found." }],
+    isError: true,
+  });
+  expect(
+    (
+      await rpc(
+        "tools/call",
+        {
+          name: "get_task_status",
+          arguments: { project_id: "quartetto", task_id: target.body.id, extra: "refused" },
+        },
+        mock.fetch,
+      )
+    ).error?.code,
+  ).toBe(-32602);
   expect(
     (
       await rpc(
