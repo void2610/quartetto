@@ -36,7 +36,7 @@ const events = [
   "worker.status",
   "worker.needs_input",
   "instruction.status",
-  "loop.tick",
+  "loop",
 ] as const;
 const workerStatuses = [
   "starting",
@@ -54,9 +54,11 @@ const descriptions: Record<EventName, string> = {
   "worker.status": "A worker start request changed its persisted lifecycle status.",
   "worker.needs_input": "The owning Runner reported that input is needed to continue a task.",
   "instruction.status": "A worker instruction reached a terminal delivery status.",
-  "loop.tick": "A recurring Quartetto timer fired for this subscription.",
+  loop: "A recurring Quartetto timer fired for this subscription.",
 };
 type EventName = (typeof events)[number];
+// Keep the existing D1 event key; only the public MCP event name changes.
+type StoredEventName = Exclude<EventName, "loop"> | "loop.tick";
 const client = z
   .object({
     id,
@@ -163,7 +165,7 @@ const projectSchema = {
 
 function definitions() {
   return events.map((name) => {
-    const loop = name === "loop.tick";
+    const loop = name === "loop";
     const stalled = name === "task.stalled";
     const lifecycle = name.startsWith("worker.") || name === "instruction.status";
     const instruction = name === "instruction.status";
@@ -235,7 +237,7 @@ async function createSubscription(
   const input = subscribe.parse(value);
   if (input.name === "task.stalled" && env.MCP_STALLED_EVENTS_ENABLED !== "1")
     throw new RpcError(-32001, "This event is not enabled");
-  const loop = input.name === "loop.tick";
+  const loop = input.name === "loop";
   const minutes = input.arguments.interval_minutes;
   const project = input.arguments.project_id ?? null;
   if (loop ? minutes === undefined || project !== null : minutes !== undefined || project === null)
@@ -330,7 +332,7 @@ async function createSubscription(
       subscriptionId,
       owner.id,
       project,
-      input.name,
+      loop ? "loop.tick" : input.name,
       target.href,
       encrypted,
       digest,
@@ -695,9 +697,9 @@ async function dispatch(
       const target = callbackTarget(input.delivery.url, callbackOrigins);
       if (!target)
         throw new RpcError(-32015, "Callback endpoint is not allowed", { reason: "invalid_url" });
-      if (input.name === "loop.tick") {
+      if (input.name === "loop") {
         if (input.arguments.project_id !== undefined)
-          throw new RpcError(-32602, "loop.tick is not scoped to a project");
+          throw new RpcError(-32602, "loop is not scoped to a project");
         await env.DB.prepare(
           "DELETE FROM mcp_event_subscriptions WHERE principal_id=? AND target=? AND event_name='loop.tick'",
         )
@@ -789,7 +791,7 @@ type Delivery = {
   event_id: string;
   subscription_id: string;
   attempts: number;
-  event_name: EventName;
+  event_name: StoredEventName;
   task_id: string | null;
   project_id: string | null;
   lease_id: string | null;
@@ -944,7 +946,7 @@ export async function deliverMcpEvents(
           };
           const body = JSON.stringify({
             eventId: job.event_id,
-            name: job.event_name,
+            name: job.event_name === "loop.tick" ? "loop" : job.event_name,
             timestamp: job.occurred_at,
             data,
             cursor: null,

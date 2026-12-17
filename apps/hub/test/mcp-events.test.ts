@@ -150,7 +150,7 @@ it("does not expose hosted MCP without its own credentials and does not accept H
     "worker.status",
     "worker.needs_input",
     "instruction.status",
-    "loop.tick",
+    "loop",
   ]);
 });
 
@@ -219,7 +219,7 @@ it("rejects expired or revoked service credentials and does not advertise stalle
     "worker.status",
     "worker.needs_input",
     "instruction.status",
-    "loop.tick",
+    "loop",
   ]);
   expect((await query({ ...fixture, MCP_EVENTS_CLIENTS: "[]" }, "tools/list")).status).toBe(401);
   expect(
@@ -899,11 +899,12 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   const a = transport();
   const b = transport({ target: second });
   const spec = (minutes: number, target = url) => ({
-    ...subscribe("loop.tick", "quartetto", target),
+    ...subscribe("loop", "quartetto", target),
     arguments: { interval_minutes: minutes },
   });
   for (const value of [
-    subscribe("loop.tick"),
+    subscribe("loop"),
+    { ...spec(1), name: "loop.tick" },
     spec(0),
     spec(1.5),
     spec(1441),
@@ -926,7 +927,7 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   const catalog = await rpc("events/list", {}, a.fetch);
   const loop = (
     catalog.result as unknown as { events: { name: string; inputSchema: unknown }[] }
-  ).events.find((event) => event.name === "loop.tick");
+  ).events.find((event) => event.name === "loop");
   expect(loop?.inputSchema).toEqual({
     type: "object",
     properties: {
@@ -943,7 +944,7 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   const other = (await rpc("events/subscribe", spec(2, second), b.fetch, foreign)).result.id;
   await rpc(
     "events/unsubscribe",
-    { name: "loop.tick", arguments: {}, delivery: { mode: "webhook", url } },
+    { name: "loop", arguments: {}, delivery: { mode: "webhook", url } },
     a.fetch,
     foreign,
   );
@@ -966,7 +967,7 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
     ]);
     expect(a.bodies).toHaveLength(1);
     expect(a.bodies[0]).toMatchObject({
-      name: "loop.tick",
+      name: "loop",
       data: { scheduled_for: new Date(at).toISOString() },
     });
     expect(a.bodies[0]?.data).toEqual({ scheduled_for: new Date(at).toISOString() });
@@ -983,7 +984,7 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
 it("catches up once, retries the same event, and stops after unsubscribe", async () => {
   const a = transport({ eventStatuses: [503, 204, 204] });
   const spec = {
-    ...subscribe("loop.tick"),
+    ...subscribe("loop"),
     arguments: { interval_minutes: 5 },
   };
   const sub = (await rpc("events/subscribe", spec, a.fetch)).result.id;
