@@ -70,6 +70,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
         "quartetto:run:read",
         "quartetto:run:instruct",
         "quartetto:run:control",
+        "quartetto:run:reuse",
       ],
     });
     const makeRequest = (bearer: string | undefined, method = "events/list", params?: unknown) =>

@@ -61,7 +61,7 @@ const client = z
     projects: z.array(id).min(1).max(50),
     expires_at: z.string().datetime(),
     start_client_id: id.optional(),
-    run_permissions: z.array(runPermission).max(3).optional(),
+    run_permissions: z.array(runPermission).max(4).optional(),
     task_write_projects: z.array(id).min(1).max(50).optional(),
     review_read_projects: z.array(id).min(1).max(50).optional(),
   })
@@ -366,6 +366,27 @@ const existingTaskStart = {
   },
   annotations: startTool.annotations,
 };
+const reuseRun = {
+  ...existingTaskStart,
+  name: "reuse_worker_run",
+  description:
+    "Reuse only your completed compatible Worker session for a different task that you created in the same project.",
+  inputSchema: {
+    ...existingTaskStart.inputSchema,
+    properties: {
+      ...existingTaskStart.inputSchema.properties,
+      source_request_id: { type: "string" },
+      source_lease_id: { type: "string" },
+      source_version: { type: "integer", minimum: 0 },
+    },
+    required: [
+      ...existingTaskStart.inputSchema.required,
+      "source_request_id",
+      "source_lease_id",
+      "source_version",
+    ],
+  },
+};
 const startStatusTool = {
   name: "get_worker_start",
   description: "Read the submission status and task ID for the client's own Worker request.",
@@ -438,6 +459,7 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         taskStatusTool.name,
         startTool.name,
         existingTaskStart.name,
+        reuseRun.name,
         startStatusTool.name,
         artifactTool.name,
         ...runToolNames,
@@ -456,16 +478,18 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
     if (!grant) throw new RpcError(-32001, "Worker operation is not permitted");
     return toolResult(await callRunTool(env, principal, grant, runTool, input.arguments));
   }
-  if (input.name === existingTaskStart.name) {
+  if (input.name === existingTaskStart.name || input.name === reuseRun.name) {
+    const reuse = input.name === reuseRun.name;
     const grant = startPrincipal(env, principal);
     if (
       !grant ||
       !principal.tokenExpiresAt ||
       !principal.existing_task_start_projects?.includes(project_id) ||
-      !grant.projects.includes(project_id)
+      !grant.projects.includes(project_id) ||
+      (reuse && !principal.run_permissions?.includes("reuse"))
     )
       throw new RpcError(-32001, "Start on an existing task is not permitted");
-    const { task_id, creation_request_id, original_task_title, expected_updated_at, ...request } = z
+    const existing = z
       .object({
         project_id: id,
         request_id: id,
@@ -477,8 +501,30 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         original_task_title: z.string().min(1).max(200),
         expected_updated_at: z.string().datetime({ precision: 3 }),
       })
-      .strict()
-      .parse(input.arguments);
+      .strict();
+    const requestArgs = reuse
+      ? existing
+          .extend({
+            source_request_id: id,
+            source_lease_id: id,
+            source_version: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+          })
+          .parse(input.arguments)
+      : existing.parse(input.arguments);
+    const {
+      task_id,
+      creation_request_id,
+      original_task_title,
+      expected_updated_at,
+      source_request_id,
+      source_lease_id,
+      source_version,
+      ...request
+    } = requestArgs as z.infer<typeof existing> & {
+      source_request_id?: string;
+      source_lease_id?: string;
+      source_version?: number;
+    };
     if (
       !(await verifyTaskCreationReceipt(
         env,
@@ -495,6 +541,9 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         task_id,
         expected_updated_at,
         expires_at: Math.min(principal.tokenExpiresAt, Date.parse(grant.expires_at)),
+        source_request_id,
+        source_lease_id,
+        source_version,
       }),
     );
   }
@@ -613,7 +662,10 @@ async function dispatch(
           ...(startPrincipal(env, principal)?.projects.some((project) =>
             principal.existing_task_start_projects?.includes(project),
           )
-            ? [existingTaskStart]
+            ? [
+                existingTaskStart,
+                ...(principal.run_permissions?.includes("reuse") ? [reuseRun] : []),
+              ]
             : []),
         ],
       };
