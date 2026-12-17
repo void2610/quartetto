@@ -262,6 +262,42 @@ it("allows two unrelated trusted origins, blocks private targets and removes egr
   }
 });
 
+it("rotating a service token cannot revive subscriptions for the old credential", async () => {
+  const mock = transport();
+  const params = subscribe("task.completed");
+  const installed = await rpc("events/subscribe", params, mock.fetch);
+  expect(installed.result.id).toMatch(/^sub_/);
+  try {
+    env.MCP_EVENTS_CLIENTS = JSON.stringify([
+      {
+        id: "owner-a",
+        token_sha256: await sha256Hex("q".repeat(43)),
+        projects: ["quartetto"],
+        expires_at: expiry(),
+      },
+    ]);
+    const task = (await call("tasks", { project_id: "quartetto", title: "service token rotated" }))
+      .body.id;
+    await writeTask(env, (write) =>
+      write({ kind: "status", id: task, status: "done", updatedAt: new Date().toISOString() }),
+    );
+    await deliverMcpEvents(env, mock.fetch);
+    expect(mock.bodies).toEqual([]);
+    expect(
+      await env.DB.prepare("SELECT status FROM mcp_event_deliveries WHERE subscription_id=?")
+        .bind(installed.result.id)
+        .first("status"),
+    ).toBe("failed");
+  } finally {
+    env.MCP_EVENTS_CLIENTS = owners;
+    await rpc(
+      "events/unsubscribe",
+      { ...params, delivery: { mode: "webhook", url }, cursor: undefined },
+      mock.fetch,
+    );
+  }
+});
+
 it("scopes subscriptions and verifies the callback before encrypted storage", async () => {
   const mock = transport();
   const add = (project: string, path?: string, fetching = mock.fetch, bearer = token) =>
