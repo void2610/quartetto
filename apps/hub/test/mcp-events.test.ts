@@ -5,6 +5,7 @@ import { sha256Hex } from "../src/auth.js";
 import { createConsoleService } from "../src/console-service.js";
 import { fetchHub } from "../src/http.js";
 import { createTaskEventScheduler, deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
+import { scheduled } from "../src/scheduled.js";
 import { writeTask } from "../src/task-write.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
@@ -149,6 +150,7 @@ it("does not expose hosted MCP without its own credentials and does not accept H
     "worker.status",
     "worker.needs_input",
     "instruction.status",
+    "loop.tick",
   ]);
 });
 
@@ -217,6 +219,7 @@ it("rejects expired or revoked service credentials and does not advertise stalle
     "worker.status",
     "worker.needs_input",
     "instruction.status",
+    "loop.tick",
   ]);
   expect((await query({ ...fixture, MCP_EVENTS_CLIENTS: "[]" }, "tools/list")).status).toBe(401);
   expect(
@@ -881,5 +884,111 @@ it("MCP writes require their own narrow start grant and share the existing exter
   } finally {
     env.MCP_EVENTS_CLIENTS = owners;
     env.EXTERNAL_START_CLIENTS = undefined;
+  }
+});
+
+async function loopNext(id: string) {
+  const at = await env.DB.prepare("SELECT loop_next_at FROM mcp_event_subscriptions WHERE id=?")
+    .bind(id)
+    .first<number>("loop_next_at");
+  if (at === null) throw new Error("Expected a scheduled tick");
+  return at;
+}
+
+it("validates loop intervals and sends only to the subscribed destination", async () => {
+  const a = transport();
+  const b = transport({ target: second });
+  const spec = (minutes: number, target = url) => ({
+    ...subscribe("loop.tick", "quartetto", target),
+    arguments: { project_id: "quartetto", interval_minutes: minutes },
+  });
+  for (const value of [
+    subscribe("loop.tick"),
+    spec(0),
+    spec(1.5),
+    spec(1441),
+    {
+      ...spec(1),
+      name: "task.completed",
+    },
+  ]) {
+    expect((await rpc("events/subscribe", value, a.fetch)).error?.code).toBe(-32602);
+  }
+  expect((await rpc("events/subscribe", spec(1), a.fetch, foreign)).error?.code).toBe(-32001);
+  const now = Date.now();
+  const first = (await rpc("events/subscribe", spec(1), a.fetch)).result.id;
+  const other = (await rpc("events/subscribe", spec(2, second), b.fetch)).result.id;
+  const at = await loopNext(first);
+  expect(at).toBeGreaterThanOrEqual(now + 60_000);
+  expect(await loopNext(other)).toBeGreaterThan(at);
+  const time = vi.spyOn(Date, "now");
+  try {
+    time.mockReturnValue(at - 1);
+    await deliverMcpEvents(env, a.fetch, "loop");
+    expect(a.bodies).toHaveLength(0);
+    // Subscription renewal doesn't push back the tick or duplicate it.
+    expect((await rpc("events/subscribe", spec(1), a.fetch)).result.id).toBe(first);
+    expect(await loopNext(first)).toBe(at);
+    time.mockReturnValue(at);
+    vi.stubGlobal("fetch", a.fetch);
+    await Promise.all([
+      scheduled({ cron: "* * * * *" }, env as never, { waitUntil: () => {} }),
+      scheduled({ cron: "* * * * *" }, env as never, { waitUntil: () => {} }),
+    ]);
+    expect(a.bodies).toHaveLength(1);
+    expect(a.bodies[0]).toMatchObject({
+      name: "loop.tick",
+      data: { project_id: "quartetto", scheduled_for: new Date(at).toISOString() },
+    });
+    expect(a.bodies[0]?.data).not.toHaveProperty("task_id");
+    expect(await loopNext(first)).toBe(at + 60_000);
+  } finally {
+    vi.unstubAllGlobals();
+    time.mockRestore();
+    await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id IN (?,?)")
+      .bind(first, other)
+      .run();
+  }
+});
+
+it("catches up once, retries the same event, and stops after unsubscribe", async () => {
+  const a = transport({ eventStatuses: [503, 204, 204] });
+  const spec = {
+    ...subscribe("loop.tick"),
+    arguments: { project_id: "quartetto", interval_minutes: 5 },
+  };
+  const sub = (await rpc("events/subscribe", spec, a.fetch)).result.id;
+  const at = await loopNext(sub);
+  const time = vi.spyOn(Date, "now");
+  try {
+    const latest = at + 900_000;
+    time.mockReturnValue(latest + 20_000);
+    await deliverMcpEvents(env, a.fetch, "loop");
+    expect(a.bodies).toHaveLength(1);
+    expect(a.bodies[0]).toMatchObject({ data: { scheduled_for: new Date(latest).toISOString() } });
+    time.mockReturnValue(latest + 80_000);
+    await deliverMcpEvents(env, a.fetch, "loop");
+    expect(a.bodies).toHaveLength(2);
+    expect(a.bodies[1]).toEqual(a.bodies[0]);
+    time.mockReturnValue(latest + 300_000);
+    await deliverMcpEvents(env, a.fetch, "loop");
+    expect(a.bodies).toHaveLength(3);
+    expect(a.bodies[2]?.eventId).not.toBe(a.bodies[0]?.eventId);
+    const stopped = await rpc(
+      "events/unsubscribe",
+      {
+        name: spec.name,
+        arguments: { project_id: "quartetto" },
+        delivery: { mode: "webhook", url },
+      },
+      a.fetch,
+    );
+    expect(stopped.error).toBeUndefined();
+    time.mockReturnValue(latest + 600_000);
+    await deliverMcpEvents(env, a.fetch, "loop");
+    expect(a.bodies).toHaveLength(3);
+  } finally {
+    time.mockRestore();
+    await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
   }
 });

@@ -31,6 +31,6 @@ new_sqlite_classes = ["ConsoleInbox"]
 tag = "v3"
 new_sqlite_classes = ["MediaStore"]
 
-# GitHub webhook の失敗配信の再送 (GH-06)
+# MCP loop は毎分。既存の保守処理は10分ごとのまま。
 [triggers]
-crons = ["*/10 * * * *"]
+crons = ["*/10 * * * *", "* * * * *"]

@@ -50,6 +50,12 @@ it("upgrades 0067 subscriptions, signing rotation and leased retry attempts with
       due_at: now + 600_000,
     });
     expect(await db.prepare("SELECT COUNT(*) n FROM mcp_event_deliveries").first("n")).toBe(1);
+    await applyMigrations(db, (file) => file.startsWith("0074"));
+    expect(await db.prepare("SELECT * FROM mcp_event_deliveries").first()).toMatchObject({
+      event_id: "evt_legacy",
+      claim_id: "existing-lock",
+      attempts: 4,
+    });
     expect(await db.prepare("PRAGMA foreign_key_check").all()).toMatchObject({ results: [] });
     await db.prepare("DELETE FROM mcp_event_subscriptions WHERE id='s'").run();
     expect(await db.prepare("SELECT COUNT(*) n FROM mcp_event_deliveries").first("n")).toBe(0);

@@ -35,6 +35,7 @@ const events = [
   "worker.status",
   "worker.needs_input",
   "instruction.status",
+  "loop.tick",
 ] as const;
 const workerStatuses = [
   "starting",
@@ -52,6 +53,7 @@ const descriptions: Record<EventName, string> = {
   "worker.status": "A worker start request changed its persisted lifecycle status.",
   "worker.needs_input": "The owning Runner reported that input is needed to continue a task.",
   "instruction.status": "A worker instruction reached a terminal delivery status.",
+  "loop.tick": "A recurring Quartetto timer fired for this subscription.",
 };
 type EventName = (typeof events)[number];
 const client = z
@@ -116,10 +118,18 @@ async function authenticate(env: Env, header: string | null): Promise<McpPrincip
   return result ? servicePrincipal(result) : null;
 }
 
+const intervalMinutes = z.number().int().min(1).max(1440);
+const subscriptionArguments = z
+  .object({
+    project_id: id,
+    interval_minutes: intervalMinutes.optional(),
+  })
+  .strict();
+
 const subscribe = z
   .object({
     name: z.enum(events),
-    arguments: z.object({ project_id: id }).strict(),
+    arguments: subscriptionArguments,
     delivery: z
       .object({
         mode: z.literal("webhook"),
@@ -152,6 +162,7 @@ const projectSchema = {
 
 function definitions() {
   return events.map((name) => {
+    const loop = name === "loop.tick";
     const stalled = name === "task.stalled";
     const lifecycle = name.startsWith("worker.") || name === "instruction.status";
     const instruction = name === "instruction.status";
@@ -164,12 +175,23 @@ function definitions() {
       name,
       description: descriptions[name],
       delivery: ["webhook"],
-      inputSchema: projectSchema,
+      inputSchema: loop
+        ? {
+            ...projectSchema,
+            properties: {
+              ...projectSchema.properties,
+              interval_minutes: { type: "integer", minimum: 1, maximum: 1440 },
+            },
+            required: ["project_id", "interval_minutes"],
+          }
+        : projectSchema,
       payloadSchema: {
         type: "object",
         properties: {
           project_id: { type: "string" },
-          task_id: { type: "string" },
+          ...(loop
+            ? { scheduled_for: { type: "string", format: "date-time" } }
+            : { task_id: { type: "string" } }),
           ...(stalled || lifecycle ? { lease_id: { type: "string" } } : {}),
           ...(stalled ? { last_progress_at: { type: "string", format: "date-time" } } : {}),
           ...(lifecycle ? { status: { type: "string", enum: statuses } } : {}),
@@ -177,7 +199,7 @@ function definitions() {
         },
         required: [
           "project_id",
-          "task_id",
+          loop ? "scheduled_for" : "task_id",
           ...(stalled || lifecycle ? ["lease_id"] : []),
           ...(stalled ? ["last_progress_at"] : []),
           ...(lifecycle ? ["status"] : []),
@@ -211,6 +233,10 @@ async function createSubscription(
   const input = subscribe.parse(value);
   if (input.name === "task.stalled" && env.MCP_STALLED_EVENTS_ENABLED !== "1")
     throw new RpcError(-32001, "This event is not enabled");
+  const minutes = input.arguments.interval_minutes;
+  if ((input.name === "loop.tick") !== (minutes !== undefined))
+    throw new RpcError(-32602, "interval_minutes is required only for loop.tick");
+  const interval = minutes === undefined ? null : minutes * 60_000;
   const project = input.arguments.project_id;
   if (!(await activeProject(env, owner, project)))
     throw new RpcError(-32001, "Project is not permitted");
@@ -261,8 +287,8 @@ async function createSubscription(
   const encrypted = await encryptCallbackSecret(input.delivery.secret, master, subscriptionId);
   await env.DB.prepare(
     `INSERT INTO mcp_event_subscriptions
-      (id,principal_id,project_id,event_name,target,secret_ciphertext,secret_digest,verified_at,expires_at)
-      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      (id,principal_id,project_id,event_name,target,secret_ciphertext,secret_digest,verified_at,expires_at,loop_interval_ms,loop_next_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
       previous_secret_ciphertext=CASE
         WHEN secret_digest<>excluded.secret_digest AND expires_at>? THEN secret_ciphertext
         WHEN previous_secret_until>? THEN previous_secret_ciphertext ELSE NULL END,
@@ -270,7 +296,10 @@ async function createSubscription(
         WHEN secret_digest<>excluded.secret_digest AND expires_at>? THEN ?
         WHEN previous_secret_until>? THEN previous_secret_until ELSE NULL END,
       secret_ciphertext=excluded.secret_ciphertext,secret_digest=excluded.secret_digest,
-      verified_at=excluded.verified_at,expires_at=excluded.expires_at`,
+      verified_at=excluded.verified_at,expires_at=excluded.expires_at,
+      loop_next_at=CASE WHEN loop_interval_ms IS excluded.loop_interval_ms
+        AND expires_at>? THEN loop_next_at ELSE excluded.loop_next_at END,
+      loop_interval_ms=excluded.loop_interval_ms`,
   )
     .bind(
       subscriptionId,
@@ -282,10 +311,13 @@ async function createSubscription(
       digest,
       checkedAt,
       expires,
+      interval,
+      interval === null ? null : refreshAt + interval,
       refreshAt,
       refreshAt,
       refreshAt,
       Math.min(expires, refreshAt + 5 * 60_000),
+      refreshAt,
       refreshAt,
     )
     .run();
@@ -725,7 +757,7 @@ type Delivery = {
   subscription_id: string;
   attempts: number;
   event_name: EventName;
-  task_id: string;
+  task_id: string | null;
   project_id: string;
   lease_id: string | null;
   activity_at: string | null;
@@ -765,7 +797,7 @@ export function createTaskEventScheduler(
 export async function deliverMcpEvents(
   env: Env,
   transport: typeof fetch = (input, init) => globalThis.fetch(input, init),
-  immediate?: { taskId: string; occurredAt: string },
+  immediate?: { taskId: string; occurredAt: string } | "loop",
 ) {
   const master = env.MCP_EVENTS_ENCRYPTION_KEY;
   const callbackOrigins = configuredWebhookOrigins(env.MCP_WEBHOOK_ORIGINS);
@@ -783,6 +815,22 @@ export async function deliverMcpEvents(
   const at = Date.now();
   if (owners.size === 0) return;
   const db = env.DB;
+  if (immediate === "loop") {
+    // After an outage, send the latest due tick once instead of flooding stale wakeups.
+    // One D1 statement advances the cursor and inserts its durable outbox entry.
+    await db
+      .prepare(
+        `UPDATE mcp_event_subscriptions
+       SET loop_next_at=?-((?-loop_next_at)%loop_interval_ms)+loop_interval_ms
+       WHERE id IN (
+         SELECT s.id FROM mcp_event_subscriptions s JOIN projects p ON p.id=s.project_id
+         WHERE s.event_name='loop.tick' AND s.loop_next_at<=? AND s.expires_at>? AND p.status='active'
+         ORDER BY s.loop_next_at,s.id LIMIT 16
+       )`,
+      )
+      .bind(at, at, at, at)
+      .run();
+  }
   if (!immediate)
     await db.batch([
       db.prepare("DELETE FROM mcp_task_progress_samples WHERE last_seen<?").bind(at - maxTtl),
@@ -803,13 +851,20 @@ export async function deliverMcpEvents(
       WHERE (event_id,subscription_id) IN (
         SELECT event_id,subscription_id FROM mcp_event_deliveries
         WHERE status='pending' AND due_at<=? ${
-          immediate
-            ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE task_id=? AND occurred_at=?)"
-            : ""
+          immediate === "loop"
+            ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE event_name='loop.tick')"
+            : immediate
+              ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE task_id=? AND occurred_at=?)"
+              : ""
         } ORDER BY due_at LIMIT 16
       )`,
     )
-    .bind(claim, at + 60_000, at, ...(immediate ? [immediate.taskId, immediate.occurredAt] : []))
+    .bind(
+      claim,
+      at + 60_000,
+      at,
+      ...(immediate && immediate !== "loop" ? [immediate.taskId, immediate.occurredAt] : []),
+    )
     .run();
   const jobs = await db
     .prepare(
@@ -840,7 +895,9 @@ export async function deliverMcpEvents(
           );
           const data = {
             project_id: job.project_id,
-            task_id: job.task_id,
+            ...(job.event_name === "loop.tick"
+              ? { scheduled_for: job.activity_at }
+              : { task_id: job.task_id }),
             ...(job.event_name === "task.stalled"
               ? { lease_id: job.lease_id, last_progress_at: job.activity_at }
               : {}),
@@ -884,7 +941,12 @@ export async function deliverMcpEvents(
         }
       }
       if (result === "pending" && job.attempts >= 6) result = "failed";
-      const due = at + Math.min(60 * 60_000, 600_000 * 2 ** Math.min(3, job.attempts - 1));
+      const due =
+        at +
+        Math.min(
+          60 * 60_000,
+          (job.event_name === "loop.tick" ? 60_000 : 600_000) * 2 ** Math.min(3, job.attempts - 1),
+        );
       await db
         .prepare(
           `UPDATE mcp_event_deliveries SET status=?,response_code=?,claim_id=NULL,due_at=?
