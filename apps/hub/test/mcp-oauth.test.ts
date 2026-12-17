@@ -23,6 +23,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
         projects: ["quartetto", "game"],
         start_client_id: "separate",
         run_permissions: ["read", "instruct"],
+        task_write_projects: ["quartetto"],
       },
       { sub: "person-b", projects: ["quartetto"] },
     ],
@@ -63,6 +64,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
       scopes_supported: [
         "quartetto:read",
         "quartetto:start",
+        "quartetto:task-write",
         "quartetto:run:read",
         "quartetto:run:instruct",
         "quartetto:run:control",
@@ -153,6 +155,14 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
     expect(runTools).not.toContain("control_worker_run");
     expect(runTools).not.toContain("queue_worker_instruction");
     expect(runTools).not.toContain("submit_worker_start");
+    expect(await tools(good)).not.toContain("create_task");
+    const taskScope = `${claims.scope} quartetto:task-write`;
+    expect(await tools(await signer({ scope: taskScope }))).toContain("create_task");
+    expect(await tools(await signer({ sub: "person-b", scope: taskScope }))).not.toContain(
+      "create_task",
+    );
+    const gameWrite = "quartetto:read quartetto:project:game quartetto:task-write";
+    expect(await tools(await signer({ scope: gameWrite }))).not.toContain("create_task");
     expect(publicFetch).toHaveBeenCalledOnce();
     expect(
       (await app.fetch(makeRequest(good), { ...secured, MCP_EVENTS_CLIENTS: "[]" })).status,
