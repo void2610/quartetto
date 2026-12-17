@@ -26,6 +26,7 @@ import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
 import { mcpOAuthOwners } from "../mcp-oauth.js";
 import { mcpTaskProgress } from "../mcp-task-progress.js";
+import { runnerDocumentStatements } from "../runner-deliverables.js";
 import {
   authorizedRunners,
   readyRunners,
@@ -970,6 +971,19 @@ async function record(
   const results = await db.batch([
     ...progress,
     ...recordApprovalObservation(db, condition, params, row, key, previous.kind, update, ts),
+    ...(update.status === "finished" && row.lease_id
+      ? runnerDocumentStatements(
+          db,
+          update.result,
+          row.input,
+          row.task_id,
+          row.project_id,
+          row.lease_id,
+          ts,
+          condition,
+          params,
+        )
+      : []),
     db
       .prepare(
         `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=?,activity_text=?,last_activity_at=? WHERE id=? AND ${condition}`,

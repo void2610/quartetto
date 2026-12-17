@@ -21,6 +21,7 @@ import { Hono } from "hono";
 import { type AgendaStaleRef, staleRefsForAgenda } from "../agenda-stale.js";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
 import { notifyConsoleView } from "../console-inbox.js";
+import { artifactInsert } from "../db/artifact-insert.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
@@ -817,22 +818,16 @@ export function recordRoutes() {
         .run();
     }
     const id = generateId("artifact");
-    await db
-      .prepare(
-        "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      )
-      .bind(
-        id,
-        input.task_id ?? null,
-        input.lease_id ?? null,
-        input.kind,
-        input.ref,
-        input.state ?? null,
-        stringifyJson(input.data ?? {}),
-        ts,
-        ts,
-      )
-      .run();
+    await artifactInsert(db, {
+      id,
+      taskId: input.task_id ?? null,
+      leaseId: input.lease_id ?? null,
+      kind: input.kind,
+      ref: input.ref,
+      state: input.state ?? null,
+      data: stringifyJson(input.data ?? {}),
+      at: ts,
+    }).run();
     // http(s) 成果物がタスクに付いた時刻も、閉じたときの状態の判定に使う出来事にする
     if (input.state || (input.task_id && /^https?:\/\//.test(input.ref))) {
       await addEvent(
