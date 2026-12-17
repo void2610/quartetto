@@ -130,3 +130,19 @@ MCP の `events/subscribe` で `name: "loop.tick"`、`arguments: {"project_id":"
 で再送するので、受信側ではこの ID を使って重複を除きます。Hub が実行されなかった間の
 予定は、復帰時に直近の 1 回だけ送ります。HTTP 2xx は受信先の受理であり、受信した
 クライアントの処理完了を表しません。
+
+### Cloudflare のマネージド OAuth で接続
+
+Cloudflare Access の本人確認を使用する場合は、Hub の `/mcp` だけを対象にした Access
+アプリにマネージド OAuth を設定します。動的クライアント登録のリダイレクトは使用する
+クライアントの正規 URL だけに絞り、Hub の他の API や Runner の認証は変更しません。
+Access が認可サーバーと保護リソースのメタデータを提供するので、別の認可サーバーは不要です。
+
+`MCP_EVENTS_OAUTH` の形式は
+`{"mode":"access","issuer":"https://team.cloudflareaccess.com","resource":"https://hub.example.com/mcp","audience":"<application AUD>","subjects":[{"sub":"owner@example.com","projects":["example"]}]}`
+です。 `sub` はこのモードでは Access の署名済みメールで照合します。Hub でも署名・発行元・
+AUD・対象 URL を検証します。固定キー用の `MCP_EVENTS_CLIENTS` は同時に設定できません。
+
+購読は短寿命のアクセストークンとは別に期限を持ちます。購読を直ちに止めるには、購読を解除するか、
+Hub 側の対象主体・プロジェクトの許可を削除します。Access のブラウザセッションだけを失効させても、
+すでに登録された購読が解除されるわけではありません。
