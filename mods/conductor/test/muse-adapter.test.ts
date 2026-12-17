@@ -746,6 +746,35 @@ describe("muse アダプター (9.4, MU-04)", () => {
     });
   });
 
+  it("対象スレッドが依頼に返事をしておらず、パネルが実際に空いている場合だけ観測を出す", async () => {
+    const sample = {
+      state: "needs_input",
+      last_messages: ["自分:\n\n指示書"],
+      panel_status: "待機中",
+      busy: false,
+      stop_visible: false,
+      thread_open_items: 0,
+    };
+    const status = async (out: object) =>
+      createMuseAdapter(fakeCaps(JSON.stringify(out))).status(ctx);
+    expect(await status(sample)).toMatchObject({
+      state: "working",
+      progress_observation: "confirmed_idle",
+    });
+    expect(await status({ ...sample, thread_open_items: null })).not.toHaveProperty(
+      "progress_observation",
+    );
+    expect(await status({ ...sample, panel_state: "unknown" })).not.toHaveProperty(
+      "progress_observation",
+    );
+    expect(await status({ ...sample, busy: true, state: "running" })).not.toHaveProperty(
+      "progress_observation",
+    );
+    expect(await status({ ...sample, state: "needs_approval" })).not.toHaveProperty(
+      "progress_observation",
+    );
+  });
+
   it("起動直後の指示書と追加指示を進捗に載せない", async () => {
     const caps = fakeCaps(
       JSON.stringify({

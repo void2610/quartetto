@@ -317,7 +317,13 @@ async function runPass(
         },
         new Date(),
       );
-      return report(row, "running", { external_ref: ref, activity });
+      return report(row, "running", {
+        external_ref: ref,
+        activity,
+        ...(status.state === "working" && status.progress_observation
+          ? { progress_observation: status.progress_observation }
+          : {}),
+      });
     }
     if (thread && !cancelled && status.state === "failed")
       return report(row, "held", { external_ref: ref, reason: status.reason, result: status });

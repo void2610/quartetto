@@ -1,0 +1,560 @@
+import { z } from "zod";
+import { equalHex, sha256Hex } from "./auth.js";
+import type { Env } from "./env.js";
+import { ApiError } from "./errors.js";
+import { externalClients } from "./external-clients.js";
+import {
+  callbackSecret,
+  callbackTarget,
+  decryptCallbackSecret,
+  encryptCallbackSecret,
+  signedCallback,
+  verifyCallback,
+} from "./mcp-event-transport.js";
+import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
+
+const maxTtl = 24 * 60 * 60_000;
+const verificationTtl = 30 * 60_000;
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
+const events = ["task.stalled", "task.completed"] as const;
+type EventName = (typeof events)[number];
+const client = z
+  .object({
+    id,
+    token_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    projects: z.array(id).min(1).max(50),
+    start_client_id: id.optional(),
+  })
+  .strict();
+type Client = z.infer<typeof client>;
+
+function clients(raw: string | undefined): Client[] {
+  try {
+    const parsed = z
+      .array(client)
+      .max(50)
+      .safeParse(JSON.parse(raw ?? "[]"));
+    if (!parsed.success) return [];
+    const entries = parsed.data;
+    if (
+      new Set(entries.map((e) => e.id)).size !== entries.length ||
+      new Set(entries.map((e) => e.token_sha256)).size !== entries.length
+    )
+      return [];
+    return entries;
+  } catch {
+    return [];
+  }
+}
+
+async function authenticate(env: Env, header: string | null): Promise<Client | null> {
+  const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+  if (!token) return null;
+  const digest = await sha256Hex(token);
+  let result: Client | null = null;
+  for (const entry of clients(env.MCP_EVENTS_CLIENTS)) {
+    if (equalHex(digest, entry.token_sha256)) result = entry;
+  }
+  return result;
+}
+
+const subscribe = z
+  .object({
+    name: z.enum(events),
+    arguments: z.object({ project_id: id }).strict(),
+    delivery: z
+      .object({
+        mode: z.literal("webhook"),
+        url: z.string().max(2048),
+        secret: z.string().max(128),
+      })
+      .strict(),
+    cursor: z.null().optional(),
+    ttlMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullish(),
+  })
+  .strict();
+
+class RpcError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+    readonly data?: object,
+  ) {
+    super(message);
+  }
+}
+
+const projectSchema = {
+  type: "object",
+  properties: { project_id: { type: "string", description: "Quartetto project ID." } },
+  required: ["project_id"],
+  additionalProperties: false,
+};
+
+function definitions() {
+  return events.map((name) => {
+    const stalled = name === "task.stalled";
+    return {
+      name,
+      description: stalled
+        ? "The owning Runner confirmed a sustained period without progress on a task."
+        : "The Quartetto Hub moved a task into its done state.",
+      delivery: ["webhook"],
+      inputSchema: projectSchema,
+      payloadSchema: {
+        type: "object",
+        properties: {
+          project_id: { type: "string" },
+          task_id: { type: "string" },
+          ...(stalled
+            ? {
+                lease_id: { type: "string" },
+                last_progress_at: { type: "string", format: "date-time" },
+              }
+            : {}),
+        },
+        required: ["project_id", "task_id", ...(stalled ? ["lease_id", "last_progress_at"] : [])],
+        additionalProperties: false,
+      },
+    };
+  });
+}
+
+async function activeProject(env: Env, principal: Client, project: string) {
+  if (!principal.projects.includes(project)) return false;
+  return Boolean(
+    await env.DB.prepare("SELECT 1 FROM projects WHERE id=? AND status='active'")
+      .bind(project)
+      .first(),
+  );
+}
+
+async function subscriptionKey(owner: Client, target: URL, name: EventName, project: string) {
+  return `sub_${await sha256Hex(JSON.stringify([owner.id, target.href, name, project]))}`;
+}
+
+async function createSubscription(
+  env: Env,
+  owner: Client,
+  value: unknown,
+  transport: typeof fetch,
+) {
+  const input = subscribe.parse(value);
+  const project = input.arguments.project_id;
+  if (!(await activeProject(env, owner, project)))
+    throw new RpcError(-32001, "Project is not permitted");
+  const target = callbackTarget(input.delivery.url);
+  if (!target)
+    throw new RpcError(-32015, "Callback endpoint is not allowed", { reason: "invalid_url" });
+  try {
+    callbackSecret(input.delivery.secret);
+  } catch {
+    throw new RpcError(-32602, "Invalid callback signing secret");
+  }
+
+  const subscriptionId = await subscriptionKey(owner, target, input.name, project);
+  const digest = await sha256Hex(input.delivery.secret);
+  const master = env.MCP_EVENTS_ENCRYPTION_KEY;
+  if (!master) throw new RpcError(-32603, "Event storage not configured");
+  const existing = await env.DB.prepare(
+    "SELECT secret_digest,verified_at,expires_at FROM mcp_event_subscriptions WHERE id=?",
+  )
+    .bind(subscriptionId)
+    .first<{ secret_digest: string; verified_at: number; expires_at: number }>();
+  let checkedAt = Date.now();
+  if (
+    existing &&
+    existing.expires_at > checkedAt &&
+    existing.verified_at + verificationTtl > checkedAt &&
+    equalHex(digest, existing.secret_digest)
+  ) {
+    checkedAt = existing.verified_at;
+  } else {
+    const reason = await verifyCallback(
+      target.href,
+      subscriptionId,
+      input.delivery.secret,
+      transport,
+    );
+    if (reason) throw new RpcError(-32015, "Callback verification failed", { reason });
+    checkedAt = Date.now();
+  }
+  const expires = Date.now() + Math.min(input.ttlMs ?? maxTtl, maxTtl);
+  const encrypted = await encryptCallbackSecret(input.delivery.secret, master, subscriptionId);
+  await env.DB.prepare(
+    `INSERT INTO mcp_event_subscriptions
+      (id,principal_id,project_id,event_name,target,secret_ciphertext,secret_digest,verified_at,expires_at)
+      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      secret_ciphertext=excluded.secret_ciphertext,secret_digest=excluded.secret_digest,
+      verified_at=excluded.verified_at,expires_at=excluded.expires_at`,
+  )
+    .bind(
+      subscriptionId,
+      owner.id,
+      project,
+      input.name,
+      target.href,
+      encrypted,
+      digest,
+      checkedAt,
+      expires,
+    )
+    .run();
+  return {
+    id: subscriptionId,
+    refreshBefore: new Date(expires).toISOString(),
+    cursor: null,
+    truncated: false,
+  };
+}
+
+const rpc = z.object({
+  jsonrpc: z.literal("2.0"),
+  method: z.string(),
+  id: z.union([z.string(), z.number(), z.null()]).optional(),
+  params: z.record(z.unknown()).optional(),
+});
+
+const taskStatusTool = {
+  name: "get_task_status",
+  description: "Read current status for a task in an authorized Quartetto project.",
+  inputSchema: {
+    type: "object",
+    properties: { ...projectSchema.properties, task_id: { type: "string" } },
+    required: ["project_id", "task_id"],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true },
+};
+
+const startTool = {
+  name: "submit_worker_start",
+  description:
+    "Queue one Worker request under the client's existing Quartetto start grant. A successful response does not mean a Worker is already running.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      ...projectSchema.properties,
+      request_id: {
+        type: "string",
+        description: "Client idempotency key; reuse only for identical instructions.",
+      },
+      kind: { type: "string" },
+      goal: { type: "string" },
+      acceptance: { type: "array", items: { type: "string" }, minItems: 1 },
+    },
+    required: ["project_id", "request_id", "kind", "goal", "acceptance"],
+    additionalProperties: false,
+  },
+  annotations: {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: true,
+    openWorldHint: true,
+  },
+};
+
+const startStatusTool = {
+  name: "get_worker_start",
+  description: "Read the submission status and task ID for the client's own Worker request.",
+  inputSchema: {
+    type: "object",
+    properties: { ...projectSchema.properties, request_id: { type: "string" } },
+    required: ["project_id", "request_id"],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true },
+};
+
+const artifactTool = {
+  name: "list_task_artifacts",
+  description:
+    "Read result metadata for a task in an authorized Quartetto project. Local paths and signed URLs are not returned.",
+  inputSchema: taskStatusTool.inputSchema,
+  annotations: { readOnlyHint: true },
+};
+
+function startPrincipal(env: Env, owner: Client) {
+  if (!owner.start_client_id) return null;
+  const grant = externalClients(env.EXTERNAL_START_CLIENTS).find(
+    (entry) => entry.id === owner.start_client_id,
+  );
+  if (!grant || Date.parse(grant.expires_at) <= Date.now()) return null;
+  const projects = grant.projects.filter((project) => owner.projects.includes(project));
+  return projects.length ? { ...grant, projects } : null;
+}
+
+function toolResult(result: object) {
+  return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
+}
+
+async function callTool(env: Env, principal: Client, params: unknown) {
+  const input = z
+    .object({
+      name: z.enum([
+        taskStatusTool.name,
+        startTool.name,
+        startStatusTool.name,
+        artifactTool.name,
+      ] as [string, string, string, string]),
+      arguments: z.object({ project_id: id }).passthrough(),
+    })
+    .strict()
+    .parse(params);
+  const { project_id } = input.arguments;
+  if (!(await activeProject(env, principal, project_id)))
+    throw new RpcError(-32001, "Project is not permitted");
+  if (input.name === startTool.name || input.name === startStatusTool.name) {
+    const grant = startPrincipal(env, principal);
+    if (!grant) throw new RpcError(-32001, "Start permission is not configured");
+    if (input.name === startTool.name) {
+      const request = z
+        .object({
+          project_id: id,
+          request_id: id,
+          kind: id,
+          goal: z.string(),
+          acceptance: z.array(z.string()).min(1),
+        })
+        .strict()
+        .parse(input.arguments);
+      return toolResult(await submitExternalStart(env, grant, request));
+    }
+    const key = id.parse(input.arguments.request_id);
+    return toolResult(await externalStartStatus(env, grant, key, project_id));
+  }
+  const task = id.parse(input.arguments.task_id);
+  const result = await env.DB.prepare(
+    "SELECT id AS task_id,project_id,status,updated_at FROM tasks WHERE id=? AND project_id=?",
+  )
+    .bind(task, project_id)
+    .first();
+  if (!result) return { content: [{ type: "text", text: "Task not found." }], isError: true };
+  if (input.name === artifactTool.name) {
+    const { results } = await env.DB.prepare(
+      "SELECT id,kind,state,updated_at FROM artifacts WHERE task_id=? ORDER BY updated_at DESC,id LIMIT 50",
+    )
+      .bind(task)
+      .all();
+    return toolResult({ task_id: task, project_id, artifacts: results });
+  }
+  return toolResult(result);
+}
+
+async function dispatch(
+  env: Env,
+  principal: Client,
+  message: z.infer<typeof rpc>,
+  transport: typeof fetch,
+) {
+  const params = message.params ?? {};
+  switch (message.method) {
+    case "initialize": {
+      const versions = ["2025-03-26", "2025-06-18", "2025-11-25"];
+      const requested = params.protocolVersion;
+      return {
+        protocolVersion:
+          typeof requested === "string" && versions.includes(requested) ? requested : versions[2],
+        capabilities: { events: {}, tools: {} },
+        serverInfo: { name: "quartetto", version: "0.1.0" },
+      };
+    }
+    case "server/discover":
+      return {
+        resultType: "complete",
+        supportedVersions: ["2026-07-28"],
+        capabilities: { events: {}, tools: {} },
+      };
+    case "ping":
+      return {};
+    case "events/list":
+      return { events: definitions() };
+    case "events/subscribe":
+      return createSubscription(env, principal, params, transport);
+    case "events/unsubscribe": {
+      const input = subscribe
+        .pick({ name: true, arguments: true })
+        .extend({
+          delivery: z.object({ mode: z.literal("webhook"), url: z.string().max(2048) }),
+        })
+        .strict()
+        .parse(params);
+      const target = callbackTarget(input.delivery.url);
+      if (!target)
+        throw new RpcError(-32015, "Callback endpoint is not allowed", { reason: "invalid_url" });
+      const subscriptionId = await subscriptionKey(
+        principal,
+        target,
+        input.name,
+        input.arguments.project_id,
+      );
+      await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=? AND principal_id=?")
+        .bind(subscriptionId, principal.id)
+        .run();
+      return {};
+    }
+    case "tools/list":
+      return {
+        tools: [
+          taskStatusTool,
+          artifactTool,
+          ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),
+        ],
+      };
+    case "tools/call":
+      return callTool(env, principal, params);
+    default:
+      throw new RpcError(-32601, "Method not found");
+  }
+}
+
+export async function mcpRpc(
+  request: Request,
+  env: Env,
+  transport: typeof fetch = fetch,
+): Promise<Response> {
+  if (!env.MCP_EVENTS_ENCRYPTION_KEY || !env.MCP_EVENTS_CLIENTS)
+    return new Response(null, { status: 404 });
+  const principal = await authenticate(env, request.headers.get("Authorization"));
+  if (!principal) return new Response(null, { status: 401 });
+  const value: unknown = await request.json().catch(() => undefined);
+  const parsed = rpc.safeParse(value);
+  if (!parsed.success)
+    return Response.json({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: value === undefined ? -32700 : -32600, message: "Invalid request" },
+    });
+  // Notifications are acknowledged without dispatching anything that could mutate persistence.
+  if (parsed.data.id === undefined) return new Response(null, { status: 202 });
+  try {
+    return Response.json({
+      jsonrpc: "2.0",
+      id: parsed.data.id,
+      result: await dispatch(env, principal, parsed.data, transport),
+    });
+  } catch (caught) {
+    const err =
+      caught instanceof RpcError
+        ? caught
+        : caught instanceof z.ZodError
+          ? new RpcError(-32602, "Invalid params")
+          : caught instanceof ApiError && caught.status < 500
+            ? new RpcError(-32000, caught.message, { code: caught.code })
+            : new RpcError(-32603, "Internal error");
+    return Response.json({
+      jsonrpc: "2.0",
+      id: parsed.data.id,
+      error: { code: err.code, message: err.message, data: err.data },
+    });
+  }
+}
+
+type Delivery = {
+  event_id: string;
+  subscription_id: string;
+  attempts: number;
+  event_name: EventName;
+  task_id: string;
+  project_id: string;
+  lease_id: string | null;
+  activity_at: string | null;
+  occurred_at: string;
+  principal_id: string;
+  target: string;
+  secret_ciphertext: string;
+};
+
+export async function deliverMcpEvents(env: Env, transport: typeof fetch = fetch) {
+  const master = env.MCP_EVENTS_ENCRYPTION_KEY;
+  if (!master || !env.MCP_EVENTS_CLIENTS) return;
+  const owners = new Map(clients(env.MCP_EVENTS_CLIENTS).map((entry) => [entry.id, entry]));
+  const at = Date.now();
+  if (owners.size === 0) return;
+  const db = env.DB;
+  await db.batch([
+    db.prepare("DELETE FROM mcp_task_progress_samples WHERE last_seen<?").bind(at - maxTtl),
+    db.prepare("DELETE FROM mcp_event_subscriptions WHERE expires_at<=?").bind(at),
+    db
+      .prepare("DELETE FROM mcp_task_events WHERE occurred_at<?")
+      .bind(new Date(at - 7 * maxTtl).toISOString()),
+  ]);
+  const claim = crypto.randomUUID();
+  await db
+    .prepare(
+      `UPDATE mcp_event_deliveries SET claim_id=?,due_at=?,attempts=attempts+1
+      WHERE (event_id,subscription_id) IN (
+        SELECT event_id,subscription_id FROM mcp_event_deliveries
+        WHERE status='pending' AND due_at<=? ORDER BY due_at LIMIT 16
+      )`,
+    )
+    .bind(claim, at + 60_000, at)
+    .run();
+  const jobs = await db
+    .prepare(
+      `SELECT d.event_id,d.subscription_id,d.attempts,e.event_name,e.task_id,e.project_id,
+      e.lease_id,e.activity_at,e.occurred_at,s.principal_id,s.target,s.secret_ciphertext
+      FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
+      JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=?`,
+    )
+    .bind(claim)
+    .all<Delivery>();
+  await Promise.all(
+    jobs.results.map(async (job) => {
+      const owner = owners.get(job.principal_id);
+      let result: "accepted" | "failed" | "pending" = "failed";
+      let httpCode: number | null = null;
+      if (
+        owner &&
+        callbackTarget(job.target) &&
+        (await activeProject(env, owner, job.project_id))
+      ) {
+        try {
+          const key = await decryptCallbackSecret(
+            job.secret_ciphertext,
+            master,
+            job.subscription_id,
+          );
+          const data = {
+            project_id: job.project_id,
+            task_id: job.task_id,
+            ...(job.event_name === "task.stalled"
+              ? { lease_id: job.lease_id, last_progress_at: job.activity_at }
+              : {}),
+          };
+          const body = JSON.stringify({
+            eventId: job.event_id,
+            name: job.event_name,
+            timestamp: job.occurred_at,
+            data,
+            cursor: null,
+          });
+          const response = await signedCallback(
+            job.target,
+            job.subscription_id,
+            key,
+            job.event_id,
+            body,
+            transport,
+          );
+          httpCode = response.status;
+          await response.body?.cancel().catch(() => undefined);
+          if (response.ok) result = "accepted";
+          else if (response.status >= 500 || [408, 425, 429].includes(response.status))
+            result = "pending";
+        } catch {
+          result = "pending";
+        }
+      }
+      if (result === "pending" && job.attempts >= 6) result = "failed";
+      const due = at + Math.min(60 * 60_000, 600_000 * 2 ** Math.min(3, job.attempts - 1));
+      await db
+        .prepare(
+          `UPDATE mcp_event_deliveries SET status=?,response_code=?,claim_id=NULL,due_at=?
+        WHERE event_id=? AND subscription_id=? AND claim_id=?`,
+        )
+        .bind(result, httpCode, due, job.event_id, job.subscription_id, claim)
+        .run();
+    }),
+  );
+}

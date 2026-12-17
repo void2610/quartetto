@@ -11,6 +11,9 @@ export interface Env {
   START_REQUEST_TOKEN?: string;
   /** 外部起動クライアントごとの資格情報ダイジェスト、許可範囲と期限 */
   EXTERNAL_START_CLIENTS?: string;
+  /** Project-scoped read-only MCP observer identities and subscription-secret encryption key. */
+  MCP_EVENTS_CLIENTS?: string;
+  MCP_EVENTS_ENCRYPTION_KEY?: string;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;

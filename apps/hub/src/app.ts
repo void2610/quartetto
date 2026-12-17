@@ -1,5 +1,6 @@
 // Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import {
   authenticate,
@@ -12,6 +13,7 @@ import { connectionAllows, findDevice, isDeviceToken, isStartRequest } from "./c
 import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
+import { mcpRpc } from "./mcp-events.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import {
   d1OrganizerTokenLookup,
@@ -66,6 +68,8 @@ export function createApp(): HubApp {
     console.error(err);
     return c.json({ error: { code: "internal", message: "internal error", details: {} } }, 500);
   });
+
+  app.post("/mcp", bodyLimit({ maxSize: 16 * 1024 }), (c) => mcpRpc(c.req.raw, c.env));
 
   app.get("/install", (c) => {
     const { hub_url } = distribution(c.env);
