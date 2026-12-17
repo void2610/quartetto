@@ -56,6 +56,28 @@ it("upgrades 0067 subscriptions, signing rotation and leased retry attempts with
       claim_id: "existing-lock",
       attempts: 4,
     });
+    await db
+      .prepare(
+        `INSERT INTO mcp_event_subscriptions(id,principal_id,project_id,event_name,target,
+        secret_ciphertext,secret_digest,verified_at,expires_at,loop_interval_ms,loop_next_at)
+        VALUES ('old_loop','owner','fixture','loop.tick','https://receiver.example.test/cb',
+        'encrypted','digest',?,?,60000,?)`,
+      )
+      .bind(now, now + 86_400_000, now + 60_000)
+      .run();
+    await applyMigrations(db, (file) => file.startsWith("0075"));
+    expect(
+      await db.prepare("SELECT * FROM mcp_event_subscriptions WHERE id='old_loop'").first(),
+    ).toMatchObject({
+      project_id: null,
+      loop_next_at: now + 60_000,
+      secret_ciphertext: "encrypted",
+    });
+    expect(await db.prepare("SELECT * FROM mcp_event_deliveries").first()).toMatchObject({
+      event_id: "evt_legacy",
+      attempts: 4,
+      claim_id: "existing-lock",
+    });
     expect(await db.prepare("PRAGMA foreign_key_check").all()).toMatchObject({ results: [] });
     await db.prepare("DELETE FROM mcp_event_subscriptions WHERE id='s'").run();
     expect(await db.prepare("SELECT COUNT(*) n FROM mcp_event_deliveries").first("n")).toBe(0);

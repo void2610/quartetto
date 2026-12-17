@@ -900,7 +900,7 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   const b = transport({ target: second });
   const spec = (minutes: number, target = url) => ({
     ...subscribe("loop.tick", "quartetto", target),
-    arguments: { project_id: "quartetto", interval_minutes: minutes },
+    arguments: { interval_minutes: minutes },
   });
   for (const value of [
     subscribe("loop.tick"),
@@ -914,13 +914,39 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   ]) {
     expect((await rpc("events/subscribe", value, a.fetch)).error?.code).toBe(-32602);
   }
-  expect((await rpc("events/subscribe", spec(1), a.fetch, foreign)).error?.code).toBe(-32001);
+  expect(
+    (
+      await rpc(
+        "events/subscribe",
+        { ...spec(1), arguments: { ...spec(1).arguments, project_id: "quartetto" } },
+        a.fetch,
+      )
+    ).error?.code,
+  ).toBe(-32602);
+  const catalog = await rpc("events/list", {}, a.fetch);
+  const loop = (
+    catalog.result as unknown as { events: { name: string; inputSchema: unknown }[] }
+  ).events.find((event) => event.name === "loop.tick");
+  expect(loop?.inputSchema).toEqual({
+    type: "object",
+    properties: {
+      interval_minutes: { type: "integer", minimum: 1, maximum: 1440 },
+    },
+    required: ["interval_minutes"],
+    additionalProperties: false,
+  });
   expect((await rpc("events/subscribe", { ...spec(1), ttlMs: 15_000 }, a.fetch)).error?.code).toBe(
     -32001,
   );
   const now = Date.now();
   const first = (await rpc("events/subscribe", spec(1), a.fetch)).result.id;
-  const other = (await rpc("events/subscribe", spec(2, second), b.fetch)).result.id;
+  const other = (await rpc("events/subscribe", spec(2, second), b.fetch, foreign)).result.id;
+  await rpc(
+    "events/unsubscribe",
+    { name: "loop.tick", arguments: {}, delivery: { mode: "webhook", url } },
+    a.fetch,
+    foreign,
+  );
   const at = await loopNext(first);
   expect(at).toBeGreaterThanOrEqual(now + 60_000);
   expect(await loopNext(other)).toBeGreaterThan(at);
@@ -941,9 +967,9 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
     expect(a.bodies).toHaveLength(1);
     expect(a.bodies[0]).toMatchObject({
       name: "loop.tick",
-      data: { project_id: "quartetto", scheduled_for: new Date(at).toISOString() },
+      data: { scheduled_for: new Date(at).toISOString() },
     });
-    expect(a.bodies[0]?.data).not.toHaveProperty("task_id");
+    expect(a.bodies[0]?.data).toEqual({ scheduled_for: new Date(at).toISOString() });
     expect(await loopNext(first)).toBe(at + 60_000);
   } finally {
     vi.unstubAllGlobals();
@@ -958,7 +984,7 @@ it("catches up once, retries the same event, and stops after unsubscribe", async
   const a = transport({ eventStatuses: [503, 204, 204] });
   const spec = {
     ...subscribe("loop.tick"),
-    arguments: { project_id: "quartetto", interval_minutes: 5 },
+    arguments: { interval_minutes: 5 },
   };
   const sub = (await rpc("events/subscribe", spec, a.fetch)).result.id;
   const at = await loopNext(sub);
@@ -981,7 +1007,7 @@ it("catches up once, retries the same event, and stops after unsubscribe", async
       "events/unsubscribe",
       {
         name: spec.name,
-        arguments: { project_id: "quartetto" },
+        arguments: {},
         delivery: { mode: "webhook", url },
       },
       a.fetch,

@@ -122,7 +122,7 @@ async function authenticate(env: Env, header: string | null): Promise<McpPrincip
 const intervalMinutes = z.number().int().min(1).max(1440);
 const subscriptionArguments = z
   .object({
-    project_id: id,
+    project_id: id.optional(),
     interval_minutes: intervalMinutes.optional(),
   })
   .strict();
@@ -178,29 +178,25 @@ function definitions() {
       delivery: ["webhook"],
       inputSchema: loop
         ? {
-            ...projectSchema,
-            properties: {
-              ...projectSchema.properties,
-              interval_minutes: { type: "integer", minimum: 1, maximum: 1440 },
-            },
-            required: ["project_id", "interval_minutes"],
+            type: "object",
+            properties: { interval_minutes: { type: "integer", minimum: 1, maximum: 1440 } },
+            required: ["interval_minutes"],
+            additionalProperties: false,
           }
         : projectSchema,
       payloadSchema: {
         type: "object",
         properties: {
-          project_id: { type: "string" },
           ...(loop
             ? { scheduled_for: { type: "string", format: "date-time" } }
-            : { task_id: { type: "string" } }),
+            : { project_id: { type: "string" }, task_id: { type: "string" } }),
           ...(stalled || lifecycle ? { lease_id: { type: "string" } } : {}),
           ...(stalled ? { last_progress_at: { type: "string", format: "date-time" } } : {}),
           ...(lifecycle ? { status: { type: "string", enum: statuses } } : {}),
           ...(instruction ? { instruction_seq: { type: "integer", minimum: 1 } } : {}),
         },
         required: [
-          "project_id",
-          loop ? "scheduled_for" : "task_id",
+          ...(loop ? ["scheduled_for"] : ["project_id", "task_id"]),
           ...(stalled || lifecycle ? ["lease_id"] : []),
           ...(stalled ? ["last_progress_at"] : []),
           ...(lifecycle ? ["status"] : []),
@@ -221,7 +217,12 @@ async function activeProject(env: Env, principal: McpPrincipal, project: string)
   );
 }
 
-async function subscriptionKey(owner: McpPrincipal, target: URL, name: EventName, project: string) {
+async function subscriptionKey(
+  owner: McpPrincipal,
+  target: URL,
+  name: EventName,
+  project: string | null,
+) {
   return `sub_${await sha256Hex(JSON.stringify([owner.id, target.href, name, project]))}`;
 }
 
@@ -234,12 +235,13 @@ async function createSubscription(
   const input = subscribe.parse(value);
   if (input.name === "task.stalled" && env.MCP_STALLED_EVENTS_ENABLED !== "1")
     throw new RpcError(-32001, "This event is not enabled");
+  const loop = input.name === "loop.tick";
   const minutes = input.arguments.interval_minutes;
-  if ((input.name === "loop.tick") !== (minutes !== undefined))
-    throw new RpcError(-32602, "interval_minutes is required only for loop.tick");
+  const project = input.arguments.project_id ?? null;
+  if (loop ? minutes === undefined || project !== null : minutes !== undefined || project === null)
+    throw new RpcError(-32602, loop ? "Provide interval_minutes only" : "Provide project_id only");
   const interval = minutes === undefined ? null : minutes * 60_000;
-  const project = input.arguments.project_id;
-  if (!(await activeProject(env, owner, project)))
+  if (project !== null && !(await activeProject(env, owner, project)))
     throw new RpcError(-32001, "Project is not permitted");
   const allowedOrigins = configuredWebhookOrigins(env.MCP_WEBHOOK_ORIGINS);
   const target = callbackTarget(input.delivery.url, allowedOrigins);
@@ -251,7 +253,15 @@ async function createSubscription(
     throw new RpcError(-32602, "Invalid callback signing secret");
   }
 
-  const subscriptionId = await subscriptionKey(owner, target, input.name, project);
+  // Keep the receipt ID on renewal for a subscription upgraded from project-scoped loops.
+  const previousId = loop
+    ? await env.DB.prepare(
+        "SELECT id FROM mcp_event_subscriptions WHERE principal_id=? AND target=? AND event_name='loop.tick' AND expires_at>? ORDER BY expires_at DESC,id LIMIT 1",
+      )
+        .bind(owner.id, target.href, Date.now())
+        .first<string>("id")
+    : null;
+  const subscriptionId = previousId ?? (await subscriptionKey(owner, target, input.name, project));
   const digest = await sha256Hex(input.delivery.secret);
   const master = env.MCP_EVENTS_ENCRYPTION_KEY;
   if (!master) throw new RpcError(-32603, "Event storage not configured");
@@ -685,12 +695,20 @@ async function dispatch(
       const target = callbackTarget(input.delivery.url, callbackOrigins);
       if (!target)
         throw new RpcError(-32015, "Callback endpoint is not allowed", { reason: "invalid_url" });
-      const subscriptionId = await subscriptionKey(
-        principal,
-        target,
-        input.name,
-        input.arguments.project_id,
-      );
+      if (input.name === "loop.tick") {
+        if (input.arguments.project_id !== undefined)
+          throw new RpcError(-32602, "loop.tick is not scoped to a project");
+        await env.DB.prepare(
+          "DELETE FROM mcp_event_subscriptions WHERE principal_id=? AND target=? AND event_name='loop.tick'",
+        )
+          .bind(principal.id, target.href)
+          .run();
+        return {};
+      }
+      const project = input.arguments.project_id;
+      if (!project || input.arguments.interval_minutes !== undefined)
+        throw new RpcError(-32602, "Provide project_id only");
+      const subscriptionId = await subscriptionKey(principal, target, input.name, project);
       await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=? AND principal_id=?")
         .bind(subscriptionId, principal.id)
         .run();
@@ -773,7 +791,7 @@ type Delivery = {
   attempts: number;
   event_name: EventName;
   task_id: string | null;
-  project_id: string;
+  project_id: string | null;
   lease_id: string | null;
   activity_at: string | null;
   occurred_at: string;
@@ -838,9 +856,9 @@ export async function deliverMcpEvents(
         `UPDATE mcp_event_subscriptions
        SET loop_next_at=?-((?-loop_next_at)%loop_interval_ms)+loop_interval_ms
        WHERE id IN (
-         SELECT s.id FROM mcp_event_subscriptions s JOIN projects p ON p.id=s.project_id
-         WHERE s.event_name='loop.tick' AND s.loop_next_at<=? AND s.expires_at>? AND p.status='active'
-         ORDER BY s.loop_next_at,s.id LIMIT 16
+         SELECT id FROM mcp_event_subscriptions
+         WHERE event_name='loop.tick' AND loop_next_at<=? AND expires_at>?
+         ORDER BY loop_next_at,id LIMIT 16
        )`,
       )
       .bind(at, at, at, at)
@@ -900,7 +918,9 @@ export async function deliverMcpEvents(
         owner &&
         (job.event_name !== "task.stalled" || env.MCP_STALLED_EVENTS_ENABLED === "1") &&
         callbackTarget(job.target, callbackOrigins) &&
-        (await activeProject(env, owner, job.project_id))
+        (job.event_name === "loop.tick"
+          ? job.project_id === null
+          : job.project_id !== null && (await activeProject(env, owner, job.project_id)))
       ) {
         try {
           const key = await decryptCallbackSecret(
@@ -909,10 +929,9 @@ export async function deliverMcpEvents(
             job.subscription_id,
           );
           const data = {
-            project_id: job.project_id,
             ...(job.event_name === "loop.tick"
               ? { scheduled_for: job.activity_at }
-              : { task_id: job.task_id }),
+              : { project_id: job.project_id, task_id: job.task_id }),
             ...(job.event_name === "task.stalled"
               ? { lease_id: job.lease_id, last_progress_at: job.activity_at }
               : {}),
