@@ -108,8 +108,10 @@ export async function withWorker<T>(
   return temporary(file, workerConfig(config, target, { dry }), async (path) => {
     const execute = command(dir, { ...env, CLOUDFLARE_ACCOUNT_ID: config.cloudflare?.account_id });
     return run((args, capture) => {
-      if (target !== "hub" || !["deploy", "dev"].includes(args[0] ?? ""))
-        return execute([...args, "--config", path], capture);
+      const uploadsHubCode =
+        ["deploy", "dev"].includes(args[0] ?? "") ||
+        (args[0] === "versions" && args[1] === "upload");
+      if (target !== "hub" || !uploadsHubCode) return execute([...args, "--config", path], capture);
       return withDistribution(env, config, (fragment) =>
         temporary(
           join(dir, `wrangler.instance.${randomUUID()}.toml`),

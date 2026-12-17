@@ -62,7 +62,8 @@ export async function checkVacant(run: Command, target: Surface) {
 export async function uploadHub(run: Command, env: Env, config: Instance, initial: boolean) {
   const secrets = initial ? { HUB_TOKEN: readAdmin(env), START_RUNNER_HOST: config.host } : null;
   await run(["d1", "migrations", "apply", "DB", "--remote", "--force"]);
-  if (!secrets) return run(["deploy"]);
+  // Updating an existing Hub must not remove settings managed in Cloudflare.
+  if (!secrets) return run(["deploy", "--keep-vars"]);
   const file = join(paths(env).dir, "private", `deploy.${randomUUID()}.json`);
   await temporary(file, JSON.stringify(secrets), async (path) => {
     const result = await run(["deploy", "--secrets-file", path], true);
