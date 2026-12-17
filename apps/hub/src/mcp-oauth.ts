@@ -10,6 +10,7 @@ const projectGrant = z.object({
   projects: z.array(id).min(1).max(50),
   start_client_id: id.optional(),
   run_permissions: z.array(runPermission).max(3).optional(),
+  task_write_projects: z.array(id).min(1).max(50).optional(),
 });
 const subjects = z
   .array(projectGrant.extend({ sub: z.string().min(1).max(255) }).strict())
@@ -42,6 +43,7 @@ export type McpPrincipal = z.infer<typeof projectGrant> & {
 
 const readScope = "quartetto:read";
 const startScope = "quartetto:start";
+const taskWriteScope = "quartetto:task-write";
 const projectScope = (project: string) => `quartetto:project:${project}`;
 
 function oauth(env: Env): Config | undefined {
@@ -75,6 +77,7 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
       scopes_supported: [
         readScope,
         startScope,
+        taskWriteScope,
         ...runPermission.options.map((op) => `quartetto:run:${op}`),
       ],
     },
@@ -162,6 +165,13 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
       projects,
       ...(scopes.has(startScope) && owner.start_client_id
         ? { start_client_id: owner.start_client_id }
+        : {}),
+      ...(scopes.has(taskWriteScope) && owner.task_write_projects
+        ? {
+            task_write_projects: owner.task_write_projects.filter((project) =>
+              projects.includes(project),
+            ),
+          }
         : {}),
       tokenExpiresAt: Math.min(claims.exp, claims.iat + 3600) * 1000,
     };

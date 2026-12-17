@@ -34,6 +34,15 @@ export type TaskRowWrite =
       projectId: string | null;
       updatedAt: string;
     }
+  | {
+      kind: "rename-open";
+      id: string;
+      projectId: string;
+      title: string;
+      expectedUpdatedAt: string;
+      updatedAt: string;
+      together: D1PreparedStatement;
+    }
   | { kind: "status"; id: string; status: string; updatedAt: string }
   | { kind: "data"; id: string; data: string; updatedAt: string };
 
@@ -89,6 +98,20 @@ export async function writeTask<T>(
           )
           .run();
         break;
+      case "rename-open": {
+        // A scoped metadata edit is not a task state transition and must not race a claim.
+        const update = env.DB.prepare(
+          `UPDATE tasks SET title=?, updated_at=?
+            WHERE id=? AND project_id=? AND status='open' AND updated_at=?
+            AND EXISTS (SELECT 1 FROM projects WHERE id=tasks.project_id AND status='active')
+            AND NOT EXISTS (SELECT 1 FROM leases WHERE task_id=tasks.id AND released_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=tasks.id
+              AND status IN ('queued','starting','running','held'))`,
+        ).bind(write.title, write.updatedAt, write.id, write.projectId, write.expectedUpdatedAt);
+        const [result] = await env.DB.batch([update, write.together]);
+        if (result?.meta.changes !== 1) return;
+        break;
+      }
       case "status":
         await env.DB.prepare("UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?")
           .bind(write.status, write.updatedAt, write.id)

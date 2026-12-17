@@ -90,3 +90,10 @@ OAuth が必要なクライアントの場合のみ既存の認可サーバー�
 - `instruction.status`: an instruction reached `delivered`, `failed`, or `unknown` through a validated receipt or authoritative task/lease close. The same terminal receipt is idempotent. The payload carries the instruction sequence, not the instruction, delivery credential, or error details.
 
 Subscribe with an authorized active `project_id` as for the other lifecycle events. The Hub applies the exact callback policy and grant check again at delivery. SQLite enqueues events in the same transaction as the relevant state change. Delivery attempts use the same idempotency key across retries, and the scheduled scan remains the backstop if a write path lacks an immediate wake. Older events are not replayed at schema upgrade.
+
+## タスクの作成・名称変更
+
+- 管理者が書き込み用のプロジェクトを `task_write_projects` に明記した主体だけに、`create_task`・`update_task` を公開する。読み取りのプロジェクトと積集合を取る。OAuth ではトークンの追加スコープ `quartetto:task-write` も必須で、従来の OAuth クライアントや静的キーには何も追加しない。起動の許可とは別。
+- `create_task` は件名を持つ未着手タスクを一つ追加する。発言・承認・出所の入力は受け付けず、人からの起動許可を作らない。
+- `update_task` は未着手で予約も使用中 lease もないタスクの名称だけを更新する。直前の `get_task` などで得た更新時刻を必須にし、状態や行が変わったら拒否する。完了・取消・レビュー等の状態遷移はここで行わない。
+- 依頼 ID は主体・プロジェクトごとに一意。処理結果と照合用のハッシュをタスク変更と同じトランザクションに保存する。同じ入力の再送は再実行せず現在のメタデータを返し、異なる入力への使い回しは拒否する。

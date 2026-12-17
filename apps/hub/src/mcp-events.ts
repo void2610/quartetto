@@ -21,6 +21,7 @@ import {
 } from "./mcp-oauth.js";
 import { callRunTool, runToolDefinitions, runToolNames } from "./mcp-run-tools.js";
 import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-task-tools.js";
+import { isTaskWriteTool, taskWriteTools, writeTaskMetadata } from "./mcp-task-write-tools.js";
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 
 const maxTtl = 24 * 60 * 60_000;
@@ -59,6 +60,7 @@ const client = z
     expires_at: z.string().datetime(),
     start_client_id: id.optional(),
     run_permissions: z.array(runPermission).max(3).optional(),
+    task_write_projects: z.array(id).min(1).max(50).optional(),
   })
   .strict();
 type StaticClient = z.infer<typeof client>;
@@ -90,6 +92,9 @@ function servicePrincipal(entry: StaticClient): McpPrincipal {
     start_client_id: entry.start_client_id,
     run_client_id: entry.start_client_id,
     run_permissions: entry.run_permissions,
+    task_write_projects: entry.task_write_projects?.filter((project) =>
+      entry.projects.includes(project),
+    ),
     tokenExpiresAt: Date.parse(entry.expires_at),
   };
 }
@@ -377,6 +382,13 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
     })
     .strict()
     .parse(params);
+  if (isTaskWriteTool(base.name)) {
+    const result = await writeTaskMetadata(env, principal, base.name, base.arguments ?? {});
+    if ("data" in result) return toolResult(result.data);
+    if (result.error === "denied") throw new RpcError(-32001, "Task write is not permitted");
+    if (result.error === "conflict") throw new RpcError(-32009, "Task or idempotency conflict");
+    return { content: [{ type: "text", text: "Task not found." }], isError: true };
+  }
   if (isTaskMetadataTool(base.name)) {
     const metadata = await readTaskMetadata(env, principal, base.name, base.arguments ?? {});
     if ("data" in metadata) return toolResult(metadata.data);
@@ -517,6 +529,7 @@ async function dispatch(
           artifactTool,
           ...taskMetadataTools,
           ...(startPrincipal(env, principal, true) ? runToolDefinitions(principal) : []),
+          ...(principal.task_write_projects?.length ? taskWriteTools : []),
           ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),
         ],
       };
