@@ -915,6 +915,9 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
     expect((await rpc("events/subscribe", value, a.fetch)).error?.code).toBe(-32602);
   }
   expect((await rpc("events/subscribe", spec(1), a.fetch, foreign)).error?.code).toBe(-32001);
+  expect((await rpc("events/subscribe", { ...spec(1), ttlMs: 15_000 }, a.fetch)).error?.code).toBe(
+    -32001,
+  );
   const now = Date.now();
   const first = (await rpc("events/subscribe", spec(1), a.fetch)).result.id;
   const other = (await rpc("events/subscribe", spec(2, second), b.fetch)).result.id;
