@@ -48,7 +48,7 @@ it("uses the provider's real code, PKCE, consent, upstream identity and audience
   const upstream = vi.fn(async (url: string | URL | Request, options?: RequestInit) => {
     expect(options?.redirect).toBe("error");
     if (String(url) === "https://github.com/login/oauth/access_token") {
-      expect(JSON.parse(String(options?.body))).toMatchObject({
+      expect(Object.fromEntries(new URLSearchParams(String(options?.body)))).toMatchObject({
         client_id: "fixture-id",
         code: "fixture-code",
         redirect_uri: `${issuer}/github/callback`,
@@ -125,7 +125,9 @@ it("uses the provider's real code, PKCE, consent, upstream identity and audience
     return { path, cookie: cookies(login) };
   };
   const other = await approve();
-  expect((await request(other.path)).status).toBe(400);
+  const wrongBrowser = await request(other.path);
+  expect(wrongBrowser.status).toBe(400);
+  expect(await wrongBrowser.text()).toContain("[callback-cookie-missing]");
   expect(upstream).not.toHaveBeenCalled();
   expect((await request(other.path, { headers: { Cookie: other.cookie } })).status).toBe(403);
   identity = { id: 123456, login: "ignored-username" };

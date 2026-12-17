@@ -1,4 +1,4 @@
-import { OAuthAuthorizationServer } from "@cloudflare/workers-oauth-provider";
+import { AuthorizationError, OAuthAuthorizationServer } from "@cloudflare/workers-oauth-provider";
 import { consentScopes, isOwner, ownerId, projectScope, readScope } from "./identity.js";
 
 export interface AuthEnv {
@@ -117,6 +117,12 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
       const url = new URL(request.url);
       if (url.origin !== issuer.origin || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET)
         return error("OAuth unavailable", 404);
+      let callbackStep:
+        | "callback-state"
+        | "github-exchange"
+        | "github-identity"
+        | "client-grant"
+        | undefined;
       try {
         const api = server.getOAuthApi(env);
         if (url.pathname === "/authorize") {
@@ -185,13 +191,15 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
           if (request.method !== "GET") return error("Method not allowed", 405);
           const code = url.searchParams.get("code");
           if (!code || code.length > 256) return error("Missing GitHub authorization code", 400);
+          callbackStep = "callback-state";
           const resumed = await api.finishUpstream<{ verifier: string }>(request);
+          callbackStep = "github-exchange";
           const tokenRes = await outbound("https://github.com/login/oauth/access_token", {
             method: "POST",
             redirect: "error",
             signal: AbortSignal.timeout(5000),
-            headers: { Accept: "application/json", "Content-Type": "application/json" },
-            body: JSON.stringify({
+            headers: { Accept: "application/json" },
+            body: new URLSearchParams({
               client_id: env.GITHUB_CLIENT_ID,
               client_secret: env.GITHUB_CLIENT_SECRET,
               code,
@@ -200,10 +208,26 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
             }),
           });
           if (!tokenRes.ok) return error("GitHub code exchange failed", 403);
-          const data = await tokenRes.json<{ access_token?: string; scope?: string }>();
+          const data = await tokenRes.json<{
+            access_token?: string;
+            scope?: string;
+            error?: string;
+          }>();
+          if (data.error) {
+            const diagnostic = [
+              "incorrect_client_credentials",
+              "redirect_uri_mismatch",
+              "bad_verification_code",
+              "unverified_user_email",
+            ].includes(data.error)
+              ? data.error
+              : "rejected";
+            return error(`GitHub rejected the code exchange [${diagnostic}].`, 403);
+          }
           // No repo or account scopes. A previously granted broad upstream credential is not accepted.
           if (!data.access_token || !/^[A-Za-z0-9_-]{1,256}$/.test(data.access_token) || data.scope)
             return error("GitHub identity authorization was not minimal", 403);
+          callbackStep = "github-identity";
           const identity = await outbound("https://api.github.com/user", {
             headers: {
               Authorization: `Bearer ${data.access_token}`,
@@ -217,6 +241,7 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
           const scope = consentScopes(resumed.request.scope);
           if (!user || !scope || !isOwner(user, env.GITHUB_OWNER_IDS))
             return error("GitHub identity is not allowed", 403);
+          callbackStep = "client-grant";
           const authorized = await api.completeAuthorization({
             request: resumed.request,
             userId: user,
@@ -228,7 +253,26 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
           return new Response(null, { status: 302, headers: resumed.headers });
         }
         return await server.fetch(request, env, ctx);
-      } catch {
+      } catch (failure) {
+        if (callbackStep) {
+          let diagnosis: string = callbackStep;
+          if (callbackStep === "callback-state" && failure instanceof AuthorizationError) {
+            // Only constant categories reach the page or log; no exception values, callback inputs or cookies.
+            if (failure.description === "Missing state parameter")
+              diagnosis = "callback-state-missing";
+            else if (failure.description.includes("not started in this browser"))
+              diagnosis = "callback-cookie-missing";
+            else if (failure.description.includes("different browser session"))
+              diagnosis = "callback-cookie-mismatch";
+            else if (failure.description.includes("expired or was already used"))
+              diagnosis = "callback-state-expired";
+          }
+          console.warn("Quartetto staging OAuth callback", diagnosis);
+          return error(
+            `OAuth callback rejected [${diagnosis}]. Restart Connect in the same browser.`,
+            400,
+          );
+        }
         return error(
           url.pathname === "/authorize" && request.method === "POST"
             ? "This consent page was rejected or already used. Go back to ChatGPT and connect again."
