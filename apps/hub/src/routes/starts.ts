@@ -19,6 +19,7 @@ import {
   externalStartId,
 } from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
+import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
 import { mcpTaskProgress } from "../mcp-task-progress.js";
 import {
   authorizedRunners,
@@ -565,6 +566,11 @@ function workerState(update: z.infer<typeof report>) {
   return state === "usage_limited" || state === "needs_input" ? state : "held";
 }
 
+function workerStatusFromStored(result: unknown) {
+  const state = result && typeof result === "object" && "state" in result ? result.state : null;
+  return state === "needs_input" || state === "usage_limited" ? state : "held";
+}
+
 async function abortQueued(env: Env, row: Row, reason: string) {
   if (!row.host_id || !row.lease_id) throw new ApiError("stale_base", "予約先がありません");
   return record(
@@ -731,6 +737,11 @@ async function record(
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
   // Only the batch's event INSERT can request immediate delivery; duplicate/negative observations don't.
   if (progress.length === 2 && results[1]?.meta.changes) env.scheduleTaskEvent?.(row.task_id, ts);
+  else if (
+    row.status !== update.status ||
+    (update.status === "held" && workerStatusFromStored(previous.result) !== state)
+  )
+    await scheduleMcpLifecycle(env, row.task_id, ts);
   if (!onlyActivity) await recomputeTaskState(env, row.task_id);
   if (
     schedule.length ||

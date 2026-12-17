@@ -82,3 +82,11 @@ OAuth が必要なクライアントの場合のみ既存の認可サーバー�
 | タスク・PR | プロジェクト範囲、受け入れ基準と証拠、対象 PR と head の CI、マージ許可 | 既存タスクの割当／引継、課題整理、成果確認、PR 状態と個別の許可付き操作 |
 | 作業監視・期限 | 事実と状態遷移を保存し、イベント配送は重複しても安全にする。通知は実行権限を与えない | 作業／指示・CI・期限のイベント。優先順位や再試行提案は別の方針 |
 | 管理・記録 | 構成／資格情報は日常の作業権限から分離し、変更を監査する | Agenda・記録／記憶・管理は用途別の権限と必要最小限の操作 |
+
+### Worker and instruction lifecycle
+
+- `worker.status`: changes to the persisted worker phase. A heartbeat or repeated report in the same phase does not send another event. The wire payload has project ID, task ID, lease ID and a fixed status.
+- `worker.needs_input`: the owning Runner entered the structured `needs_input` phase, or reported a terminal result of `needs_input`. The event contains no input, reason, or result text. A separate approval request is not inferred from an arbitrary status/reason string.
+- `instruction.status`: an instruction reached `delivered`, `failed`, or `unknown` through a validated receipt or authoritative task/lease close. The same terminal receipt is idempotent. The payload carries the instruction sequence, not the instruction, delivery credential, or error details.
+
+Subscribe with an authorized active `project_id` as for the other lifecycle events. The Hub applies the exact callback policy and grant check again at delivery. SQLite enqueues events in the same transaction as the relevant state change. Delivery attempts use the same idempotency key across retries, and the scheduled scan remains the backstop if a write path lacks an immediate wake. Older events are not replayed at schema upgrade.

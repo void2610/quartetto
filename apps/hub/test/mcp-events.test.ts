@@ -146,6 +146,9 @@ it("does not expose hosted MCP without its own credentials and does not accept H
   expect(catalog.result.events.map((event) => event.name)).toEqual([
     "task.stalled",
     "task.completed",
+    "worker.status",
+    "worker.needs_input",
+    "instruction.status",
   ]);
 });
 
@@ -209,7 +212,12 @@ it("rejects expired or revoked service credentials and does not advertise stalle
   const catalogue = (await (await query(fixture, "events/list")).json()) as {
     result: { events: { name: string }[] };
   };
-  expect(catalogue.result.events.map((e) => e.name)).toEqual(["task.completed"]);
+  expect(catalogue.result.events.map((e) => e.name)).toEqual([
+    "task.completed",
+    "worker.status",
+    "worker.needs_input",
+    "instruction.status",
+  ]);
   expect((await query({ ...fixture, MCP_EVENTS_CLIENTS: "[]" }, "tools/list")).status).toBe(401);
   expect(
     (
@@ -608,6 +616,129 @@ it("rotates verified signing keys with limited overlap and accepts without consu
     { ...create, delivery: { mode: "webhook", url }, cursor: undefined },
     next.fetch,
   );
+});
+
+it("publishes safe worker transitions and only authoritative needs-input and instruction outcomes", async () => {
+  const mock = transport();
+  const topic = "lifecycle-test";
+  for (const name of ["worker.status", "worker.needs_input", "instruction.status"]) {
+    const outside = await rpc("events/subscribe", subscribe(name, "game"), mock.fetch);
+    expect(outside.result).toBeUndefined();
+    expect((await rpc("events/subscribe", subscribe(name), mock.fetch)).result).toBeDefined();
+  }
+  const created = await call("starts", { ...input, request_id: topic }, "dot");
+  const started = (await call(`${runner}${topic}/claim`, {}, "relay")).body.start;
+  expect(started).toHaveProperty("lease_id");
+  const task = created.body.task_id;
+  const lease = started.lease_id;
+  let version = started.version;
+  const report = async (body: Record<string, unknown>, bearer = "relay") => {
+    const next = await call(
+      `${runner}${topic}/report`,
+      { lease_id: lease, version, ...body },
+      bearer,
+    );
+    if (next.status === 200) version = next.body.version;
+    return next.status;
+  };
+  const privateText = "private-example-content-never-deliver";
+  const running = { status: "running", external_ref: { run_dir: "/tmp/lifecycle-fixture" } };
+  expect(await report(running)).toBe(200);
+  expect(await report(running)).toBe(200);
+  expect(
+    await report(
+      { status: "held", reason: privateText, result: { state: "needs_input", text: privateText } },
+      "other",
+    ),
+  ).toBe(403);
+  expect(
+    await report({
+      status: "held",
+      reason: privateText,
+      result: { state: "needs_input", text: privateText },
+    }),
+  ).toBe(200);
+  expect(
+    await report({
+      status: "held",
+      reason: privateText,
+      result: { state: "needs_input", text: "updated-private-content" },
+    }),
+  ).toBe(200);
+  expect(await report(running)).toBe(200);
+  const route = `leases/${lease}/instructions`;
+  const target = { task_id: task, runner_request_id: topic };
+  const enqueued = await call(route, {
+    task_id: task,
+    request_id: "secret-example-request-id",
+    text: privateText,
+  });
+  expect(enqueued.status).toBe(200);
+  const delivery = await call(`${route}/claim`, { ...target, turn_ended: true }, "relay");
+  expect(delivery.body.item.text).toBe(privateText);
+  const result = {
+    ...target,
+    delivery_id: delivery.body.item.delivery_id,
+    state: "delivered",
+    detail: privateText,
+  };
+  expect((await call(`${route}/result`, result, "other")).status).toBe(403);
+  expect((await call(`${route}/result`, result, "relay")).status).toBe(200);
+  expect((await call(`${route}/result`, result, "relay")).status).toBe(200);
+  expect(await report({ status: "failed", reason: privateText })).toBe(200);
+  await deliverMcpEvents(env, mock.fetch);
+  const bodies = mock.bodies.filter(
+    (event) => (event.data as { task_id: string }).task_id === task,
+  );
+  expect(
+    bodies
+      .filter((event) => event.name === "worker.status")
+      .map((event) => (event.data as { status: string }).status)
+      .sort(),
+  ).toEqual(["failed", "needs_input", "running", "running", "starting"]);
+  expect(bodies.filter((event) => event.name === "worker.needs_input")).toMatchObject([
+    {
+      data: { project_id: "quartetto", task_id: task, lease_id: lease, status: "needs_input" },
+    },
+  ]);
+  const sequence = await env.DB.prepare(
+    "SELECT seq FROM worker_instructions WHERE lease_id=? AND task_id=?",
+  )
+    .bind(lease, task)
+    .first<number>("seq");
+  expect(sequence).toBeGreaterThan(0);
+  expect(bodies.filter((event) => event.name === "instruction.status")).toMatchObject([
+    {
+      data: {
+        project_id: "quartetto",
+        task_id: task,
+        lease_id: lease,
+        status: "delivered",
+        instruction_seq: sequence,
+      },
+    },
+  ]);
+  const wire = JSON.stringify(bodies);
+  expect(wire).not.toContain(privateText);
+  expect(wire).not.toContain("secret-example-request-id");
+  expect(wire).not.toContain(delivery.body.item.delivery_id);
+  expect(wire).not.toContain("lifecycle-fixture");
+  for (const name of ["worker.status", "worker.needs_input", "instruction.status"]) {
+    const args = subscribe(name);
+    expect(
+      (
+        await rpc(
+          "events/unsubscribe",
+          {
+            name: args.name,
+            arguments: args.arguments,
+            delivery: { mode: "webhook", url },
+          },
+          mock.fetch,
+        )
+      ).result,
+    ).toEqual({});
+  }
 });
 
 it("emits one stall after continuous positive samples in owned runner reports, not mere silence", async () => {
