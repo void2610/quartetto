@@ -106,3 +106,12 @@ Subscribe with an authorized active `project_id` as for the other lifecycle even
 OAuth では、従来の `quartetto:start`・プロジェクトスコープ・外部起動許可に加え、`quartetto:start:existing-task` と主体設定の `existing_task_start_projects` が必要。許可と有効期限は受付後・起動直前にも確認する。受付を再送する場合は同じ起動 ID・タスク・版・指示を指定する。異なる ID でも同じタスクに稼働中／待機中の起動は重ねない。観測時の `expected_updated_at` と異なる、タスクが終了・移動した、または起動元の許可が失効した場合は、Runner は起動しない。既存の `get_worker_start` と `get_worker_run` から経過を確認できる。
 
 既存 Worker の再利用はこの操作に含めない。追加する際は、別の明示的な再利用許可の下で、元の lease が同じプロジェクトかつ同じ主体の所有で作業終了・返却済み、対象が別の所有タスク、Runner・担当・提供先が一致することを確認する。既存の `/starts/dispatch` が使う `tryAcquire` の一回限りの `from_lease_id` 制約と Runner の再利用検査を共有し、呼び出し元に任意の lease やセッションを指定させない。
+
+### Project review and result observations
+
+Give a read credential only the explicit `review_read_projects` subset of its normal `projects` scope. Under JWT OAuth, also require `quartetto:review:read`. No new authentication flow or write permission is involved.
+
+- `list_project_reviews` lists the persisted pull request numbers, review states, current observed heads and timestamps for the registered project repository.
+- `get_pr_check_status` reads the stored review state and the stored verify record and/or PR CI observation for that exact full head. Historical observations without exact-head provenance are treated as unknown. Supply `expected_head_sha` if a caller is checking a known revision; a mismatch returns the observed head and no verify result. A missing record is `unknown`, not success. The last observed result is not a live GitHub poll or a merge authorization.
+- `get_task_result_metadata` separates task outcome, reported worker outcome, and registered artifact evidence. `current_lease` only means that the artifact is associated with the current worker lease and was registered during it, not that an independent verifier has approved the output. Other artifacts remain `task_history`.
+- `list_task_activity` reads an allowlisted task event timeline with bounded cursor pagination. Outputs contain no raw event payloads, work prompts/results, URLs, review text, or CI log/annotation content.

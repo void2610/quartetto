@@ -399,6 +399,9 @@ interface PrData {
   draft?: boolean;
   /** いまの head の CI。CI の無いリポジトリでは null のまま */
   ci?: PrCi | null;
+  /** Present only when the signed CI event named the current persisted PR head. */
+  ci_head_sha?: string | null;
+  ci_observed_at?: string | null;
   /** 最後に GitHub と突き合わせた時刻 (突き合わせは古い順に数件ずつ) */
   synced_at?: string;
   /** Hub が head のブランチから自動で結んだ task_id。Conductor が付け替えると task_id と食い違い、再び結ばない */
@@ -449,6 +452,11 @@ async function upsertPrArtifact(
   if (existing) {
     const prev = parseJson<PrData>(existing.data, {} as PrData);
     const merged = { ...prev, ...data };
+    if (data.ci_head_sha && data.ci_head_sha === merged.head_sha) merged.ci_observed_at = ts;
+    else if (data.ci !== undefined || (data.head_sha && data.head_sha !== prev.head_sha)) {
+      merged.ci_head_sha = null;
+      merged.ci_observed_at = null;
+    }
     // 未結合か、Hub が結んだままのとき (Conductor が付け替えていない) だけ、いまの head のブランチで結ぶ
     let taskId = existing.task_id;
     let leaseId = existing.lease_id;
@@ -918,10 +926,20 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           const next = sameHead || current === null ? nextPrState(current, ev) : current;
           const ci = sameHead ? (suitesCi ?? ciFromCheck(ev)) : null;
           // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
-          if (next !== current || (ci !== null && ci !== prev.ci)) {
+          const exactCiHead =
+            ci !== null &&
+            eventSha &&
+            eventSha === prev.head_sha &&
+            /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(eventSha)
+              ? eventSha
+              : null;
+          if (
+            next !== current ||
+            (ci !== null && (ci !== prev.ci || (exactCiHead && prev.ci_head_sha !== exactCiHead)))
+          ) {
             await upsertPrArtifact(c.env, ref, next, {
               ...(active ? { project_id: active.id } : {}),
-              ...(ci !== null ? { ci } : {}),
+              ...(ci !== null ? { ci, ci_head_sha: exactCiHead } : {}),
             });
           }
         }

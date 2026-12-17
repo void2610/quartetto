@@ -12,6 +12,7 @@ const projectGrant = z.object({
   run_permissions: z.array(runPermission).max(3).optional(),
   existing_task_start_projects: z.array(id).min(1).max(50).optional(),
   task_write_projects: z.array(id).min(1).max(50).optional(),
+  review_read_projects: z.array(id).min(1).max(50).optional(),
 });
 const subjects = z
   .array(projectGrant.extend({ sub: z.string().min(1).max(255) }).strict())
@@ -46,6 +47,7 @@ const readScope = "quartetto:read";
 const startScope = "quartetto:start";
 const existingTaskScope = "quartetto:start:existing-task";
 const taskWriteScope = "quartetto:task-write";
+const reviewReadScope = "quartetto:review:read";
 const projectScope = (project: string) => `quartetto:project:${project}`;
 
 function oauth(env: Env): Config | undefined {
@@ -81,6 +83,7 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
         startScope,
         taskWriteScope,
         existingTaskScope,
+        reviewReadScope,
         ...runPermission.options.map((op) => `quartetto:run:${op}`),
       ],
     },
@@ -179,6 +182,13 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
       ...(scopes.has(taskWriteScope) && owner.task_write_projects
         ? {
             task_write_projects: owner.task_write_projects.filter((project) =>
+              projects.includes(project),
+            ),
+          }
+        : {}),
+      ...(scopes.has(reviewReadScope) && owner.review_read_projects
+        ? {
+            review_read_projects: owner.review_read_projects.filter((project) =>
               projects.includes(project),
             ),
           }
