@@ -135,27 +135,33 @@ export async function mcpReadRpc(request: Request, env: Env): Promise<Response> 
       .bind(project_id)
       .first();
     if (!project) return error(-32001, "Project is not permitted");
-    const task = await env.DB.prepare("SELECT status FROM tasks WHERE id=? AND project_id=?")
-      .bind(task_id, project_id)
-      .first<{ status: string }>();
-    if (!task)
-      return respond({
+    const taskMissing = () =>
+      respond({
         result: { content: [{ type: "text", text: "Task not found." }], isError: true },
       });
-    const data =
-      call.data.name === "get_task_status"
-        ? { project_id, task_id, status: task.status }
-        : {
-            project_id,
-            task_id,
-            kinds: (
-              await env.DB.prepare(
-                `SELECT DISTINCT kind FROM artifacts WHERE task_id=? AND kind IN (${HUMAN_ARTIFACT_KINDS.map(() => "?").join(",")}) ORDER BY kind`,
-              )
-                .bind(task_id, ...HUMAN_ARTIFACT_KINDS)
-                .all<{ kind: string }>()
-            ).results.map(({ kind }) => kind),
-          };
+    let data: object;
+    if (call.data.name === "get_task_status") {
+      const task = await env.DB.prepare(
+        "SELECT t.status FROM tasks t JOIN projects p ON p.id=t.project_id AND p.status='active' WHERE t.id=? AND t.project_id=?",
+      )
+        .bind(task_id, project_id)
+        .first<{ status: string }>();
+      if (!task) return taskMissing();
+      data = { project_id, task_id, status: task.status };
+    } else {
+      // Keep task-to-project verification in the same statement as the artifact read.
+      // A left join distinguishes an existing task with no visible artifacts from a missing task.
+      const { results } = await env.DB.prepare(
+        `SELECT DISTINCT a.kind FROM tasks t
+         JOIN projects p ON p.id=t.project_id AND p.status='active'
+         LEFT JOIN artifacts a ON a.task_id=t.id AND a.kind IN (${HUMAN_ARTIFACT_KINDS.map(() => "?").join(",")})
+         WHERE t.id=? AND t.project_id=? ORDER BY a.kind`,
+      )
+        .bind(...HUMAN_ARTIFACT_KINDS, task_id, project_id)
+        .all<{ kind: string | null }>();
+      if (!results.length) return taskMissing();
+      data = { project_id, task_id, kinds: results.flatMap(({ kind }) => (kind ? [kind] : [])) };
+    }
     return respond({
       result: { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data },
     });

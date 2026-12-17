@@ -58,6 +58,7 @@ beforeAll(async () => {
   await env.DB.batch([
     ...[
       ["task_open", "quartetto", "done"],
+      ["task_empty", "quartetto", "done"],
       ["task_other", "game", "in_progress"],
     ].map(([task, project, status]) =>
       env.DB.prepare(
@@ -276,6 +277,12 @@ it("returns only task status and distinct artifact kinds, without revealing exis
   });
   expect((await call("get_task_status", "game", "task_other")).body.error?.code).toBe(-32001);
   expect((await call("list_task_artifacts", "game", "task_other")).body.error?.code).toBe(-32001);
+  expect((await call("list_task_artifacts", "quartetto", "task_other")).body).toEqual(
+    (await call("list_task_artifacts", "quartetto", "unknown")).body,
+  );
+  expect(
+    (await call("list_task_artifacts", "quartetto", "task_empty")).body.result?.structuredContent,
+  ).toEqual({ project_id: "quartetto", task_id: "task_empty", kinds: [] });
   expect((await call("get_task_status", "not-authorized", "task_other")).body.error?.code).toBe(
     -32001,
   );
@@ -312,13 +319,13 @@ it("scopes D1 queries to the requested task through indices and does not query u
   await call("game", "task_other");
   expect(db.records).toEqual([]);
   await call("quartetto", "task_open");
-  expect(db.records).toHaveLength(3);
+  expect(db.records).toHaveLength(2);
   const plans = await Promise.all(
     db.records.map(({ sql, binds }) => queryPlan(env.DB, sql, binds)),
   );
   expect(plans[0]).toContain("SEARCH projects USING");
-  expect(plans[1]).toContain("SEARCH tasks USING");
-  expect(plans[2]).toContain("SEARCH artifacts USING INDEX artifacts_task");
-  expect(db.records.slice(0, 2).map(({ rowsRead }) => rowsRead)).toEqual([1, 1]);
-  expect(db.records[2]?.rowsRead).toBeLessThanOrEqual(10);
+  expect(plans[1]).toContain("SEARCH t USING");
+  expect(plans[1]).toContain("SEARCH a USING INDEX artifacts_task");
+  expect(db.records[0]?.rowsRead).toBe(1);
+  expect(db.records[1]?.rowsRead).toBeLessThanOrEqual(12);
 });
