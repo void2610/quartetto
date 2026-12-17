@@ -174,3 +174,80 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
     vi.unstubAllGlobals();
   }
 });
+
+it("validates the managed Access application and rejects wrong identities, audiences, and raw keys", async () => {
+  const pair = await generateKeyPair("RS256");
+  const now = Math.floor(Date.now() / 1000);
+  const edge = "https://quartetto-test.cloudflareaccess.com";
+  const owner = "owner@example.com";
+  const audience = "a".repeat(64);
+  const secured = {
+    ...env,
+    MCP_ENABLED: "1",
+    MCP_EVENTS_OAUTH: JSON.stringify({
+      mode: "access",
+      issuer: edge,
+      resource,
+      audience,
+      subjects: [{ sub: owner, projects: ["quartetto"] }],
+    }),
+  };
+  const auth = (patch: object = {}) =>
+    new SignJWT({
+      iss: edge,
+      aud: [audience],
+      type: "app",
+      sub: "test-identity",
+      email: owner,
+      iat: now,
+      exp: now + 900,
+      ...patch,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "edge-test" })
+      .sign(pair.privateKey);
+  const publicKey = await exportJWK(pair.publicKey);
+  vi.stubGlobal("fetch", async (url: unknown) => {
+    expect(String(url)).toBe(`${edge}/cdn-cgi/access/certs`);
+    return Response.json({ keys: [{ ...publicKey, alg: "RS256", kid: "edge-test", use: "sig" }] });
+  });
+  const request = (jwt?: string, url = resource) =>
+    new Request(url, {
+      method: "POST",
+      headers: jwt
+        ? { "Cf-Access-Jwt-Assertion": jwt }
+        : { Authorization: `Bearer ${"x".repeat(43)}` },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_projects", arguments: {} },
+      }),
+    });
+  try {
+    for (const bad of [
+      undefined,
+      await auth({ aud: ["b".repeat(64)] }),
+      await auth({ email: "other@example.com" }),
+      await auth({ type: "service" }),
+      await auth({ exp: now - 60 }),
+    ])
+      expect((await mcpRpc(request(bad), secured)).status).toBe(401);
+    const good = await auth();
+    expect((await mcpRpc(request(good, "https://other.example.com/mcp"), secured)).status).toBe(
+      404,
+    );
+    expect((await mcpRpc(request(good), { ...secured, MCP_EVENTS_CLIENTS: "[]" })).status).toBe(
+      404,
+    );
+    const response = await mcpRpc(request(good), secured);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      result: { structuredContent: { projects: { project_id: string }[] } };
+    };
+    expect(body.result.structuredContent.projects.map((project) => project.project_id)).toEqual([
+      "quartetto",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

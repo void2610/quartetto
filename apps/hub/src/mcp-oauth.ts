@@ -32,9 +32,21 @@ const issuerUrl = z
     const url = publicHttpsUrl(value);
     return url !== null && !url.search && (url.origin === value || url.href === value);
   });
-const config = z
-  .object({ issuer: issuerUrl, resource: httpsUrl, jwks_uri: httpsUrl, subjects })
-  .strict();
+const config = z.union([
+  z.object({ issuer: issuerUrl, resource: httpsUrl, jwks_uri: httpsUrl, subjects }).strict(),
+  z
+    .object({
+      mode: z.literal("access"),
+      issuer: z.string().regex(/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/),
+      resource: httpsUrl,
+      audience: z.string().regex(/^[a-f0-9]{64}$/),
+      subjects: z
+        .array(projectGrant.extend({ sub: z.string().email() }).strict())
+        .min(1)
+        .max(50),
+    })
+    .strict(),
+]);
 type Config = z.infer<typeof config>;
 
 export type McpPrincipal = z.infer<typeof projectGrant> & {
@@ -70,7 +82,7 @@ export { metadataPath as mcpResourceMetadataPath };
 
 export function mcpOAuthMetadata(request: Request, env: Env): Response {
   const cfg = oauth(env);
-  if (!cfg || new URL(request.url).origin !== new URL(cfg.resource).origin)
+  if (!cfg || "mode" in cfg || new URL(request.url).origin !== new URL(cfg.resource).origin)
     return new Response(null, { status: 404 });
   return Response.json(
     {
@@ -94,6 +106,7 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
 export function mcpOAuthChallenge(request: Request, env: Env): Response {
   const cfg = oauth(env);
   if (!cfg || request.url !== cfg.resource) return new Response(null, { status: 404 });
+  if ("mode" in cfg) return new Response(null, { status: 401 });
   const meta = new URL(metadataPath, cfg.resource);
   return new Response(null, {
     status: 401,
@@ -122,23 +135,66 @@ async function principalId(issuer: string, sub: string) {
   return `oauth:${await sha256Hex(JSON.stringify([issuer, sub]))}`;
 }
 
+function subjectKey(cfg: Config, sub: string) {
+  return principalId(cfg.issuer, "mode" in cfg ? JSON.stringify([cfg.audience, sub]) : sub);
+}
+
 export async function mcpOAuthOwners(env: Env): Promise<McpPrincipal[]> {
   const cfg = oauth(env);
   if (!cfg) return [];
   return Promise.all(
     cfg.subjects.map(async ({ sub, ...owner }) => ({
       ...owner,
-      id: await principalId(cfg.issuer, sub),
+      id: await subjectKey(cfg, sub),
     })),
   );
 }
 
 export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPrincipal | null> {
   const cfg = oauth(env);
+  if (!cfg || request.url !== cfg.resource) return null;
+  if ("mode" in cfg) {
+    // Access exchanges an opaque OAuth token for a signed user assertion at the edge.
+    // Never accept an unsigned identity header, a service token, or a different app's assertion.
+    const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+    if (!assertion || assertion.length > 8192) return null;
+    try {
+      const { payload } = await jwtVerify(
+        assertion,
+        remoteKeys(new URL("/cdn-cgi/access/certs", cfg.issuer).href),
+        {
+          issuer: cfg.issuer,
+          audience: cfg.audience,
+          algorithms: ["RS256"],
+          requiredClaims: ["iss", "aud", "sub", "exp", "iat"],
+          maxTokenAge: "1h",
+          clockTolerance: 5,
+        },
+      );
+      if (
+        payload.type !== "app" ||
+        typeof payload.sub !== "string" ||
+        !payload.sub ||
+        !payload.exp ||
+        payload.exp * 1000 <= Date.now()
+      )
+        return null;
+      const owner = cfg.subjects.find((entry) => entry.sub === payload.email);
+      if (!owner) return null;
+      const { sub, ...rights } = owner;
+      return {
+        ...rights,
+        run_client_id: owner.start_client_id,
+        id: await subjectKey(cfg, sub),
+      };
+    } catch {
+      return null;
+    }
+  }
   const token = request.headers
     .get("Authorization")
     ?.match(/^Bearer ([a-zA-Z0-9_.-]{1,8192})$/i)?.[1];
-  if (!cfg || request.url !== cfg.resource || !token) return null;
+  if (!token) return null;
   try {
     const { payload: claims } = await jwtVerify(token, remoteKeys(cfg.jwks_uri), {
       issuer: cfg.issuer,
