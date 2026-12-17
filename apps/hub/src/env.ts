@@ -12,6 +12,19 @@ export interface Env {
   /** 外部起動クライアントごとの資格情報ダイジェスト、許可範囲と期限 */
   EXTERNAL_START_CLIENTS?: string;
   EXTERNAL_START_CLIENTS_EPHEMERAL?: string;
+  /** Project-scoped read-only MCP observer identities and subscription-secret encryption key. */
+  MCP_ENABLED?: string;
+  MCP_EVENTS_CLIENTS?: string;
+  MCP_EVENTS_OAUTH?: string;
+  MCP_EVENTS_ENCRYPTION_KEY?: string;
+  /** Canonical, publicly routable HTTPS callback origins, JSON array. No default. */
+  MCP_WEBHOOK_ORIGINS?: string;
+  /** Allowed client browser Origin values; separate from webhook egress. */
+  MCP_CLIENT_ORIGINS?: string;
+  /** Opt in only after compatible Runner reporting is deployed and verified. */
+  MCP_STALLED_EVENTS_ENABLED?: string;
+  /** Request-scoped, not a Worker binding. Cron remains the durable recovery path. */
+  scheduleTaskEvent?: (taskId: string, occurredAt: string) => void;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;

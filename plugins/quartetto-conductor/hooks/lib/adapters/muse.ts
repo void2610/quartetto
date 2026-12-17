@@ -545,6 +545,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           // 照合できた項目の経過は捨てない: 長いコマンドの実行中はこの形で来ることがあり、
           // 経過を捨てると見張りが実行中と読めずに急かす (2026-12-12)
           const content = museThreadContent(out);
+          const signals = museWatchSignals(out);
           return {
             state: "working",
             note:
@@ -554,7 +555,16 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
               (out.panel_active_lines?.length ?? 0) > 0
                 ? `Muse のスレッド: ${content}`
                 : "Muse の返事待ち (最後の発言は Conductor)",
-            ...museWatchSignals(out),
+            ...signals,
+            // qt-muse distinguishes a waiting reply to the sent request from an explicit approval.
+            // An idle panel for this exact thread is positive evidence; unknown isn't.
+            ...(signals.panel_state !== "unknown" &&
+            signals.panel_status !== null &&
+            signals.busy === false &&
+            signals.stop_visible === false &&
+            signals.thread_open_items === 0
+              ? { progress_observation: "confirmed_idle" as const }
+              : {}),
           };
         }
         case "done": {

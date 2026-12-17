@@ -26,6 +26,7 @@ import {
 import { consoleInboxClient, notifyConsoleView } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
+import { createTaskEventScheduler } from "./mcp-events.js";
 import { changeRunner, runnerDevices } from "./runner-devices.js";
 import { readyRunners } from "./runner-hosts.js";
 import { inviteRunner } from "./runner-invitations.js";
@@ -49,6 +50,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
       notifyInbox: notify,
       waitInbox: wait,
       conductorPower: power,
+      scheduleTaskEvent: createTaskEventScheduler(this.env, this.ctx),
     });
   }
   async summary() {

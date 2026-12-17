@@ -6,7 +6,7 @@ import { consoleInboxClient } from "./console-inbox.js";
 import type { Env } from "./env.js";
 
 /** タスクを書くのに要る環境。ConsoleInbox が無い環境 (テスト・Console の内側) では知らせない */
-export type TaskWriteEnv = Pick<Env, "DB" | "CONSOLE_INBOX">;
+export type TaskWriteEnv = Pick<Env, "DB" | "CONSOLE_INBOX" | "scheduleTaskEvent">;
 
 /** タスクの行への書き込み。SQL は writeTask の中だけが持つ */
 export type TaskRowWrite =
@@ -100,6 +100,8 @@ export async function writeTask<T>(
           .run();
         break;
     }
+    if ((write.kind === "status" || write.kind === "update") && write.status === "done")
+      env.scheduleTaskEvent?.(write.id, write.updatedAt);
     changed = true;
   };
   try {

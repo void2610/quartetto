@@ -1,6 +1,7 @@
 name = "quartetto-hub-local"
 main = "src/index.ts"
 compatibility_date = "2025-11-01"
+compatibility_flags = ["global_fetch_strictly_public"]
 
 [[d1_databases]]
 binding = "DB"
