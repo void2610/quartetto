@@ -45,8 +45,9 @@ it("uses the provider's real code, PKCE, consent, upstream identity and audience
   };
   let identity: unknown = { id: 54321, login: "an-allowed-looking-name" };
   let scope = "";
+  let redirectGitHub = false;
   const upstream = vi.fn(async (url: string | URL | Request, options?: RequestInit) => {
-    expect(options?.redirect).toBe("error");
+    expect(options?.redirect).toBe("manual");
     if (String(url) === "https://github.com/login/oauth/access_token") {
       expect(Object.fromEntries(new URLSearchParams(String(options?.body)))).toMatchObject({
         client_id: "fixture-id",
@@ -54,6 +55,11 @@ it("uses the provider's real code, PKCE, consent, upstream identity and audience
         redirect_uri: `${issuer}/github/callback`,
         code_verifier: expect.stringMatching(/^[\w-]{43,128}$/),
       });
+      if (redirectGitHub)
+        return new Response(null, {
+          status: 307,
+          headers: { Location: "https://example.invalid" },
+        });
       return Response.json({ access_token: "gho_only_fixture", scope });
     }
     expect(String(url)).toBe("https://api.github.com/user");
@@ -135,6 +141,14 @@ it("uses the provider's real code, PKCE, consent, upstream identity and audience
   const broad = await approve();
   expect((await request(broad.path, { headers: { Cookie: broad.cookie } })).status).toBe(403);
   scope = "";
+  redirectGitHub = true;
+  const redirectAttempt = await approve();
+  const rejected = await request(redirectAttempt.path, {
+    headers: { Cookie: redirectAttempt.cookie },
+  });
+  expect(rejected.status).toBe(502);
+  expect(await rejected.text()).toContain("[github-exchange-redirect]");
+  redirectGitHub = false;
   const good = await approve();
   const authorized = await request(good.path, { headers: { Cookie: good.cookie } });
   expect(authorized.status).toBe(302);

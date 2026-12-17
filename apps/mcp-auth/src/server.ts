@@ -41,7 +41,10 @@ async function boundedConsentForm(request: Request) {
   return new URLSearchParams(form + decoder.decode());
 }
 
-export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
+export function createAuthServer(
+  env: AuthEnv,
+  outbound: typeof fetch = (request, options) => globalThis.fetch(request, options),
+) {
   const issuer = new URL(env.ISSUER);
   const resource = new URL(env.RESOURCE);
   const clientRedirect = new URL(env.OPENAI_REDIRECT_URI);
@@ -196,7 +199,8 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
           callbackStep = "github-exchange";
           const tokenRes = await outbound("https://github.com/login/oauth/access_token", {
             method: "POST",
-            redirect: "error",
+            // Fail closed without requiring Cloudflare's newer fetch_redirect_error flag.
+            redirect: "manual",
             signal: AbortSignal.timeout(5000),
             headers: { Accept: "application/json" },
             body: new URLSearchParams({
@@ -207,7 +211,10 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
               code_verifier: resumed.data.verifier,
             }),
           });
-          if (!tokenRes.ok) return error("GitHub code exchange failed", 403);
+          if (tokenRes.status >= 300 && tokenRes.status < 400)
+            return error("GitHub code exchange rejected [github-exchange-redirect].", 502);
+          if (!tokenRes.ok)
+            return error("GitHub code exchange failed [github-exchange-http].", 502);
           const data = await tokenRes.json<{
             access_token?: string;
             scope?: string;
@@ -233,10 +240,14 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
               Authorization: `Bearer ${data.access_token}`,
               "User-Agent": "Quartetto-Staging-OAuth",
             },
-            redirect: "error",
+            // Fail closed without requiring Cloudflare's newer fetch_redirect_error flag.
+            redirect: "manual",
             signal: AbortSignal.timeout(5000),
           });
-          if (!identity.ok) return error("Cannot verify GitHub identity", 403);
+          if (identity.status >= 300 && identity.status < 400)
+            return error("GitHub identity request rejected [github-identity-redirect].", 502);
+          if (!identity.ok)
+            return error("Cannot verify GitHub identity [github-identity-http].", 502);
           const user = ownerId((await identity.json<{ id?: unknown }>()).id);
           const scope = consentScopes(resumed.request.scope);
           if (!user || !scope || !isOwner(user, env.GITHUB_OWNER_IDS))
@@ -266,6 +277,15 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
               diagnosis = "callback-cookie-mismatch";
             else if (failure.description.includes("expired or was already used"))
               diagnosis = "callback-state-expired";
+          }
+          if (callbackStep === "github-exchange" || callbackStep === "github-identity") {
+            if (
+              failure instanceof DOMException &&
+              (failure.name === "TimeoutError" || failure.name === "AbortError")
+            )
+              diagnosis = `${callbackStep}-timeout`;
+            else if (failure instanceof TypeError) diagnosis = `${callbackStep}-transport`;
+            else if (failure instanceof SyntaxError) diagnosis = `${callbackStep}-format`;
           }
           console.warn("Quartetto staging OAuth callback", diagnosis);
           return error(
