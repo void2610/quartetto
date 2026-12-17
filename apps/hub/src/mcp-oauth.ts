@@ -10,6 +10,7 @@ const projectGrant = z.object({
   projects: z.array(id).min(1).max(50),
   start_client_id: id.optional(),
   run_permissions: z.array(runPermission).max(3).optional(),
+  existing_task_start_projects: z.array(id).min(1).max(50).optional(),
   task_write_projects: z.array(id).min(1).max(50).optional(),
 });
 const subjects = z
@@ -43,6 +44,7 @@ export type McpPrincipal = z.infer<typeof projectGrant> & {
 
 const readScope = "quartetto:read";
 const startScope = "quartetto:start";
+const existingTaskScope = "quartetto:start:existing-task";
 const taskWriteScope = "quartetto:task-write";
 const projectScope = (project: string) => `quartetto:project:${project}`;
 
@@ -78,6 +80,7 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
         readScope,
         startScope,
         taskWriteScope,
+        existingTaskScope,
         ...runPermission.options.map((op) => `quartetto:run:${op}`),
       ],
     },
@@ -165,6 +168,13 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
       projects,
       ...(scopes.has(startScope) && owner.start_client_id
         ? { start_client_id: owner.start_client_id }
+        : {}),
+      ...(scopes.has(existingTaskScope) && owner.existing_task_start_projects
+        ? {
+            existing_task_start_projects: owner.existing_task_start_projects.filter((project) =>
+              projects.includes(project),
+            ),
+          }
         : {}),
       ...(scopes.has(taskWriteScope) && owner.task_write_projects
         ? {

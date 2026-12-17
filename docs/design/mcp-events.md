@@ -97,3 +97,11 @@ Subscribe with an authorized active `project_id` as for the other lifecycle even
 - `create_task` は件名を持つ未着手タスクを一つ追加する。発言・承認・出所の入力は受け付けず、人からの起動許可を作らない。
 - `update_task` は未着手で予約も使用中 lease もないタスクの名称だけを更新する。直前の `get_task` などで得た更新時刻を必須にし、状態や行が変わったら拒否する。完了・取消・レビュー等の状態遷移はここで行わない。
 - 依頼 ID は主体・プロジェクトごとに一意。処理結果と照合用のハッシュをタスク変更と同じトランザクションに保存する。同じ入力の再送は再実行せず現在のメタデータを返し、異なる入力への使い回しは拒否する。
+
+### 既存タスクへの起動
+
+`submit_worker_start_for_task` は別タスクを生成せず、呼び出し主体が以前 `create_task` で作ったタスクにだけ既存の外部起動キューを結び付ける。元の `creation_request_id` と `original_task_title` を渡すと、保存済みの作成操作のダイジェストを検証できる。改名後も元の作成時の値を使う。改名の受領記録や REST のタスクは、作成の証拠にならない。
+
+OAuth では、従来の `quartetto:start`・プロジェクトスコープ・外部起動許可に加え、`quartetto:start:existing-task` と主体設定の `existing_task_start_projects` が必要。許可と有効期限は受付後・起動直前にも確認する。受付を再送する場合は同じ起動 ID・タスク・版・指示を指定する。異なる ID でも同じタスクに稼働中／待機中の起動は重ねない。観測時の `expected_updated_at` と異なる、タスクが終了・移動した、または起動元の許可が失効した場合は、Runner は起動しない。既存の `get_worker_start` と `get_worker_run` から経過を確認できる。
+
+既存 Worker の再利用はこの操作に含めない。追加する際は、別の明示的な再利用許可の下で、元の lease が同じプロジェクトかつ同じ主体の所有で作業終了・返却済み、対象が別の所有タスク、Runner・担当・提供先が一致することを確認する。既存の `/starts/dispatch` が使う `tryAcquire` の一回限りの `from_lease_id` 制約と Runner の再利用検査を共有し、呼び出し元に任意の lease やセッションを指定させない。

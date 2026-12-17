@@ -20,6 +20,7 @@ import {
 } from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
+import { mcpOAuthOwners } from "../mcp-oauth.js";
 import { mcpTaskProgress } from "../mcp-task-progress.js";
 import {
   authorizedRunners,
@@ -146,11 +147,41 @@ function view(row: Row | null) {
   };
 }
 
+interface ExistingTaskBinding {
+  run_id: string;
+  client_id: string;
+  request_id: string;
+  task_id: string;
+  project_id: string;
+  principal_id: string;
+  expected_updated_at: string;
+  expires_at: number;
+}
+
+async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind: string) {
+  const grant = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).find(
+    (entry) => entry.id === binding.client_id,
+  );
+  const owner = (await mcpOAuthOwners(env)).find((entry) => entry.id === binding.principal_id);
+  if (
+    binding.expires_at <= Date.now() ||
+    !owner ||
+    owner.start_client_id !== binding.client_id ||
+    !owner.projects.includes(binding.project_id) ||
+    !owner.existing_task_start_projects?.includes(binding.project_id) ||
+    !isRunnerKind(kind) ||
+    externalRefusal(grant, binding.project_id, kind)
+  )
+    return "existing_task_start_not_permitted";
+  return null;
+}
+
 async function register(
   env: Env,
   input: z.infer<typeof request>,
   requester: string | null,
   origin?: "external",
+  binding?: ExistingTaskBinding,
 ) {
   const db = env.DB;
   const key = input.request_id;
@@ -159,7 +190,11 @@ async function register(
   // 外部からの依頼には、人間の発言の代わりに設定された許可で受けたことを残す。
   const body = JSON.stringify(origin ? { ...input, origin } : input);
   const existing = (row: Row) => {
-    if (row.input !== body || !visibleTo(row, requester))
+    if (
+      row.input !== body ||
+      (binding && row.task_id !== binding.task_id) ||
+      !visibleTo(row, requester)
+    )
       throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
     return view(row);
   };
@@ -186,6 +221,32 @@ async function register(
     await requiresSharedPool(db, input.kind ?? DEFAULT_RUNNER_KIND, input.provider_id),
     input.claude_reason,
   );
+  if (binding) {
+    // Keep the original task; queue only while it is the same open, unassigned version.
+    await db
+      .prepare(
+        `INSERT INTO worker_starts(request_id,task_id,input,status,requester,created_at,updated_at)
+       SELECT ?,t.id,?,'queued',?,?,? FROM tasks t JOIN projects p ON p.id=t.project_id
+       WHERE t.id=? AND t.project_id=? AND t.updated_at=? AND t.status='open' AND p.status='active'
+       AND NOT EXISTS(SELECT 1 FROM leases l WHERE l.task_id=t.id AND l.status='active')
+       AND NOT EXISTS(SELECT 1 FROM worker_starts s WHERE s.task_id=t.id AND s.status IN ('queued','starting','running','held'))
+       ON CONFLICT(request_id) DO NOTHING`,
+      )
+      .bind(
+        key,
+        body,
+        requester,
+        now(),
+        now(),
+        binding.task_id,
+        binding.project_id,
+        binding.expected_updated_at,
+      )
+      .run();
+    const stored = await find(db, key);
+    if (!stored) throw new ApiError("stale_base", "タスクの状態が変わったか、割当済みです");
+    return existing(stored);
+  }
   const taskId = generateId("task");
   const ts = now();
   try {
@@ -261,12 +322,22 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
       if (!reason) {
         try {
           const key = await externalStartId(row.client_id, row.request_id);
+          const existingTask = await db
+            .prepare("SELECT * FROM mcp_existing_task_starts WHERE run_id=?")
+            .bind(key)
+            .first<ExistingTaskBinding>();
+          if (
+            existingTask &&
+            (await existingTaskRefusal(env, existingTask, input.kind ?? DEFAULT_RUNNER_KIND))
+          )
+            throw new ApiError("forbidden", "既存タスクへの起動許可が失効しました");
           taskId = (
             await register(
               env,
               { ...input, request_id: key },
               externalOwner(row.client_id),
               "external",
+              existingTask ?? undefined,
             )
           ).task_id;
           status = "accepted";
@@ -299,6 +370,7 @@ export async function submitExternalStart(
   client: ExternalClient,
   body: unknown,
   mcpOwner?: string,
+  binding?: Pick<ExistingTaskBinding, "task_id" | "expected_updated_at" | "expires_at">,
 ) {
   const input = parseExternalInput(body);
   const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
@@ -306,12 +378,51 @@ export async function submitExternalStart(
   const db = env.DB;
   const serialized = JSON.stringify(input);
   const at = now();
-  await db
+  const insert = db
     .prepare(
       "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at,mcp_owner) VALUES (?,?,?,'pending',?,?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
     )
-    .bind(client.id, input.request_id, serialized, at, at, mcpOwner ?? null)
-    .run();
+    .bind(client.id, input.request_id, serialized, at, at, mcpOwner ?? null);
+  if (binding && mcpOwner) {
+    const run = await externalStartId(client.id, input.request_id);
+    await db.batch([
+      insert,
+      db
+        .prepare(
+          `INSERT INTO mcp_existing_task_starts(run_id,client_id,request_id,task_id,project_id,principal_id,expected_updated_at,expires_at)
+       SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`,
+        )
+        .bind(
+          run,
+          client.id,
+          input.request_id,
+          binding.task_id,
+          input.project_id,
+          mcpOwner,
+          binding.expected_updated_at,
+          binding.expires_at,
+        ),
+    ]);
+    const stored = await db
+      .prepare(
+        "SELECT task_id,expected_updated_at,principal_id FROM mcp_existing_task_starts WHERE run_id=?",
+      )
+      .bind(run)
+      .first<ExistingTaskBinding>();
+    if (
+      stored?.principal_id !== mcpOwner ||
+      stored.task_id !== binding.task_id ||
+      stored.expected_updated_at !== binding.expected_updated_at
+    )
+      throw new ApiError("already_exists", "既存タスクの起動依頼 ID が一致しません");
+  } else {
+    await insert.run();
+    const bound = await db
+      .prepare("SELECT 1 FROM mcp_existing_task_starts WHERE client_id=? AND request_id=?")
+      .bind(client.id, input.request_id)
+      .first();
+    if (bound) throw notFound("start");
+  }
   const row = await db
     .prepare(
       "SELECT input,status,mcp_owner FROM external_start_inbox WHERE client_id=? AND request_id=?",
@@ -336,6 +447,15 @@ export async function externalStartStatus(
   )
     .bind(client.id, key)
     .first<{ input: string; status: string; reason: string | null; mcp_owner: string | null }>();
+  if (
+    !mcpOwner &&
+    (await env.DB.prepare(
+      "SELECT 1 FROM mcp_existing_task_starts WHERE client_id=? AND request_id=?",
+    )
+      .bind(client.id, key)
+      .first())
+  )
+    throw notFound("start");
   const input = row ? readExternalBody(row.input) : null;
   if (
     !row ||
@@ -464,6 +584,21 @@ async function claim(
     }
     return null;
   };
+  const binding = await db
+    .prepare("SELECT * FROM mcp_existing_task_starts WHERE run_id=?")
+    .bind(key)
+    .first<ExistingTaskBinding>();
+  if (binding) {
+    if (await existingTaskRefusal(env, binding, kind))
+      return reject("existing_task_start_not_permitted");
+    const stillOpen = await db
+      .prepare(
+        "SELECT 1 FROM tasks t WHERE id=? AND project_id=? AND updated_at=? AND status='open' AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.task_id=t.id AND l.status='active')",
+      )
+      .bind(binding.task_id, binding.project_id, binding.expected_updated_at)
+      .first();
+    if (!stillOpen) return reject("task_changed");
+  }
   if (!kinds.includes(kind)) {
     if (assigned && row.lease_id && row.host_id === host)
       return reject(`Runner（${host}）で ${kind} を使う設定がありません`);

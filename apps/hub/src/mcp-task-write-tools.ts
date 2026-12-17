@@ -13,6 +13,27 @@ const title = z
   .min(1)
   .max(200)
   .refine((value) => !/\p{Cc}/u.test(value));
+export async function verifyTaskCreationReceipt(
+  env: Env,
+  principal: McpPrincipal,
+  project: string,
+  task: string,
+  request: string,
+  originalTitle: string,
+) {
+  const original = create.parse({ project_id: project, request_id: request, title: originalTitle });
+  const [actor, digest] = await Promise.all([
+    sha256Hex(principal.id),
+    sha256Hex(JSON.stringify(["create_task", original])),
+  ]);
+  return !!(await env.DB.prepare(
+    `SELECT 1 FROM mcp_task_write_requests r JOIN tasks t ON t.id=r.task_id AND t.project_id=r.project_id
+     WHERE r.principal_digest=? AND r.project_id=? AND r.request_id=? AND r.task_id=? AND r.input_digest=?`,
+  )
+    .bind(actor, project, request, task, digest)
+    .first());
+}
+
 const version = z.string().datetime({ precision: 3 });
 const common = { project_id: id, request_id: id, title };
 const create = z.object(common).strict();

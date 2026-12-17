@@ -189,6 +189,10 @@ export async function tryAcquire(
        SELECT 1 FROM worker_starts s JOIN tasks t ON t.id=s.task_id JOIN projects p ON p.id=t.project_id
        WHERE s.request_id=? AND s.task_id=? AND s.status='queued' AND s.lease_id IS NULL AND t.status='open'
        AND p.id=decisions.project_id AND p.status!='archived'
+       AND NOT EXISTS (SELECT 1 FROM mcp_existing_task_starts b WHERE b.run_id=s.request_id
+         AND (b.task_id<>t.id OR b.project_id<>t.project_id OR b.expected_updated_at<>t.updated_at
+           OR b.expires_at<=unixepoch('subsec')*1000
+           OR EXISTS(SELECT 1 FROM leases other WHERE other.task_id=t.id AND other.status='active')))
        AND COALESCE(json_extract(s.input,'$.kind'),?)=decisions.agent_kind
        AND (json_extract(s.input,'$.provider_id') IS NULL OR json_extract(s.input,'$.provider_id')=decisions.provider_id))`
     : `AND (? IS NULL OR EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=decisions.project_id AND status NOT IN ('done','cancelled')))
