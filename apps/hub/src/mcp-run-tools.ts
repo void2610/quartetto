@@ -9,6 +9,7 @@ import { ApiError, notFound } from "./errors.js";
 import type { ExternalGrant } from "./external-clients.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
 import { controlRunnerStart, ownedExternalRun } from "./routes/starts.js";
+import { workerBranch } from "./worker-branch.js";
 import { enqueueInstruction } from "./worker-instructions.js";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,96}$/);
@@ -26,16 +27,7 @@ const actionSchema = z.discriminatedUnion("action", [
   guarded.extend({ action: z.literal("close") }),
   guarded.extend({
     action: z.literal("set_branch"),
-    branch: z
-      .string()
-      .max(240)
-      .regex(/^[A-Za-z0-9][A-Za-z0-9_./-]*$/)
-      .refine(
-        (b) =>
-          b.split("/").every((part) => part && !part.startsWith(".") && !part.endsWith(".lock")) &&
-          !b.includes("..") &&
-          !b.endsWith("."),
-      ),
+    branch: workerBranch,
   }),
 ]);
 

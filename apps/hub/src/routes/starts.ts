@@ -37,6 +37,7 @@ import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
 import { readApprovalObservation, recordApprovalObservation } from "../worker-approvals.js";
+import { workerBranch } from "../worker-branch.js";
 import {
   assertStartAllowed,
   checkBrief,
@@ -56,6 +57,7 @@ const request = workerBriefSchema
     project_id: id,
     kind: z.string().refine(isRunnerKind, "Runner が扱えない種類です").optional(),
     provider_id: id.optional(),
+    branch: workerBranch.optional(),
     acceptance: workerBriefSchema.shape.acceptance.min(1),
     human_message_id: z
       .string()
