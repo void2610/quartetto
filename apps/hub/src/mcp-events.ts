@@ -18,6 +18,7 @@ import {
   mcpOAuthOwners,
   mcpOAuthVerify,
 } from "./mcp-oauth.js";
+import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-task-tools.js";
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 
 const maxTtl = 24 * 60 * 60_000;
@@ -329,6 +330,22 @@ function toolResult(result: object) {
 }
 
 async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
+  const base = z
+    .object({
+      name: z.string(),
+      arguments: z.unknown().optional(),
+      _meta: z.record(z.unknown()).optional(),
+    })
+    .strict()
+    .parse(params);
+  if (isTaskMetadataTool(base.name)) {
+    const metadata = await readTaskMetadata(env, principal, base.name, base.arguments ?? {});
+    if ("data" in metadata) return toolResult(metadata.data);
+    if (metadata.error === "not_found")
+      return { content: [{ type: "text", text: "Task not found." }], isError: true };
+    if (metadata.error === "denied") throw new RpcError(-32001, "Project is not permitted");
+    throw new RpcError(-32602, "Invalid cursor for this listing");
+  }
   const input = z
     .object({
       name: z.enum([
@@ -452,6 +469,7 @@ async function dispatch(
         tools: [
           taskStatusTool,
           artifactTool,
+          ...taskMetadataTools,
           ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),
         ],
       };
