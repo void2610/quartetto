@@ -141,3 +141,82 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
     vi.unstubAllGlobals();
   }
 });
+
+it("the staging mode only accepts resource-bound credentials validated by its service binding", async () => {
+  const cfg = {
+    mode: "bound_staging",
+    issuer,
+    resource,
+    subjects: [{ sub: "123456", projects: ["oauth-sandbox"] }],
+  };
+  const baseline = {
+    userId: "123456",
+    audience: resource,
+    expiresAt: Math.floor(Date.now() / 1000) + 300,
+    scope: ["quartetto:read", "quartetto:project:oauth-sandbox"],
+  };
+  const verifyThroughBinding = vi.fn(
+    async (_resource: string, _token: string): Promise<unknown> => baseline,
+  );
+  const secured = {
+    ...env,
+    MCP_EVENTS_ENCRYPTION_KEY: Buffer.alloc(32, 17).toString("base64"),
+    MCP_EVENTS_OAUTH: JSON.stringify(cfg),
+    MCP_OAUTH_AUTHORITY: {
+      validateToken: verifyThroughBinding,
+      allowsUser: vi.fn(async () => true),
+    },
+  };
+  const request = (credential?: string) =>
+    new Request(resource, {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      headers: {
+        "X-Quartetto-User": "123456",
+        "X-Quartetto-Scope": "quartetto:read",
+        ...(credential ? { Authorization: `Bearer ${credential}` } : {}),
+      },
+    });
+  expect((await app.fetch(request(), secured)).status).toBe(401);
+  expect(verifyThroughBinding).not.toHaveBeenCalled();
+  const toolList = (await (await app.fetch(request("provider:opaque:issued"), secured)).json()) as {
+    result: { tools: { name: string }[] };
+  };
+  expect(toolList.result.tools.map((tool) => tool.name)).toEqual([
+    "get_task_status",
+    "list_task_artifacts",
+  ]);
+  expect(verifyThroughBinding).toHaveBeenCalledWith(resource, "provider:opaque:issued");
+  for (const response of [
+    null,
+    { ...baseline, userId: "123457" },
+    { ...baseline, audience: "https://elsewhere.example.test/mcp" },
+    { ...baseline, expiresAt: 0 },
+    { ...baseline, scope: ["quartetto:read"] },
+    { ...baseline, scope: [...baseline.scope, "quartetto:start"] },
+  ]) {
+    verifyThroughBinding.mockResolvedValueOnce(response);
+    expect((await app.fetch(request("provider:opaque:issued"), secured)).status).toBe(401);
+  }
+  expect(
+    (
+      await app.fetch(request("provider:opaque:issued"), {
+        ...secured,
+        MCP_OAUTH_AUTHORITY: undefined,
+      })
+    ).status,
+  ).toBe(404);
+  for (const grant of [
+    { sub: "123456", projects: ["real-project"] },
+    { sub: "123456", projects: ["oauth-sandbox"], start_client_id: "start-something" },
+  ]) {
+    expect(
+      (
+        await app.fetch(request("provider:opaque:issued"), {
+          ...secured,
+          MCP_EVENTS_OAUTH: JSON.stringify({ ...cfg, subjects: [grant] }),
+        })
+      ).status,
+    ).toBe(404);
+  }
+});

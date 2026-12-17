@@ -1,0 +1,22 @@
+{
+  "name": "quartetto-mcp-hub-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-16",
+  "workers_dev": true,
+  "services": [
+    {
+      "binding": "MCP_OAUTH_AUTHORITY",
+      "service": "quartetto-mcp-auth-staging",
+      "entrypoint": "QuartettoOAuth"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "quartetto-mcp-hub-staging",
+      "database_id": "REPLACE_WITH_NEW_STAGING_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": { "crons": ["*/10 * * * *"] }
+}

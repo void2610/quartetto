@@ -134,6 +134,25 @@ importers:
         specifier: ^4.40.0
         version: 4.168.0(@cloudflare/workers-types@4.20260702.1)(@types/node@24.19.4)(vitest@3.2.7(@types/debug@4.1.13)(@types/node@24.19.4)(jiti@1.21.7)(jsdom@31.0.1)(lightningcss@1.33.0)(tsx@4.23.15))
 
+  apps/mcp-auth:
+    dependencies:
+      '@cloudflare/workers-oauth-provider':
+        specifier: 1.4.2
+        version: 1.4.2
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^4.20251101.0
+        version: 4.20260702.1
+      miniflare:
+        specifier: ^4.20260730.0
+        version: 4.20260730.0
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@24.19.4)(jiti@1.21.7)(jsdom@31.0.1)(lightningcss@1.33.0)(tsx@4.23.15)
+
   mods/conductor:
     dependencies:
       '@quartetto/connection':
@@ -454,6 +473,9 @@ packages:
     engines: {node: '>=16'}
     cpu: [x64]
     os: [win32]
+
+  '@cloudflare/workers-oauth-provider@1.4.2':
+    resolution: {integrity: sha512-ftx1R3/q9QfFE0HkVB0IAKF1cYegd65UPPb1CKMwaTih4K3EJZVEaRxT1x63FEPcOoc0aec3xTKcwVXoCQcWCg==}
 
   '@cloudflare/workers-types@4.20260702.1':
     resolution: {integrity: sha512-mOhf5TUEB1m2vPrxtqoIGfz0fUC9xyxRDx5gWHy5s+OCo6dcV+g7wI1R7gYCMFohhqF/2y2xeKVwMwCJjfn/WA==}
@@ -3149,6 +3171,8 @@ snapshots:
 
   '@cloudflare/workerd-windows-64@1.20261123.1':
     optional: true
+
+  '@cloudflare/workers-oauth-provider@1.4.2': {}
 
   '@cloudflare/workers-types@4.20260702.1': {}
 

@@ -30,12 +30,17 @@ const httpsUrl = z
       return false;
     }
   });
-const config = z
+const base = z.object({ issuer: httpsUrl, resource: httpsUrl, subjects });
+const config = z.union([
+  base.extend({ jwks_uri: httpsUrl }).strict(),
+  base.extend({ mode: z.literal("bound_staging") }).strict(),
+]);
+const verifiedGrant = z
   .object({
-    issuer: httpsUrl,
-    resource: httpsUrl,
-    jwks_uri: httpsUrl,
-    subjects,
+    audience: z.string(),
+    userId: z.string().regex(/^[1-9][0-9]{0,15}$/),
+    scope: z.array(z.string()).max(10),
+    expiresAt: z.number().int().positive(),
   })
   .strict();
 type Config = z.infer<typeof config>;
@@ -52,7 +57,17 @@ function oauth(env: Env): Config | undefined {
     const value = config.parse(JSON.parse(env.MCP_EVENTS_OAUTH));
     if (
       new URL(value.resource).pathname !== "/mcp" ||
-      new URL(value.issuer).origin !== new URL(value.jwks_uri).origin ||
+      ("jwks_uri" in value && new URL(value.issuer).origin !== new URL(value.jwks_uri).origin) ||
+      ("mode" in value &&
+        (!env.MCP_OAUTH_AUTHORITY ||
+          value.subjects.length > 5 ||
+          value.subjects.some(
+            (owner) =>
+              !/^[1-9][0-9]{0,15}$/.test(owner.sub) ||
+              owner.start_client_id ||
+              owner.projects.length !== 1 ||
+              owner.projects[0] !== "oauth-sandbox",
+          ))) ||
       new Set(value.subjects.map((entry) => entry.sub)).size !== value.subjects.length
     )
       return;
@@ -79,7 +94,7 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
       authorization_servers: [cfg.issuer],
       bearer_methods_supported: ["header"],
       // Project scopes are provisioned privately; public discovery must not list project IDs.
-      scopes_supported: [readScope, startScope],
+      scopes_supported: "mode" in cfg ? [readScope] : [readScope, startScope],
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -119,6 +134,18 @@ async function principalId(issuer: string, sub: string) {
 export async function mcpOAuthOwners(env: Env): Promise<McpPrincipal[]> {
   const cfg = oauth(env);
   if (!cfg) return [];
+  if ("mode" in cfg) {
+    const caller = env.MCP_OAUTH_AUTHORITY;
+    if (!caller) return [];
+    const checked = await Promise.all(
+      cfg.subjects.map(async ({ sub, ...owner }) =>
+        (await caller.allowsUser(cfg.resource, sub))
+          ? { ...owner, id: await principalId(cfg.issuer, sub) }
+          : null,
+      ),
+    );
+    return checked.filter((owner) => owner !== null);
+  }
   return Promise.all(
     cfg.subjects.map(async ({ sub, ...owner }) => ({
       ...owner,
@@ -131,9 +158,32 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
   const cfg = oauth(env);
   const token = request.headers
     .get("Authorization")
-    ?.match(/^Bearer ([a-zA-Z0-9_.-]{1,8192})$/i)?.[1];
+    ?.match(/^Bearer ([a-zA-Z0-9_.:%-]{1,8192})$/i)?.[1];
   if (!cfg || request.url !== cfg.resource || !token) return null;
   try {
+    if ("mode" in cfg) {
+      const signed = verifiedGrant.safeParse(
+        await env.MCP_OAUTH_AUTHORITY?.validateToken(cfg.resource, token),
+      );
+      if (!signed.success) return null;
+      const grant = signed.data;
+      if (
+        grant.audience !== cfg.resource ||
+        grant.expiresAt * 1000 <= Date.now() ||
+        !grant.scope.includes(readScope) ||
+        !grant.scope.includes(projectScope("oauth-sandbox")) ||
+        grant.scope.some(
+          (scope) => ![readScope, projectScope("oauth-sandbox"), "offline_access"].includes(scope),
+        ) ||
+        !cfg.subjects.some((owner) => owner.sub === grant.userId)
+      )
+        return null;
+      return {
+        id: await principalId(cfg.issuer, grant.userId),
+        projects: ["oauth-sandbox"],
+        tokenExpiresAt: grant.expiresAt * 1000,
+      };
+    }
     const { payload: claims } = await jwtVerify(token, remoteKeys(cfg.jwks_uri), {
       issuer: cfg.issuer,
       audience: cfg.resource,
