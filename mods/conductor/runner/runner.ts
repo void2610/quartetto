@@ -77,12 +77,15 @@ async function runPass(
   const kinds = [...bindings.keys()].join(",");
   async function report(row: Start, status: string, details: Obj) {
     const reason = typeof details.reason === "string" ? details.reason.slice(0, 2000) : undefined;
+    const result = details.result as Obj | undefined;
     const activity = details.activity as Obj | undefined;
     const ref = details.external_ref as Obj | undefined;
     const thread = runnerProfile(row.kind ?? DEFAULT_RUNNER_KIND)?.thread;
     if (
       status === row.status &&
-      (details.result as Obj | undefined)?.permission_digest === row.result?.permission_digest &&
+      result?.permission_digest === row.result?.permission_digest &&
+      result?.approval_waiting === row.result?.approval_waiting &&
+      result?.approval_evidence === row.result?.approval_evidence &&
       (reason ?? null) === row.reason &&
       (!activity ||
         (activity.activity_text === row.activity_text &&

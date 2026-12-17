@@ -58,7 +58,12 @@ export function recordApprovalObservation(
 export async function readApprovalObservation(db: D1Database, requestId: string) {
   const observed = await db
     .prepare(
-      `SELECT a.observed_at FROM worker_approval_observations a
+      `SELECT a.observed_at, CASE
+         WHEN json_extract(s.result,'$.approval_evidence')='text_only'
+           THEN 'provider_occurrence_and_scope_unavailable'
+         ELSE 'unverified_observation'
+       END AS decision_blocker
+       FROM worker_approval_observations a
        JOIN worker_starts s ON s.request_id=a.request_id AND s.version=a.start_version
          AND s.task_id=a.task_id AND s.lease_id=a.lease_id
        JOIN tasks t ON t.id=a.task_id AND t.status<>'cancelled'
@@ -66,12 +71,16 @@ export async function readApprovalObservation(db: D1Database, requestId: string)
        WHERE a.request_id=? AND s.status='held' AND s.control IS NULL`,
     )
     .bind(requestId)
-    .first<{ observed_at: string }>();
+    .first<{
+      observed_at: string;
+      decision_blocker: "provider_occurrence_and_scope_unavailable" | "unverified_observation";
+    }>();
   return observed
     ? {
         state: "observed" as const,
         observed_at: observed.observed_at,
         decision_supported: false as const,
+        decision_blocker: observed.decision_blocker,
       }
     : null;
 }

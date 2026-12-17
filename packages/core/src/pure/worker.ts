@@ -45,6 +45,7 @@ export type ExecStatus =
       state: "needs_input";
       questions: string[];
       approval_waiting?: boolean;
+      approval_evidence?: "text_only";
       permission_digest?: string;
       /** 承認カードの求めの文そのもの (自動で押してよい表と照らすのに使う) */
       permission_request?: string;

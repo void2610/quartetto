@@ -94,6 +94,7 @@ it("同じ担当の Runner が保留と報告した場合のみ観測を表示�
     state: "observed",
     observed_at: expect.any(String),
     decision_supported: false,
+    decision_blocker: "unverified_observation",
   });
   expect(JSON.stringify(view)).not.toContain(secretCard);
   expect(JSON.stringify(view)).not.toContain(observed.result.permission_digest);
@@ -109,6 +110,36 @@ it("同じ担当の Runner が保留と報告した場合のみ観測を表示�
   ).toBe(-32602);
   expect((await rpc("tools/call", { ...params, name: "decide_worker_approval" })).error?.code).toBe(
     -32602,
+  );
+  const textOnly = await call(report, {
+    ...observed,
+    version: current.body.version,
+    result: { ...observed.result, approval_evidence: "text_only" },
+  });
+  expect(textOnly.status).toBe(200);
+  expect((await rpc("tools/call", params)).result.structuredContent.pending_approval).toMatchObject(
+    {
+      decision_supported: false,
+      decision_blocker: "provider_occurrence_and_scope_unavailable",
+    },
+  );
+  const lookalike = await call(report, {
+    ...observed,
+    version: textOnly.body.version,
+    result: {
+      ...observed.result,
+      approval_evidence: "exact_provider_scope",
+      approval_id: "fake-id",
+      allowed_scope: "once",
+      consent: true,
+    },
+  });
+  expect(lookalike.status).toBe(200);
+  expect((await rpc("tools/call", params)).result.structuredContent.pending_approval).toMatchObject(
+    {
+      decision_supported: false,
+      decision_blocker: "unverified_observation",
+    },
   );
   expect((await call(`starts/${claimKey}/control`, { lease_id, action: "interrupt" })).status).toBe(
     200,
