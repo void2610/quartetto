@@ -130,12 +130,9 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
   expect(
     (await tool("queue_worker_instruction", { ...send, expected_version: 0 })).error?.data?.code,
   ).toBe("stale_base");
-  expect((await tool("queue_worker_instruction", send)).result.structuredContent.state).toBe(
-    "queued",
-  );
-  expect((await tool("queue_worker_instruction", send)).result.structuredContent.state).toBe(
-    "queued",
-  );
+  const first = (await tool("queue_worker_instruction", send)).result.structuredContent;
+  expect(first).toMatchObject({ state: "queued", instruction_seq: expect.any(Number) });
+  expect((await tool("queue_worker_instruction", send)).result.structuredContent).toEqual(first);
   expect(
     (await tool("queue_worker_instruction", { ...send, text: "different" })).error?.data?.code,
   ).toBe("already_exists");

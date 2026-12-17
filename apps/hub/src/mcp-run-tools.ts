@@ -154,7 +154,17 @@ export async function callRunTool(
       await consoleInboxClient(env)
         .notify()
         .catch(() => undefined);
-    return { instruction_id: input.instruction_id, state: stored.state };
+    const delivery = await env.DB.prepare(
+      "SELECT seq,state FROM worker_instructions WHERE request_id=? AND lease_id=? AND task_id=?",
+    )
+      .bind(key, input.lease_id, run.task_id)
+      .first<{ seq: number; state: typeof stored.state }>();
+    if (!delivery) throw notFound("instruction");
+    return {
+      instruction_id: input.instruction_id,
+      instruction_seq: delivery.seq,
+      state: delivery.state,
+    };
   }
   const { action, lease_id } = input;
   const next = await controlRunnerStart(

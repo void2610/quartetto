@@ -71,7 +71,7 @@ OAuth が必要なクライアントの場合のみ既存の認可サーバー�
 | 操作 | 意味 |
 |---|---|
 | `get_worker_run` | 割当済みの作業の lease・version、状態、結果の種別、入力／人間の承認待ちの区別。起動受付だけの状態は `get_worker_start`。任意の Worker テキスト、ホスト、URL、承認内容・識別子は返さない |
-| `queue_worker_instruction` | lease と観測時の version を指定し、テキストを既存の配送キューに入れる。同一 ID・同一本文の再試行は元の配送状態を返す。別本文は拒否 |
+| `queue_worker_instruction` | lease と観測時の version を指定し、テキストを既存の配送キューに入れる。同一 ID・同一本文の再試行は元の配送状態とサーバー発行の `instruction_seq` を返す。別本文は拒否 |
 | `control_worker_run` | lease とその version を指定し、停止・終了・ブランチ変更を既存の Runner 制御に入れる。古い version は拒否して状態の読み直しを求める。依頼受付は終了や lease 返却を意味しない |
 
 ### 残る移行
