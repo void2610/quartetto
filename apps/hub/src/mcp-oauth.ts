@@ -170,7 +170,8 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
           audience: cfg.audience,
           algorithms: ["RS256"],
           requiredClaims: ["iss", "aud", "sub", "exp", "iat"],
-          maxTokenAge: "1h",
+          // Access can preserve the assertion's issuance time across a Managed OAuth grant.
+          // Its signed expiration, not the separate issuer mode's age cap, governs validity.
           clockTolerance: 5,
         },
       );
@@ -178,6 +179,8 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
         payload.type !== "app" ||
         typeof payload.sub !== "string" ||
         !payload.sub ||
+        typeof payload.iat !== "number" ||
+        payload.iat * 1000 > Date.now() + 5000 ||
         !payload.exp ||
         payload.exp * 1000 <= Date.now()
       ) {
@@ -197,11 +200,15 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
       };
     } catch (error) {
       const code = error instanceof errors.JOSEError ? error.code : "unknown";
-      const reason =
-        error instanceof errors.JWTClaimValidationFailed && error.claim === "iat"
-          ? "iat"
-          : "verification";
-      console.info("mcp_access_denied", code, reason);
+      const claim =
+        error instanceof errors.JWTClaimValidationFailed || error instanceof errors.JWTExpired
+          ? error.claim
+          : null;
+      console.info(
+        "mcp_access_denied",
+        code,
+        claim === "iat" || claim === "exp" ? claim : "verification",
+      );
       return null;
     }
   }
