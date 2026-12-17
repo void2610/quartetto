@@ -230,6 +230,7 @@ it("validates the managed Access application and rejects wrong identities, audie
       await auth({ email: "other@example.com" }),
       await auth({ type: "service" }),
       await auth({ exp: now - 60 }),
+      await auth({ iat: now + 60 }),
     ])
       expect((await mcpRpc(request(bad), secured)).status).toBe(401);
     const good = await auth();
@@ -239,8 +240,11 @@ it("validates the managed Access application and rejects wrong identities, audie
     expect((await mcpRpc(request(good), { ...secured, MCP_EVENTS_CLIENTS: "[]" })).status).toBe(
       404,
     );
+    // A Managed OAuth grant can outlive the Hub’s separate issuer-mode one-hour limit.
+    const stillValid = await auth({ iat: now - 2 * 3600 });
     const response = await mcpRpc(request(good), secured);
     expect(response.status).toBe(200);
+    expect((await mcpRpc(request(stillValid), secured)).status).toBe(200);
     const body = (await response.json()) as {
       result: { structuredContent: { projects: { project_id: string }[] } };
     };
