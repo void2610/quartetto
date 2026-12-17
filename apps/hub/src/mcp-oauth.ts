@@ -150,67 +150,76 @@ export async function mcpOAuthOwners(env: Env): Promise<McpPrincipal[]> {
   );
 }
 
+export async function verifyAccessEmail(
+  request: Request,
+  cfg: { issuer: string; audience: string },
+): Promise<string | null> {
+  // Access exchanges an opaque OAuth token for a signed user assertion at the edge.
+  // Never accept an unsigned identity header, a service token, or a different app's assertion.
+  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+  if (!assertion || assertion.length > 8192) {
+    console.info("mcp_access_denied", assertion ? "assertion_size" : "no_assertion");
+    return null;
+  }
+  try {
+    const { payload } = await jwtVerify(
+      assertion,
+      remoteKeys(new URL("/cdn-cgi/access/certs", cfg.issuer).href),
+      {
+        issuer: cfg.issuer,
+        audience: cfg.audience,
+        algorithms: ["RS256"],
+        requiredClaims: ["iss", "aud", "sub", "exp", "iat"],
+        // Access can preserve the assertion's issuance time across a Managed OAuth grant.
+        // Its signed expiration, not the separate issuer mode's age cap, governs validity.
+        clockTolerance: 5,
+      },
+    );
+    if (
+      payload.type !== "app" ||
+      typeof payload.sub !== "string" ||
+      !payload.sub ||
+      typeof payload.iat !== "number" ||
+      payload.iat * 1000 > Date.now() + 5000 ||
+      !payload.exp ||
+      payload.exp * 1000 <= Date.now()
+    ) {
+      console.info("mcp_access_denied", "identity_claim");
+      return null;
+    }
+    return typeof payload.email === "string" ? payload.email : null;
+  } catch (error) {
+    const code = error instanceof errors.JOSEError ? error.code : "unknown";
+    const claim =
+      error instanceof errors.JWTClaimValidationFailed || error instanceof errors.JWTExpired
+        ? error.claim
+        : null;
+    console.info(
+      "mcp_access_denied",
+      code,
+      claim === "iat" || claim === "exp" ? claim : "verification",
+    );
+    return null;
+  }
+}
+
 export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPrincipal | null> {
   const cfg = oauth(env);
   if (!cfg || request.url !== cfg.resource) return null;
   if ("mode" in cfg) {
-    // Access exchanges an opaque OAuth token for a signed user assertion at the edge.
-    // Never accept an unsigned identity header, a service token, or a different app's assertion.
-    const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
-    if (!assertion || assertion.length > 8192) {
-      console.info("mcp_access_denied", assertion ? "assertion_size" : "no_assertion");
+    const email = await verifyAccessEmail(request, cfg);
+    if (!email) return null;
+    const owner = cfg.subjects.find((entry) => entry.sub === email);
+    if (!owner) {
+      console.info("mcp_access_denied", "subject_not_allowed");
       return null;
     }
-    try {
-      const { payload } = await jwtVerify(
-        assertion,
-        remoteKeys(new URL("/cdn-cgi/access/certs", cfg.issuer).href),
-        {
-          issuer: cfg.issuer,
-          audience: cfg.audience,
-          algorithms: ["RS256"],
-          requiredClaims: ["iss", "aud", "sub", "exp", "iat"],
-          // Access can preserve the assertion's issuance time across a Managed OAuth grant.
-          // Its signed expiration, not the separate issuer mode's age cap, governs validity.
-          clockTolerance: 5,
-        },
-      );
-      if (
-        payload.type !== "app" ||
-        typeof payload.sub !== "string" ||
-        !payload.sub ||
-        typeof payload.iat !== "number" ||
-        payload.iat * 1000 > Date.now() + 5000 ||
-        !payload.exp ||
-        payload.exp * 1000 <= Date.now()
-      ) {
-        console.info("mcp_access_denied", "identity_claim");
-        return null;
-      }
-      const owner = cfg.subjects.find((entry) => entry.sub === payload.email);
-      if (!owner) {
-        console.info("mcp_access_denied", "subject_not_allowed");
-        return null;
-      }
-      const { sub, ...rights } = owner;
-      return {
-        ...rights,
-        run_client_id: owner.start_client_id,
-        id: await subjectKey(cfg, sub),
-      };
-    } catch (error) {
-      const code = error instanceof errors.JOSEError ? error.code : "unknown";
-      const claim =
-        error instanceof errors.JWTClaimValidationFailed || error instanceof errors.JWTExpired
-          ? error.claim
-          : null;
-      console.info(
-        "mcp_access_denied",
-        code,
-        claim === "iat" || claim === "exp" ? claim : "verification",
-      );
-      return null;
-    }
+    const { sub, ...rights } = owner;
+    return {
+      ...rights,
+      run_client_id: owner.start_client_id,
+      id: await subjectKey(cfg, sub),
+    };
   }
   const token = request.headers
     .get("Authorization")
