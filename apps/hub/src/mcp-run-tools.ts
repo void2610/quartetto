@@ -6,7 +6,7 @@ import { sha256Hex } from "./auth.js";
 import { consoleInboxClient } from "./console-inbox.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
-import type { ExternalClient } from "./external-clients.js";
+import type { ExternalGrant } from "./external-clients.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
 import { controlRunnerStart, ownedExternalRun } from "./routes/starts.js";
 import { enqueueInstruction } from "./worker-instructions.js";
@@ -123,7 +123,7 @@ function observation(key: string, run: Awaited<ReturnType<typeof ownedExternalRu
 export async function callRunTool(
   env: Env,
   principal: McpPrincipal,
-  grant: ExternalClient,
+  grant: ExternalGrant,
   name: keyof typeof definitions,
   payload: unknown,
 ) {

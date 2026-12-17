@@ -255,3 +255,126 @@ it("validates the managed Access application and rejects wrong identities, audie
     vi.unstubAllGlobals();
   }
 });
+
+it("enables ordinary operations for only the chosen Access owner and project, without any REST key", async () => {
+  const keys = await generateKeyPair("RS256");
+  const publicKey = await exportJWK(keys.publicKey);
+  const edge = "https://operator-test.cloudflareaccess.com";
+  const accessAudience = "d".repeat(64);
+  const owner = "owner@example.test";
+  const viewer = "viewer@example.test";
+  const expires = new Date(Date.now() + 900_000).toISOString();
+  const secured = {
+    ...env,
+    MCP_ENABLED: "1",
+    MCP_EVENTS_OAUTH: JSON.stringify({
+      mode: "access",
+      issuer: edge,
+      audience: accessAudience,
+      resource,
+      subjects: [
+        { sub: owner, projects: ["quartetto", "game"] },
+        { sub: viewer, projects: ["quartetto"] },
+      ],
+    }),
+    MCP_ACCESS_OPERATOR: JSON.stringify({
+      sub: owner,
+      projects: ["quartetto", "ungranted"],
+      kinds: ["codex"],
+      expires_at: expires,
+    }),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        keys: [{ ...publicKey, alg: "RS256", kid: "operator-key", use: "sig" }],
+      }),
+    ),
+  );
+  const mint = async (email: string) =>
+    await new SignJWT({ email, type: "app" })
+      .setProtectedHeader({ alg: "RS256", kid: "operator-key" })
+      .setIssuer(edge)
+      .setAudience(accessAudience)
+      .setSubject("actor")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(keys.privateKey);
+  const rpc = async (jwt: string, method: string, params?: unknown, bindings = secured) => {
+    const response = await app.fetch(
+      new Request(resource, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      }),
+      bindings,
+    );
+    expect(response.status).toBe(200);
+    return (await response.json()) as {
+      result?: { tools?: { name: string }[]; structuredContent: Record<string, unknown> };
+      error?: { code: number };
+    };
+  };
+  try {
+    const jwt = await mint(owner);
+    const base = await rpc(jwt, "tools/list", undefined, { ...secured, MCP_ACCESS_OPERATOR: "" });
+    expect(base.result?.tools?.map((tool) => tool.name)).not.toContain("submit_worker_start");
+    const catalog = (await rpc(jwt, "tools/list")).result?.tools?.map((tool) => tool.name);
+    expect(catalog).toEqual(
+      expect.arrayContaining([
+        "submit_worker_start",
+        "submit_worker_start_for_task",
+        "queue_worker_instruction",
+        "control_worker_run",
+        "create_task",
+        "get_pr_check_status",
+      ]),
+    );
+    const restricted = await rpc(await mint(viewer), "tools/list");
+    expect(restricted.result?.tools?.map((tool) => tool.name)).not.toContain("submit_worker_start");
+    const submit = (project_id: string) =>
+      rpc(jwt, "tools/call", {
+        name: "submit_worker_start",
+        arguments: {
+          project_id,
+          request_id: "operator-proof",
+          kind: "codex",
+          goal: "Inert fixture",
+          acceptance: ["No writes"],
+        },
+      });
+    expect((await submit("game")).error?.code).toBe(-32000);
+    expect((await submit("ungranted")).error?.code).toBe(-32001);
+    expect((await submit("quartetto")).result?.structuredContent.status).toBe("pending");
+    expect((await submit("quartetto")).result?.structuredContent.status).toBe("pending");
+    const records = await secured.DB.prepare(
+      "SELECT client_id, request_id FROM external_start_inbox WHERE request_id=?",
+    )
+      .bind("operator-proof")
+      .all();
+    expect(records.results).toEqual([
+      { client_id: "mcp-access-operator", request_id: "operator-proof" },
+    ]);
+    const expired = await rpc(jwt, "tools/list", undefined, {
+      ...secured,
+      MCP_ACCESS_OPERATOR: JSON.stringify({
+        ...JSON.parse(secured.MCP_ACCESS_OPERATOR),
+        expires_at: "2026-01-01T00:00:00Z",
+      }),
+    });
+    expect(expired.result?.tools?.map((tool) => tool.name)).not.toContain("submit_worker_start");
+    const http = await app.request(
+      "https://hub.example.com/v1/external/starts",
+      {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": jwt },
+        body: "{}",
+      },
+      secured,
+    );
+    expect(http.status).toBe(401);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

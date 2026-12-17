@@ -19,6 +19,8 @@ const clients = z
       new Set(entries.map((entry) => entry.token_sha256)).size === entries.length,
   );
 export type ExternalClient = z.infer<typeof client>;
+export type ExternalGrant = Omit<ExternalClient, "token_sha256">;
+export const mcpOperatorId = "mcp-access-operator";
 
 function primaryClients(raw: string | undefined): ExternalClient[] | null {
   try {
@@ -72,11 +74,11 @@ export async function authenticateExternalClient(
   const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   if (!token) return undefined;
   const hash = await sha256Hex(token);
-  return entries.find((entry) => equalHex(hash, entry.token_sha256));
+  return entries.find((entry) => entry.id !== mcpOperatorId && equalHex(hash, entry.token_sha256));
 }
 
 export function externalRefusal(
-  entry: ExternalClient | undefined,
+  entry: ExternalGrant | undefined,
   project: string,
   kind: ExternalClient["kinds"][number],
 ) {

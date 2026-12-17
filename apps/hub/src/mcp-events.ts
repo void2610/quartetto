@@ -2,7 +2,6 @@ import { z } from "zod";
 import { equalHex, sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
-import { clientsWithEphemeral } from "./external-clients.js";
 import {
   callbackSecret,
   callbackTarget,
@@ -17,6 +16,7 @@ import {
   mcpOAuthChallenge,
   mcpOAuthOwners,
   mcpOAuthVerify,
+  mcpStartGrants,
   runPermission,
 } from "./mcp-oauth.js";
 import { isReviewReadTool, readReviewMetadata, reviewReadTools } from "./mcp-review-tools.js";
@@ -470,9 +470,7 @@ function startPrincipal(env: Env, owner: McpPrincipal, run = false) {
   const clientId = run ? owner.run_client_id : owner.start_client_id;
   if (!clientId) return null;
   // An unrelated short-lived HTTP intake grant is never inherited by an MCP identity.
-  const grant = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).find(
-    (entry) => entry.id === clientId,
-  );
+  const grant = mcpStartGrants(env).find((entry) => entry.id === clientId);
   if (!grant || Date.parse(grant.expires_at) <= Date.now()) return null;
   const projects = grant.projects.filter((project) => owner.projects.includes(project));
   return projects.length ? { ...grant, projects } : null;
@@ -540,9 +538,10 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
   if (input.name === existingTaskStart.name || input.name === reuseRun.name) {
     const reuse = input.name === reuseRun.name;
     const grant = startPrincipal(env, principal);
+    const expiresAt = principal.operationExpiresAt ?? principal.tokenExpiresAt;
     if (
       !grant ||
-      !principal.tokenExpiresAt ||
+      !expiresAt ||
       !principal.existing_task_start_projects?.includes(project_id) ||
       !grant.projects.includes(project_id) ||
       (reuse && !principal.run_permissions?.includes("reuse"))
@@ -599,7 +598,7 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
       await submitExternalStart(env, grant, request, principal.id, {
         task_id,
         expected_updated_at,
-        expires_at: Math.min(principal.tokenExpiresAt, Date.parse(grant.expires_at)),
+        expires_at: Math.min(expiresAt, Date.parse(grant.expires_at)),
         source_request_id,
         source_lease_id,
         source_version,
