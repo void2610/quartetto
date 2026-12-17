@@ -77,6 +77,7 @@ const subscribe = z
       .strict(),
     cursor: z.null().optional(),
     ttlMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullish(),
+    _meta: z.record(z.unknown()).optional(),
   })
   .strict();
 
@@ -430,20 +431,27 @@ async function dispatch(
   }
 }
 
+function stageDiagnostic(env: Env, operation: string, result: string | number, reason?: string) {
+  if (env.MCP_STAGE_DIAGNOSTICS === "1" && env.MCP_EVENTS_OAUTH?.includes('"bound_staging"'))
+    console.log("Quartetto stage MCP", operation, result, reason ?? "");
+}
+
 export async function mcpRpc(
   request: Request,
   env: Env,
-  transport: typeof fetch = fetch,
+  transport: typeof fetch = (input, init) => globalThis.fetch(input, init),
 ): Promise<Response> {
   if (!env.MCP_EVENTS_ENCRYPTION_KEY || !(env.MCP_EVENTS_CLIENTS || env.MCP_EVENTS_OAUTH))
     return new Response(null, { status: 404 });
   const principal = env.MCP_EVENTS_OAUTH
     ? await mcpOAuthVerify(request, env)
     : await authenticate(env, request.headers.get("Authorization"));
-  if (!principal)
+  if (!principal) {
+    stageDiagnostic(env, "http", 401);
     return env.MCP_EVENTS_OAUTH
       ? mcpOAuthChallenge(request, env)
       : new Response(null, { status: 401 });
+  }
   const value: unknown = await request.json().catch(() => undefined);
   const parsed = rpc.safeParse(value);
   if (!parsed.success)
@@ -454,12 +462,20 @@ export async function mcpRpc(
     });
   // Notifications are acknowledged without dispatching anything that could mutate persistence.
   if (parsed.data.id === undefined) return new Response(null, { status: 202 });
+  const op = [
+    "events/subscribe",
+    "events/list",
+    "events/unsubscribe",
+    "tools/list",
+    "initialize",
+    "server/discover",
+  ].includes(parsed.data.method)
+    ? parsed.data.method
+    : "other";
   try {
-    return Response.json({
-      jsonrpc: "2.0",
-      id: parsed.data.id,
-      result: await dispatch(env, principal, parsed.data, transport),
-    });
+    const result = await dispatch(env, principal, parsed.data, transport);
+    stageDiagnostic(env, op, "ok");
+    return Response.json({ jsonrpc: "2.0", id: parsed.data.id, result });
   } catch (caught) {
     const err =
       caught instanceof RpcError
@@ -469,6 +485,16 @@ export async function mcpRpc(
           : caught instanceof ApiError && caught.status < 500
             ? new RpcError(-32000, caught.message, { code: caught.code })
             : new RpcError(-32603, "Internal error");
+    if (op === "events/subscribe") {
+      const reason = (err.data as { reason?: unknown } | undefined)?.reason;
+      const safeReasons = ["invalid_url", "challenge_failed", "callback_http_error", "timeout"];
+      stageDiagnostic(
+        env,
+        op,
+        err.code,
+        typeof reason === "string" && safeReasons.includes(reason) ? reason : undefined,
+      );
+    }
     return Response.json({
       jsonrpc: "2.0",
       id: parsed.data.id,

@@ -154,7 +154,11 @@ it("scopes subscriptions and verifies the callback before encrypted storage", as
     (await add("quartetto", undefined, transport({ challenge: "oversize" }).fetch)).error?.data
       ?.reason,
   ).toBe("challenge_failed");
-  const first = await add("quartetto");
+  const first = await rpc(
+    "events/subscribe",
+    { ...subscribe("task.completed"), _meta: { progressToken: 1 } },
+    mock.fetch,
+  );
   expect(first.result.id).toMatch(/^sub_[a-f0-9]{64}$/);
   expect((await add("quartetto")).result.id).toBe(first.result.id);
   expect(mock.checks).toBe(1);

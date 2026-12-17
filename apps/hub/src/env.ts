@@ -14,6 +14,7 @@ export interface Env {
   /** Project-scoped read-only MCP observer identities and subscription-secret encryption key. */
   MCP_EVENTS_CLIENTS?: string;
   MCP_EVENTS_OAUTH?: string;
+  MCP_STAGE_DIAGNOSTICS?: string;
   /** Named WorkerEntrypoint; no public HTTP/headers can provide this assertion. */
   MCP_OAUTH_AUTHORITY?: {
     allowsUser(resource: string, userId: string): Promise<boolean>;
