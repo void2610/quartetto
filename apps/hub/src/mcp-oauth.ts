@@ -30,10 +30,21 @@ const httpsUrl = z
       return false;
     }
   });
-const base = z.object({ issuer: httpsUrl, resource: httpsUrl, subjects });
+const bareHttpsOrigin = z
+  .string()
+  .max(1024)
+  .refine((value) => {
+    try {
+      const issuer = new URL(value);
+      return issuer.protocol === "https:" && issuer.origin === value;
+    } catch {
+      return false;
+    }
+  });
+const base = z.object({ resource: httpsUrl, subjects });
 const config = z.union([
-  base.extend({ jwks_uri: httpsUrl }).strict(),
-  base.extend({ mode: z.literal("bound_staging") }).strict(),
+  base.extend({ issuer: httpsUrl, jwks_uri: httpsUrl }).strict(),
+  base.extend({ mode: z.literal("bound_staging"), issuer: bareHttpsOrigin }).strict(),
 ]);
 const verifiedGrant = z
   .object({

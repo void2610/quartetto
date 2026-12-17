@@ -145,7 +145,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
 it("the staging mode only accepts resource-bound credentials validated by its service binding", async () => {
   const cfg = {
     mode: "bound_staging",
-    issuer,
+    issuer: new URL(issuer).origin,
     resource,
     subjects: [{ sub: "123456", projects: ["oauth-sandbox"] }],
   };
