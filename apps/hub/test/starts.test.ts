@@ -566,3 +566,31 @@ it.each(["task", "lease"])(
   },
   30000,
 );
+
+it("qt-report の needs_input では Worker を閉じず、lease を保持する", async () => {
+  await withRunner(
+    { ...input, request_id: "explicit-needs-input" },
+    async ({ home, submit, status, poll }) => {
+      const script = [
+        "#!/bin/sh",
+        'if [ "$1" = "--help" ]; then echo exec; exit 0; fi',
+        'echo \'{"type":"thread.started","thread_id":"waiting-session"}\'',
+        'cat > "$HOME/needs-input-brief"',
+        'lease=$(sed -n "1s/^QT-LEASE: //p" "$HOME/needs-input-brief")',
+        'task=$(sed -n "2s/^QT-TASK: //p" "$HOME/needs-input-brief")',
+        'while [ "$1" != "-o" ] && [ "$#" -gt 0 ]; do shift; done',
+        'printf \'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"needs_input","summary":"入力待ち","questions":["どちらを選びますか"]}\\n\' "$lease" "$task" > "$2"',
+        "",
+      ].join("\n");
+      await writeFile(join(home, ".local/bin/qt-test-codex"), script, { mode: 0o700 });
+      await submit();
+      for (let i = 0; i < 6; i++) {
+        await poll();
+        if (["held", "finished"].includes((await status()).status)) break;
+      }
+      const run = await status();
+      expect(run).toMatchObject({ status: "held", reason: "どちらを選びますか" });
+      expect((await call(["leases", run.lease_id].join("/"))).body.status).toBe("active");
+    },
+  );
+}, 20000);

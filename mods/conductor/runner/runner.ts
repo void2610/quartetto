@@ -258,7 +258,13 @@ async function runPass(
       cancelled: cancelled || stopping,
     });
     if (!run) return;
-    const { status, instruction } = run;
+    const { status: observed, instruction } = run;
+    // A finished turn can be a request for input, not the end of the work.
+    // Keep the same lease and session so a later instruction can resume it.
+    const status =
+      !cancelled && observed.state === "finished" && observed.report.status === "needs_input"
+        ? { state: "needs_input" as const, questions: observed.report.questions }
+        : observed;
     if (stopping && status.state !== "finished") {
       if (!thread || !adapter.interrupt)
         throw new Error("この担当は処理の一時停止に対応していません");
