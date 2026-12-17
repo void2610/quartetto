@@ -200,7 +200,7 @@ it("0066 は旧受付の保留だけを終了し、履歴を維持する", async
   });
   try {
     const db = await mf.getD1Database("DB");
-    await applyMigrations(db, (name) => !name.startsWith("0066"));
+    await applyMigrations(db, (name) => name < "0066");
     await db
       .prepare(
         "INSERT INTO duet_start_inbox(id,input,status,created_at,updated_at) VALUES ('duet-pending','{}','pending','old','old'),('duet-accepted','{}','accepted','old','old')",
@@ -217,6 +217,16 @@ it("0066 は旧受付の保留だけを終了し、履歴を維持する", async
     expect(await db.prepare("SELECT count(*) count FROM external_start_inbox").first("count")).toBe(
       0,
     );
+    await db
+      .prepare(
+        "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES ('old','run','{}','accepted','old','old')",
+      )
+      .run();
+    await applyMigrations(db, (name) => name.startsWith("0068"));
+    expect(await db.prepare("SELECT mcp_owner,status FROM external_start_inbox").first()).toEqual({
+      mcp_owner: null,
+      status: "accepted",
+    });
   } finally {
     await mf.dispose();
   }

@@ -18,7 +18,12 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
     issuer,
     jwks_uri: jwks,
     subjects: [
-      { sub: "person-a", projects: ["quartetto", "game"], start_client_id: "separate" },
+      {
+        sub: "person-a",
+        projects: ["quartetto", "game"],
+        start_client_id: "separate",
+        run_permissions: ["read", "instruct"],
+      },
       { sub: "person-b", projects: ["quartetto"] },
     ],
   };
@@ -55,7 +60,13 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
       resource,
       authorization_servers: [issuer],
       bearer_methods_supported: ["header"],
-      scopes_supported: ["quartetto:read", "quartetto:start"],
+      scopes_supported: [
+        "quartetto:read",
+        "quartetto:start",
+        "quartetto:run:read",
+        "quartetto:run:instruct",
+        "quartetto:run:control",
+      ],
     });
     const makeRequest = (bearer: string | undefined, method = "events/list", params?: unknown) =>
       new Request(resource, {
@@ -135,6 +146,13 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
     expect(await tools(await signer({ sub: "person-b", scope: writableScope }))).not.toContain(
       "submit_worker_start",
     );
+    expect(await tools(good)).not.toContain("get_worker_run");
+    const runScope = `${claims.scope} quartetto:run:read quartetto:run:control`;
+    const runTools = await tools(await signer({ scope: runScope }));
+    expect(runTools).toContain("get_worker_run");
+    expect(runTools).not.toContain("control_worker_run");
+    expect(runTools).not.toContain("queue_worker_instruction");
+    expect(runTools).not.toContain("submit_worker_start");
     expect(publicFetch).toHaveBeenCalledOnce();
     expect(
       (await app.fetch(makeRequest(good), { ...secured, MCP_EVENTS_CLIENTS: "[]" })).status,
