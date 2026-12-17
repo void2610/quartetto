@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { z } from "zod";
 import { sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
@@ -157,7 +157,10 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
     // Access exchanges an opaque OAuth token for a signed user assertion at the edge.
     // Never accept an unsigned identity header, a service token, or a different app's assertion.
     const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
-    if (!assertion || assertion.length > 8192) return null;
+    if (!assertion || assertion.length > 8192) {
+      console.info("mcp_access_denied", assertion ? "assertion_size" : "no_assertion");
+      return null;
+    }
     try {
       const { payload } = await jwtVerify(
         assertion,
@@ -177,17 +180,28 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
         !payload.sub ||
         !payload.exp ||
         payload.exp * 1000 <= Date.now()
-      )
+      ) {
+        console.info("mcp_access_denied", "identity_claim");
         return null;
+      }
       const owner = cfg.subjects.find((entry) => entry.sub === payload.email);
-      if (!owner) return null;
+      if (!owner) {
+        console.info("mcp_access_denied", "subject_not_allowed");
+        return null;
+      }
       const { sub, ...rights } = owner;
       return {
         ...rights,
         run_client_id: owner.start_client_id,
         id: await subjectKey(cfg, sub),
       };
-    } catch {
+    } catch (error) {
+      const code = error instanceof errors.JOSEError ? error.code : "unknown";
+      const reason =
+        error instanceof errors.JWTClaimValidationFailed && error.claim === "iat"
+          ? "iat"
+          : "verification";
+      console.info("mcp_access_denied", code, reason);
       return null;
     }
   }
