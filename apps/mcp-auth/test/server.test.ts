@@ -105,10 +105,18 @@ it("uses the provider's real code, PKCE, consent, upstream identity and audience
   const approve = async () => {
     const form = await authorize();
     expect(form.status).toBe(200);
-    expect(form.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
-    const handle = (await form.text()).match(/name="handle" value="([^"]+)"/)?.[1] ?? "";
+    expect(form.headers.get("Content-Security-Policy")).toContain(
+      "form-action 'self' https://github.com https://chatgpt.com; frame-ancestors 'none'",
+    );
+    const html = await form.text();
+    expect(html).toContain('<form action="/authorize" method="post">');
+    const handle = html.match(/name="handle" value="([^"]+)"/)?.[1] ?? "";
     expect(handle).not.toBe("");
     const login = await request("/authorize", body({ handle, decision: "approve" }, cookies(form)));
+    expect(login.status).toBe(303);
+    expect(
+      (await request("/authorize", body({ handle, decision: "approve" }, cookies(form)))).status,
+    ).toBe(400);
     const target = redirect(login);
     expect(target.origin).toBe("https://github.com");
     expect(target.searchParams.get("code_challenge_method")).toBe("S256");

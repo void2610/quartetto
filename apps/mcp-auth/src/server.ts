@@ -137,14 +137,14 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
             consent.headers.set("X-Frame-Options", "DENY");
             consent.headers.set(
               "Content-Security-Policy",
-              "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+              "default-src 'none'; form-action 'self' https://github.com https://chatgpt.com; frame-ancestors 'none'",
             );
             return new Response(
               `<!doctype html><meta charset="utf-8"><title>Quartetto staging access</title>
               <h1>Quartetto staging access</h1>
               <p>Allow ${escapeHtml(details.clientName)} to read tasks and subscribe to events in the isolated OAuth test project?</p>
               <p>Response goes to ${escapeHtml(clientRedirect.hostname)}. No repository access or worker starts.</p>
-              <form method="post"><input type="hidden" name="handle" value="${escapeHtml(consent.handle)}">
+              <form action="/authorize" method="post"><input type="hidden" name="handle" value="${escapeHtml(consent.handle)}">
               <button name="decision" value="approve">Continue to GitHub</button>
               <button name="decision" value="deny">Decline</button></form>`,
               { headers: consent.headers },
@@ -157,7 +157,7 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
             return error("Invalid consent", 400);
           if (form.get("decision") !== "approve") {
             const denied = await api.denyConsent(request, handle);
-            return new Response(null, { status: 302, headers: denied.headers });
+            return new Response(null, { status: 303, headers: denied.headers });
           }
           const approved = await api.approveConsent(request, handle);
           const verifier = crypto.randomUUID() + crypto.randomUUID();
@@ -179,7 +179,7 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
             code_challenge_method: "S256",
           }).toString();
           headers.set("Location", upstream.href);
-          return new Response(null, { status: 302, headers });
+          return new Response(null, { status: 303, headers });
         }
         if (url.pathname === "/github/callback") {
           if (request.method !== "GET") return error("Method not allowed", 405);
@@ -229,7 +229,12 @@ export function createAuthServer(env: AuthEnv, outbound: typeof fetch = fetch) {
         }
         return await server.fetch(request, env, ctx);
       } catch {
-        return error("OAuth request rejected", 400);
+        return error(
+          url.pathname === "/authorize" && request.method === "POST"
+            ? "This consent page was rejected or already used. Go back to ChatGPT and connect again."
+            : "OAuth request rejected",
+          400,
+        );
       }
     },
   };
