@@ -8,6 +8,10 @@ export const scheduled = async (
   env: never,
   ctx: { waitUntil: (p: Promise<unknown>) => void },
 ): Promise<void> => {
+  if ((event as { cron?: string } | null)?.cron === "* * * * *") {
+    await deliverMcpEvents(env, undefined, "loop");
+    return;
+  }
   ctx.waitUntil(deliverMcpEvents(env));
   await handleScheduled(event, env as never, ctx);
   ctx.waitUntil(handleDreamingScheduled(env as never));

@@ -115,3 +115,17 @@ Give a read credential only the explicit `review_read_projects` subset of its no
 - `get_pr_check_status` reads the stored review state and the stored verify record and/or PR CI observation for that exact full head. Historical observations without exact-head provenance are treated as unknown. Supply `expected_head_sha` if a caller is checking a known revision; a mismatch returns the observed head and no verify result. A missing record is `unknown`, not success. The last observed result is not a live GitHub poll or a merge authorization.
 - `get_task_result_metadata` separates task outcome, reported worker outcome, and registered artifact evidence. `current_lease` only means that the artifact is associated with the current worker lease and was registered during it, not that an independent verifier has approved the output. Other artifacts remain `task_history`.
 - `list_task_activity` reads an allowlisted task event timeline with bounded cursor pagination. Outputs contain no raw event payloads, work prompts/results, URLs, review text, or CI log/annotation content.
+
+### 定期起動: `loop.tick`
+
+MCP の `events/subscribe` で `name: "loop.tick"`、`arguments: {"project_id":"<project>","interval_minutes":5}`
+を指定すると、その購読先に Hub が定期イベントを送ります。間隔は 1〜1,440 分で、初回は購読から
+指定分数が経過した後です。実行する指示は MCP クライアント側に持たせます。プロジェクトの権限、
+署名、購読の有効期限（`refreshBefore`）、更新・解除は通常のイベントと同じです。同じ間隔で
+購読を更新しても次回の予定は変わりません。
+
+イベントの `data` は `project_id` と `scheduled_for` のみです。Hub は毎分到来を確認し、
+次回時刻の更新とイベントの保存を同じ DB 更新で行います。一時的な配信失敗は同じ `eventId`
+で再送するので、受信側ではこの ID を使って重複を除きます。Hub が実行されなかった間の
+予定は、復帰時に直近の 1 回だけ送ります。HTTP 2xx は受信先の受理であり、受信した
+クライアントの処理完了を表しません。
