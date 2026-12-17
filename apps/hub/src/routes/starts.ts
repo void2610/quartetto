@@ -292,7 +292,12 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
   return changed;
 }
 
-export async function submitExternalStart(env: Env, client: ExternalClient, body: unknown) {
+export async function submitExternalStart(
+  env: Env,
+  client: ExternalClient,
+  body: unknown,
+  mcpOwner?: string,
+) {
   const input = parseExternalInput(body);
   const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
   if (refusal) throw new ApiError("forbidden", refusal);
@@ -301,14 +306,17 @@ export async function submitExternalStart(env: Env, client: ExternalClient, body
   const at = now();
   await db
     .prepare(
-      "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES (?,?,?,'pending',?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
+      "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at,mcp_owner) VALUES (?,?,?,'pending',?,?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
     )
-    .bind(client.id, input.request_id, serialized, at, at)
+    .bind(client.id, input.request_id, serialized, at, at, mcpOwner ?? null)
     .run();
   const row = await db
-    .prepare("SELECT input,status FROM external_start_inbox WHERE client_id=? AND request_id=?")
+    .prepare(
+      "SELECT input,status,mcp_owner FROM external_start_inbox WHERE client_id=? AND request_id=?",
+    )
     .bind(client.id, input.request_id)
-    .first<{ input: string; status: string }>();
+    .first<{ input: string; status: string; mcp_owner: string | null }>();
+  if (mcpOwner && row?.mcp_owner && row.mcp_owner !== mcpOwner) throw notFound("start");
   if (row?.input !== serialized)
     throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
   return { request_id: input.request_id, status: row.status };
@@ -319,16 +327,18 @@ export async function externalStartStatus(
   client: ExternalClient,
   key: string,
   project?: string,
+  mcpOwner?: string,
 ) {
   const row = await env.DB.prepare(
-    "SELECT input,status,reason FROM external_start_inbox WHERE client_id=? AND request_id=?",
+    "SELECT input,status,reason,mcp_owner FROM external_start_inbox WHERE client_id=? AND request_id=?",
   )
     .bind(client.id, key)
-    .first<{ input: string; status: string; reason: string | null }>();
+    .first<{ input: string; status: string; reason: string | null; mcp_owner: string | null }>();
   const input = row ? readExternalBody(row.input) : null;
   if (
     !row ||
     !input ||
+    (!!mcpOwner && !!row.mcp_owner && row.mcp_owner !== mcpOwner) ||
     (project !== undefined && input.project_id !== project) ||
     externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND)
   )
@@ -343,6 +353,45 @@ export async function externalStartStatus(
     worker_status: owned?.status ?? null,
     task_id: owned?.task_id ?? null,
   };
+}
+
+export async function ownedExternalRun(
+  env: Env,
+  client: ExternalClient,
+  owner: string,
+  key: string,
+  project: string,
+) {
+  const inbox = await env.DB.prepare(
+    "SELECT input FROM external_start_inbox WHERE client_id=? AND request_id=? AND mcp_owner=? AND status='accepted'",
+  )
+    .bind(client.id, key, owner)
+    .first<{ input: string }>();
+  const input = inbox && readExternalBody(inbox.input);
+  if (
+    !input ||
+    input.project_id !== project ||
+    externalRefusal(client, project, input.kind ?? DEFAULT_RUNNER_KIND)
+  )
+    throw notFound("start");
+  const row = await find(env.DB, await externalStartId(client.id, key));
+  if (
+    !row ||
+    row.requester !== externalOwner(client.id) ||
+    row.project_id !== project ||
+    !row.lease_id ||
+    row.project_status !== "active"
+  )
+    throw notFound("start");
+  const lease = await env.DB.prepare(
+    `SELECT l.id FROM leases l JOIN tasks t ON t.id=l.task_id JOIN projects p ON p.id=t.project_id
+     WHERE l.id=? AND t.id=? AND t.project_id=? AND l.project_id=t.project_id AND p.status='active'
+     AND json_extract(l.external_ref,'$.runner_request_id')=?`,
+  )
+    .bind(row.lease_id, row.task_id, project, row.request_id)
+    .first();
+  if (!lease) throw notFound("start");
+  return view(row);
 }
 
 export function externalStartRoutes() {
@@ -693,7 +742,7 @@ async function record(
   return view(await find(db, key));
 }
 
-const command = z.discriminatedUnion("action", [
+export const runnerControlBody = z.discriminatedUnion("action", [
   z.object({ lease_id: id, action: z.literal("cancel") }).strict(),
   z.object({ lease_id: id, action: z.literal("close") }).strict(),
   z.object({ lease_id: id, action: z.literal("interrupt") }).strict(),
@@ -707,13 +756,21 @@ const command = z.discriminatedUnion("action", [
     .strict(),
 ]);
 
-async function control(env: Env, key: string, input: z.infer<typeof command>) {
+export async function controlRunnerStart(
+  env: Env,
+  key: string,
+  input: z.infer<typeof runnerControlBody>,
+  fence?: { version: number; project: string },
+) {
   const db = env.DB;
   const row = await find(db, key);
   if (!row) throw notFound("start");
+  if (fence && (row.version !== fence.version || row.project_id !== fence.project))
+    throw new ApiError("stale_base", "Runner の状態が変わりました。再度確認してください");
   if (row.lease_id !== input.lease_id)
     throw new ApiError("stale_base", "起動依頼と lease が一致しません");
   if (row.status === "failed" || row.status === "finished") {
+    if (fence) throw new ApiError("stale_base", "終了した作業は変更できません");
     if (input.action !== "set_branch") return view(row);
     throw new ApiError("stale_base", "終了した作業のブランチは変更できません");
   }
@@ -724,8 +781,16 @@ async function control(env: Env, key: string, input: z.infer<typeof command>) {
   if (row.control === input.action) return view(row);
   if (row.control === "cancel") throw new ApiError("stale_base", "停止を確認しています");
   const ts = now();
-  const guard = "request_id=? AND lease_id=? AND version=? AND status=?";
-  const params = [key, input.lease_id, row.version, row.status];
+  const guard = `request_id=? AND lease_id=? AND version=? AND status=?${
+    fence
+      ? ` AND EXISTS (SELECT 1 FROM tasks t JOIN projects p ON p.id=t.project_id
+          JOIN leases l ON l.task_id=t.id AND l.project_id=t.project_id
+          WHERE t.id=worker_starts.task_id AND p.id=? AND p.status='active'
+          AND l.id=worker_starts.lease_id AND l.status='active'
+          AND json_extract(l.external_ref,'$.runner_request_id')=worker_starts.request_id)`
+      : ""
+  }`;
+  const params = [key, input.lease_id, row.version, row.status, ...(fence ? [fence.project] : [])];
   const updates: D1PreparedStatement[] = [];
   if (input.action === "set_branch") {
     const patch = JSON.stringify({ brief_branch: input.brief_branch, brief_pr: input.brief_pr });
@@ -777,7 +842,13 @@ export function startRoutes() {
     return c.json(start);
   });
   app.post("/starts/:key/control", async (c) =>
-    c.json(await control(c.env, c.req.param("key"), command.parse(await c.req.json()))),
+    c.json(
+      await controlRunnerStart(
+        c.env,
+        c.req.param("key"),
+        runnerControlBody.parse(await c.req.json()),
+      ),
+    ),
   );
   app.use("/runner/:host/*", async (c, next) => {
     const principal = c.get("principal");

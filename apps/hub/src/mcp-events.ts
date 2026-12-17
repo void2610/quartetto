@@ -17,7 +17,9 @@ import {
   mcpOAuthChallenge,
   mcpOAuthOwners,
   mcpOAuthVerify,
+  runPermission,
 } from "./mcp-oauth.js";
+import { callRunTool, runToolDefinitions, runToolNames } from "./mcp-run-tools.js";
 import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-task-tools.js";
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 
@@ -33,6 +35,7 @@ const client = z
     projects: z.array(id).min(1).max(50),
     expires_at: z.string().datetime(),
     start_client_id: id.optional(),
+    run_permissions: z.array(runPermission).max(3).optional(),
   })
   .strict();
 type StaticClient = z.infer<typeof client>;
@@ -62,6 +65,8 @@ function servicePrincipal(entry: StaticClient): McpPrincipal {
     id: `bearer:${entry.id}:${entry.token_sha256}`,
     projects: entry.projects,
     start_client_id: entry.start_client_id,
+    run_client_id: entry.start_client_id,
+    run_permissions: entry.run_permissions,
     tokenExpiresAt: Date.parse(entry.expires_at),
   };
 }
@@ -314,11 +319,12 @@ const artifactTool = {
   annotations: { readOnlyHint: true },
 };
 
-function startPrincipal(env: Env, owner: McpPrincipal) {
-  if (!owner.start_client_id) return null;
+function startPrincipal(env: Env, owner: McpPrincipal, run = false) {
+  const clientId = run ? owner.run_client_id : owner.start_client_id;
+  if (!clientId) return null;
   // An unrelated short-lived HTTP intake grant is never inherited by an MCP identity.
   const grant = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).find(
-    (entry) => entry.id === owner.start_client_id,
+    (entry) => entry.id === clientId,
   );
   if (!grant || Date.parse(grant.expires_at) <= Date.now()) return null;
   const projects = grant.projects.filter((project) => owner.projects.includes(project));
@@ -353,6 +359,7 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         startTool.name,
         startStatusTool.name,
         artifactTool.name,
+        ...runToolNames,
       ] as [string, string, string, string]),
       arguments: z.object({ project_id: id }).passthrough(),
       _meta: z.record(z.unknown()).optional(),
@@ -362,6 +369,12 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
   const { project_id } = input.arguments;
   if (!(await activeProject(env, principal, project_id)))
     throw new RpcError(-32001, "Project is not permitted");
+  const runTool = runToolNames.find((name) => name === input.name);
+  if (runTool) {
+    const grant = startPrincipal(env, principal, true);
+    if (!grant) throw new RpcError(-32001, "Worker operation is not permitted");
+    return toolResult(await callRunTool(env, principal, grant, runTool, input.arguments));
+  }
   if (input.name === startTool.name || input.name === startStatusTool.name) {
     const grant = startPrincipal(env, principal);
     if (!grant) throw new RpcError(-32001, "Start permission is not configured");
@@ -376,13 +389,13 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         })
         .strict()
         .parse(input.arguments);
-      return toolResult(await submitExternalStart(env, grant, request));
+      return toolResult(await submitExternalStart(env, grant, request, principal.id));
     }
     const key = z
       .object({ project_id: id, request_id: id })
       .strict()
       .parse(input.arguments).request_id;
-    return toolResult(await externalStartStatus(env, grant, key, project_id));
+    return toolResult(await externalStartStatus(env, grant, key, project_id, principal.id));
   }
   const task = z.object({ project_id: id, task_id: id }).strict().parse(input.arguments).task_id;
   const result = await env.DB.prepare(
@@ -470,6 +483,7 @@ async function dispatch(
           taskStatusTool,
           artifactTool,
           ...taskMetadataTools,
+          ...(startPrincipal(env, principal, true) ? runToolDefinitions(principal) : []),
           ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),
         ],
       };

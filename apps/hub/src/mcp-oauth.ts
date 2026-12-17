@@ -5,9 +5,11 @@ import type { Env } from "./env.js";
 import { publicHttpsUrl } from "./mcp-event-transport.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
+export const runPermission = z.enum(["read", "instruct", "control"]);
 const projectGrant = z.object({
   projects: z.array(id).min(1).max(50),
   start_client_id: id.optional(),
+  run_permissions: z.array(runPermission).max(3).optional(),
 });
 const subjects = z
   .array(projectGrant.extend({ sub: z.string().min(1).max(255) }).strict())
@@ -32,7 +34,11 @@ const config = z
   .strict();
 type Config = z.infer<typeof config>;
 
-export type McpPrincipal = z.infer<typeof projectGrant> & { id: string; tokenExpiresAt?: number };
+export type McpPrincipal = z.infer<typeof projectGrant> & {
+  id: string;
+  tokenExpiresAt?: number;
+  run_client_id?: string;
+};
 
 const readScope = "quartetto:read";
 const startScope = "quartetto:start";
@@ -66,7 +72,11 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
       authorization_servers: [cfg.issuer],
       bearer_methods_supported: ["header"],
       // Project scopes are provisioned privately; public discovery must not list project IDs.
-      scopes_supported: [readScope, startScope],
+      scopes_supported: [
+        readScope,
+        startScope,
+        ...runPermission.options.map((op) => `quartetto:run:${op}`),
+      ],
     },
     { headers: { "Cache-Control": "no-store" } },
   );
@@ -141,8 +151,14 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
     const scopes = new Set(claims.scope.split(" "));
     const projects = owner.projects.filter((project) => scopes.has(projectScope(project)));
     if (!scopes.has(readScope) || !projects.length) return null;
+    const run_permissions = owner.run_permissions?.filter((op) =>
+      scopes.has(`quartetto:run:${op}`),
+    );
     return {
       id: await principalId(cfg.issuer, owner.sub),
+      ...(owner.start_client_id && run_permissions?.length
+        ? { run_client_id: owner.start_client_id, run_permissions }
+        : {}),
       projects,
       ...(scopes.has(startScope) && owner.start_client_id
         ? { start_client_id: owner.start_client_id }

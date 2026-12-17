@@ -89,7 +89,11 @@ export async function retimeInstructions(
   ];
 }
 
-export async function enqueueInstruction(db: D1Database, input: InstructionInput) {
+export async function enqueueInstruction(
+  db: D1Database,
+  input: InstructionInput,
+  fence?: { run: string; version: number; project: string },
+) {
   const parsed = submission.safeParse(input);
   if (!parsed.success)
     throw new ApiError("validation_failed", "指示の宛先と本文を確認してください");
@@ -117,12 +121,29 @@ export async function enqueueInstruction(db: D1Database, input: InstructionInput
     if (!timing)
       throw new ApiError("validation_failed", "追加指示に対応するアダプターがありません");
     const ts = now();
+    const check = fence
+      ? ` AND t.project_id=? AND EXISTS (
+          SELECT 1 FROM worker_starts s JOIN projects p ON p.id=t.project_id AND p.status='active'
+          WHERE s.request_id=? AND s.lease_id=l.id AND s.task_id=t.id AND s.version=?
+          AND json_extract(l.external_ref,'$.runner_request_id')=s.request_id
+          AND s.status NOT IN ('finished','failed') AND s.control IS NOT 'cancel' AND s.control IS NOT 'close')`
+      : "";
     const row = await db
       .prepare(`INSERT INTO worker_instructions(request_id,task_id,lease_id,text,timing,state,created_at,updated_at)
     SELECT ?,t.id,l.id,?,?,'queued',?,? FROM leases l JOIN tasks t ON l.task_id=t.id
-    WHERE l.id=? AND t.id=? AND l.external_ref IS ? AND ${open}
+    WHERE l.id=? AND t.id=? AND l.external_ref IS ? AND ${open}${check}
     ON CONFLICT(request_id) DO NOTHING RETURNING ${fields}`)
-      .bind(request_id, text, timing, ts, ts, lease_id, task_id, agent.external_ref)
+      .bind(
+        request_id,
+        text,
+        timing,
+        ts,
+        ts,
+        lease_id,
+        task_id,
+        agent.external_ref,
+        ...(fence ? [fence.project, fence.run, fence.version] : []),
+      )
       .first<WorkerInstruction>();
     const stored = row ?? (await existing());
     if (stored) return stored;
