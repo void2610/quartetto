@@ -168,7 +168,15 @@ type RunnerStart = {
   requestId: string;
   host: string;
   monitorOwner?: string;
-  input?: { kind: string; from_lease_id?: string; organizer_delivery?: string };
+  requester?: string;
+  reuseFence?: { sourceVersion: number; targetUpdatedAt: string };
+
+  input?: {
+    kind: string;
+    from_lease_id?: string;
+    organizer_delivery?: string;
+    provider_id?: string;
+  };
 };
 
 // 空き確認と書き込みを同じ SQL 文で行う。候補一覧の取得後に別の Worker が始まっている場合がある。
@@ -209,6 +217,16 @@ export async function tryAcquire(
       AND NOT EXISTS (SELECT 1 FROM worker_starts r WHERE r.previous_lease_id=l.id)
     ))`
     : "";
+  const reuseFence = start?.reuseFence;
+  const reuseGuard = reuseFence
+    ? `AND EXISTS (SELECT 1 FROM tasks t JOIN projects p ON p.id=t.project_id
+       JOIN worker_starts source ON source.lease_id=?
+       JOIN mcp_existing_task_starts b ON b.run_id=?
+       WHERE t.id=? AND t.project_id=decisions.project_id AND p.status='active'
+       AND t.updated_at=? AND t.status='open' AND source.version=?
+       AND b.task_id=t.id AND b.project_id=t.project_id AND b.source_lease_id=source.lease_id
+       AND b.expires_at>unixepoch('subsec')*1000)`
+    : "";
   const organizerGuard = reservation?.organizer_delivery
     ? `AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE status IN ('queued','starting','running','held')
       AND json_extract(input,'$.organizer_delivery') IS NOT NULL)
@@ -228,7 +246,7 @@ export async function tryAcquire(
     .prepare(
       `${CAPACITY}
  INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${organizerGuard} ${runnerGuard}`,
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${organizerGuard} ${reuseGuard} ${runnerGuard}`,
     )
     .bind(
       projectId,
@@ -249,6 +267,9 @@ export async function tryAcquire(
       ...(organizerGuard
         ? [start?.monitorOwner ?? null, ...ownerAt(start?.monitorOwner ?? "")]
         : []),
+      ...(reuseFence
+        ? [previous, requestId, taskId, reuseFence.targetUpdatedAt, reuseFence.sourceVersion]
+        : []),
       ...(start ? [start.host] : []),
     );
   const result = start
@@ -257,9 +278,16 @@ export async function tryAcquire(
           insert,
           reservation
             ? db
-                .prepare(`INSERT INTO worker_starts(request_id,task_id,input,status,host_id,lease_id,created_at,updated_at,previous_lease_id)
-              SELECT ?,task_id,?,'queued',?,id,acquired_at,acquired_at,? FROM leases WHERE id=?`)
-                .bind(requestId, JSON.stringify(reservation), start.host, previous ?? null, leaseId)
+                .prepare(`INSERT INTO worker_starts(request_id,task_id,input,status,host_id,lease_id,created_at,updated_at,previous_lease_id,requester)
+              SELECT ?,task_id,?,'queued',?,id,acquired_at,acquired_at,?,? FROM leases WHERE id=?`)
+                .bind(
+                  requestId,
+                  JSON.stringify(reservation),
+                  start.host,
+                  previous ?? null,
+                  start.requester ?? null,
+                  leaseId,
+                )
             : db
                 .prepare(`UPDATE worker_starts SET status='starting', lease_id=?,host_id=?,reason=NULL,updated_at=?
       WHERE request_id=? AND status='queued' AND EXISTS (SELECT 1 FROM leases WHERE id=?)`)

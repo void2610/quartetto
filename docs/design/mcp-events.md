@@ -105,7 +105,7 @@ Subscribe with an authorized active `project_id` as for the other lifecycle even
 
 OAuth では、従来の `quartetto:start`・プロジェクトスコープ・外部起動許可に加え、`quartetto:start:existing-task` と主体設定の `existing_task_start_projects` が必要。許可と有効期限は受付後・起動直前にも確認する。受付を再送する場合は同じ起動 ID・タスク・版・指示を指定する。異なる ID でも同じタスクに稼働中／待機中の起動は重ねない。観測時の `expected_updated_at` と異なる、タスクが終了・移動した、または起動元の許可が失効した場合は、Runner は起動しない。既存の `get_worker_start` と `get_worker_run` から経過を確認できる。
 
-既存 Worker の再利用はこの操作に含めない。追加する際は、別の明示的な再利用許可の下で、元の lease が同じプロジェクトかつ同じ主体の所有で作業終了・返却済み、対象が別の所有タスク、Runner・担当・提供先が一致することを確認する。既存の `/starts/dispatch` が使う `tryAcquire` の一回限りの `from_lease_id` 制約と Runner の再利用検査を共有し、呼び出し元に任意の lease やセッションを指定させない。
+Worker を再利用する場合は `reuse_worker_run` を使う。既存タスクへの起動に必要なすべての許可に加え、OAuth の `quartetto:run:reuse` と主体設定の `run_permissions: ["reuse"]` が必要。元の依頼 ID・lease ID・版を渡すと、同じ主体・同じプロジェクトで完了報告があり、返却済みの作業だけを照合する。行き先は別の所有タスクに限る。Runner・担当・作業ホスト・提供先は元の確定情報を使い、呼び出し元は選び直せない。既存の `/starts/dispatch` と同じ一回限りの予約と起動前検査を通す。受付・予約は再利用の成功ではない。元の実行を Runner が確認できなければ起動しない。
 
 ### Project review and result observations
 

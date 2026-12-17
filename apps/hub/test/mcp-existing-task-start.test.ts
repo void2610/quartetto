@@ -15,7 +15,7 @@ it("starts one exact owned existing task and rejects foreign, REST, stale and re
     start_client_id: "existing-allowed",
     task_write_projects: ["quartetto", "game"],
     existing_task_start_projects: ["quartetto"],
-    run_permissions: ["read"],
+    run_permissions: ["read", "reuse"],
   };
   const config = {
     issuer,
@@ -41,7 +41,7 @@ it("starts one exact owned existing task and rejects foreign, REST, stale and re
     ]),
   };
   const scope =
-    "quartetto:read quartetto:start quartetto:task-write quartetto:run:read quartetto:project:quartetto quartetto:project:game";
+    "quartetto:read quartetto:start quartetto:task-write quartetto:run:read quartetto:run:reuse quartetto:project:quartetto quartetto:project:game";
   const sign = (sub = "owner", attach = true) =>
     new SignJWT({
       sub,
@@ -179,6 +179,104 @@ it("starts one exact owned existing task and rejects foreign, REST, stale and re
       lease_id: run?.lease_id,
       version: run?.version,
     });
+
+    const firstSource = await create("source-created");
+    await tool(submit, payload(firstSource, "source-created", "reuse-source"));
+    await relay("poll");
+    const source = await externalStartId("existing-allowed", "reuse-source");
+    const sourceRun = (await relay(`${source}/claim`, {})).start;
+    if (!sourceRun) throw new Error("source reservation missing");
+    expect(sourceRun.task_id).toBe(firstSource.task_id);
+    const dest = await create("reuse-created");
+    const reuse = "reuse_worker_run";
+    const from = {
+      ...payload(dest, "reuse-created", "reuse-target"),
+      source_request_id: "reuse-source",
+      source_lease_id: sourceRun.lease_id,
+      source_version: sourceRun.version,
+    };
+    expect((await tool(reuse, from)).error?.data?.code).toBe("stale_base");
+    await relay(`${source}/report`, {
+      status: "finished",
+      lease_id: sourceRun.lease_id,
+      version: sourceRun.version,
+      result: { status: "done", lease_id: sourceRun.lease_id, task_id: sourceRun.task_id },
+    });
+    const seen = (
+      await tool("get_worker_run", { project_id: "quartetto", request_id: "reuse-source" })
+    ).result.structuredContent as { status: string; version?: number };
+    expect(seen.status).toBe("finished");
+    const exact = { ...from, source_version: seen.version };
+    expect((await tool(reuse, { ...exact, source_lease_id: "unrelated" })).error?.data?.code).toBe(
+      "stale_base",
+    );
+    expect(
+      (
+        await tool(reuse, {
+          ...exact,
+          task_id: firstSource.task_id,
+          creation_request_id: "source-created",
+        })
+      ).error?.data?.code,
+    ).toBe("stale_base");
+    expect((await tool(reuse, exact, other)).error?.data?.code).toBe("not_found");
+    const foreignDest = (
+      await tool(
+        "create_task",
+        {
+          project_id: "quartetto",
+          request_id: "foreign-created",
+          title: "元の題名",
+        },
+        other,
+      )
+    ).result.structuredContent;
+    expect(
+      (
+        await tool(
+          reuse,
+          {
+            ...exact,
+            ...payload(foreignDest, "foreign-created", "foreign-source"),
+          },
+          other,
+        )
+      ).error?.data?.code,
+    ).toBe("not_found");
+
+    expect((await tool(reuse, exact)).result.structuredContent.status).toBe("pending");
+    expect((await tool(reuse, exact)).result.structuredContent.status).toBe("pending");
+    await relay("poll");
+    const targetKey = await externalStartId("existing-allowed", "reuse-target");
+    const next = (await relay(`${targetKey}/claim`, {})).start;
+    expect(next).toMatchObject({
+      task_id: dest.task_id,
+      previous: {
+        request_id: source,
+        task_id: firstSource.task_id,
+        lease_id: sourceRun.lease_id,
+      },
+    });
+    await relay(`${targetKey}/report`, {
+      status: "failed",
+      reason: "fixture",
+      lease_id: next?.lease_id,
+      version: next?.version,
+    });
+    const noMore = await create("reuse-duplicate-created");
+    expect(
+      (
+        await tool(reuse, {
+          ...exact,
+          ...payload(noMore, "reuse-duplicate-created", "reuse-duplicate"),
+        })
+      ).result.structuredContent.status,
+    ).toBe("pending");
+    await relay("poll");
+    expect(
+      (await tool("get_worker_start", { project_id: "quartetto", request_id: "reuse-duplicate" }))
+        .result.structuredContent.status,
+    ).toBe("refused");
 
     const stale = await create("stale-created");
     await tool(submit, payload(stale, "stale-created", "stale"));

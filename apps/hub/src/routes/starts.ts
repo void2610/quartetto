@@ -3,7 +3,11 @@ import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
 import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
-import { canInterruptRunner, validRunnerTarget } from "@quartetto/core/pure/worker-target";
+import {
+  canInterruptRunner,
+  runnerProfile,
+  validRunnerTarget,
+} from "@quartetto/core/pure/worker-target";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -156,6 +160,9 @@ interface ExistingTaskBinding {
   principal_id: string;
   expected_updated_at: string;
   expires_at: number;
+  source_request_id?: string | null;
+  source_lease_id?: string | null;
+  source_version?: number | null;
 }
 
 async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind: string) {
@@ -167,6 +174,7 @@ async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind:
     binding.expires_at <= Date.now() ||
     !owner ||
     owner.start_client_id !== binding.client_id ||
+    (binding.source_request_id && !owner.run_permissions?.includes("reuse")) ||
     !owner.projects.includes(binding.project_id) ||
     !owner.existing_task_start_projects?.includes(binding.project_id) ||
     !isRunnerKind(kind) ||
@@ -174,6 +182,42 @@ async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind:
   )
     return "existing_task_start_not_permitted";
   return null;
+}
+
+async function reusableSource(
+  env: Env,
+  client: ExternalClient,
+  binding: ExistingTaskBinding,
+  kind: string,
+) {
+  if (!binding.source_request_id || !binding.source_lease_id || binding.source_version == null)
+    throw notFound("start");
+  const source = await ownedExternalRun(
+    env,
+    client,
+    binding.principal_id,
+    binding.source_request_id,
+    binding.project_id,
+  );
+  const placement = await env.DB.prepare(
+    "SELECT agent_id,provider_id,host_id FROM leases WHERE id=? AND status='released'",
+  )
+    .bind(binding.source_lease_id)
+    .first<{ agent_id: string; provider_id: string | null; host_id: string | null }>();
+  if (
+    source.version !== binding.source_version ||
+    source.lease_id !== binding.source_lease_id ||
+    source.task_id === binding.task_id ||
+    source.kind !== kind ||
+    source.status !== "finished" ||
+    source.result?.status !== "done" ||
+    !placement ||
+    !source.host_id ||
+    source.external_ref?.organizer ||
+    !runnerProfile(source.kind)?.reuse
+  )
+    throw new ApiError("stale_base", "完了・返却済みの同じ担当の別タスクにだけ引き継げます");
+  return { source, placement };
 }
 
 async function register(
@@ -188,10 +232,19 @@ async function register(
   if (!origin && key.startsWith("external-"))
     throw new ApiError("validation_failed", "external- は外部受付の内部 ID に予約されています");
   // 外部からの依頼には、人間の発言の代わりに設定された許可で受けたことを残す。
-  const body = JSON.stringify(origin ? { ...input, origin } : input);
+  const brief = origin
+    ? {
+        ...input,
+        origin,
+        ...(binding?.source_lease_id ? { from_lease_id: binding.source_lease_id } : {}),
+      }
+    : input;
+  const body = JSON.stringify(brief);
   const existing = (row: Row) => {
     if (
-      row.input !== body ||
+      (binding?.source_request_id
+        ? JSON.stringify({ ...JSON.parse(row.input), provider_id: undefined }) !== body
+        : row.input !== body) ||
       (binding && row.task_id !== binding.task_id) ||
       !visibleTo(row, requester)
     )
@@ -216,6 +269,69 @@ async function register(
       "validation_failed",
       "依頼元の人間の発言を human_message_id に指定してください",
     );
+  if (binding?.source_request_id) {
+    const client = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).find(
+      (entry) => entry.id === binding.client_id,
+    );
+    if (!client) throw notFound("start");
+    const { source, placement } = await reusableSource(
+      env,
+      client,
+      binding,
+      input.kind ?? DEFAULT_RUNNER_KIND,
+    );
+    const hosts = await readyRunners(env, input.project_id);
+    const candidates = await computeCandidates(
+      db,
+      projectDefaultRequires(input.project_id, project.config),
+      input.project_id,
+      hosts,
+    );
+    const target = candidates.find(
+      (c) =>
+        c.available &&
+        c.agent_id === placement.agent_id &&
+        c.host_id === placement.host_id &&
+        c.provider_id === placement.provider_id &&
+        c.kind === source.kind &&
+        runnerHostFor(hosts, c) === source.host_id,
+    );
+    if (!target || !source.host_id || binding.source_version == null)
+      throw new ApiError("stale_base", "元の担当・提供先・Runner が利用できません");
+    await assertStartAllowed(db, sharesConductorPool(target), input.claude_reason);
+    const reserved = await tryAcquire(
+      db,
+      generateId("lease"),
+      { agentId: placement.agent_id, hostId: placement.host_id, providerId: placement.provider_id },
+      input.project_id,
+      binding.task_id,
+      {
+        requestId: key,
+        host: source.host_id,
+        requester: requester ?? undefined,
+        input: {
+          ...brief,
+          kind: source.kind,
+          provider_id: placement.provider_id ?? undefined,
+          from_lease_id: binding.source_lease_id ?? undefined,
+        },
+        reuseFence: {
+          sourceVersion: binding.source_version,
+          targetUpdatedAt: binding.expected_updated_at,
+        },
+      },
+    );
+    const stored = await find(db, key);
+    if (
+      !stored ||
+      (!reserved &&
+        (stored.task_id !== binding.task_id ||
+          stored.previous_lease_id !== binding.source_lease_id ||
+          stored.requester !== requester))
+    )
+      throw new ApiError("stale_base", "引き継ぎ元か作業先の状態が変わりました");
+    return view(stored);
+  }
   await assertStartAllowed(
     db,
     await requiresSharedPool(db, input.kind ?? DEFAULT_RUNNER_KIND, input.provider_id),
@@ -370,7 +486,15 @@ export async function submitExternalStart(
   client: ExternalClient,
   body: unknown,
   mcpOwner?: string,
-  binding?: Pick<ExistingTaskBinding, "task_id" | "expected_updated_at" | "expires_at">,
+  binding?: Pick<
+    ExistingTaskBinding,
+    | "task_id"
+    | "expected_updated_at"
+    | "expires_at"
+    | "source_request_id"
+    | "source_lease_id"
+    | "source_version"
+  >,
 ) {
   const input = parseExternalInput(body);
   const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
@@ -385,12 +509,26 @@ export async function submitExternalStart(
     .bind(client.id, input.request_id, serialized, at, at, mcpOwner ?? null);
   if (binding && mcpOwner) {
     const run = await externalStartId(client.id, input.request_id);
+    if (binding.source_request_id)
+      await reusableSource(
+        env,
+        client,
+        {
+          ...binding,
+          run_id: run,
+          client_id: client.id,
+          request_id: input.request_id,
+          project_id: input.project_id,
+          principal_id: mcpOwner,
+        },
+        input.kind ?? DEFAULT_RUNNER_KIND,
+      );
     await db.batch([
       insert,
       db
         .prepare(
-          `INSERT INTO mcp_existing_task_starts(run_id,client_id,request_id,task_id,project_id,principal_id,expected_updated_at,expires_at)
-       SELECT ?,?,?,?,?,?,?,? WHERE changes()=1`,
+          `INSERT INTO mcp_existing_task_starts(run_id,client_id,request_id,task_id,project_id,principal_id,expected_updated_at,expires_at,source_request_id,source_lease_id,source_version)
+       SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE changes()=1`,
         )
         .bind(
           run,
@@ -401,18 +539,24 @@ export async function submitExternalStart(
           mcpOwner,
           binding.expected_updated_at,
           binding.expires_at,
+          binding.source_request_id ?? null,
+          binding.source_lease_id ?? null,
+          binding.source_version ?? null,
         ),
     ]);
     const stored = await db
       .prepare(
-        "SELECT task_id,expected_updated_at,principal_id FROM mcp_existing_task_starts WHERE run_id=?",
+        "SELECT task_id,expected_updated_at,principal_id,source_request_id,source_lease_id,source_version FROM mcp_existing_task_starts WHERE run_id=?",
       )
       .bind(run)
       .first<ExistingTaskBinding>();
     if (
       stored?.principal_id !== mcpOwner ||
       stored.task_id !== binding.task_id ||
-      stored.expected_updated_at !== binding.expected_updated_at
+      stored.expected_updated_at !== binding.expected_updated_at ||
+      stored.source_request_id !== (binding.source_request_id ?? null) ||
+      stored.source_lease_id !== (binding.source_lease_id ?? null) ||
+      stored.source_version !== (binding.source_version ?? null)
     )
       throw new ApiError("already_exists", "既存タスクの起動依頼 ID が一致しません");
   } else {
@@ -593,9 +737,14 @@ async function claim(
       return reject("existing_task_start_not_permitted");
     const stillOpen = await db
       .prepare(
-        "SELECT 1 FROM tasks t WHERE id=? AND project_id=? AND updated_at=? AND status='open' AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.task_id=t.id AND l.status='active')",
+        "SELECT 1 FROM tasks t WHERE id=? AND project_id=? AND updated_at=? AND status='open' AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.task_id=t.id AND l.status='active' AND l.id IS NOT ?)",
       )
-      .bind(binding.task_id, binding.project_id, binding.expected_updated_at)
+      .bind(
+        binding.task_id,
+        binding.project_id,
+        binding.expected_updated_at,
+        binding.source_request_id ? row.lease_id : null,
+      )
       .first();
     if (!stillOpen) return reject("task_changed");
   }
@@ -632,10 +781,21 @@ async function claim(
       WHERE request_id=? AND host_id=? AND lease_id=? AND status='queued' AND version=?
       AND EXISTS(SELECT 1 FROM leases l JOIN tasks t ON l.task_id=t.id JOIN projects p ON t.project_id=p.id
         WHERE l.id=worker_starts.lease_id AND l.status='active' AND t.id=worker_starts.task_id
-        AND t.status NOT IN ('done','cancelled') AND p.status!='archived' AND p.id=l.project_id)`)
+        AND t.status NOT IN ('done','cancelled') AND p.status!='archived' AND p.id=l.project_id)
+      AND NOT EXISTS (
+        SELECT 1 FROM mcp_existing_task_starts b WHERE b.run_id=worker_starts.request_id
+        AND (b.expires_at<=unixepoch('subsec')*1000 OR NOT EXISTS (
+          SELECT 1 FROM tasks t JOIN worker_starts source ON source.lease_id=b.source_lease_id
+          JOIN leases old ON old.id=source.lease_id AND old.status='released'
+          WHERE t.id=b.task_id AND t.id=worker_starts.task_id AND t.project_id=b.project_id
+          AND t.status='open' AND t.updated_at=b.expected_updated_at
+          AND source.version=b.source_version AND source.status='finished'
+          AND source.lease_id=worker_starts.previous_lease_id AND source.host_id=worker_starts.host_id
+          AND old.project_id=b.project_id)))`)
       .bind(now(), key, host, row.lease_id, row.version)
       .run();
     if (!taken.meta.changes) return null;
+    if (binding?.source_request_id) await recomputeTaskState(env, row.task_id);
     const start = view(await find(db, key));
     if (!row.previous_lease_id) return start;
     const previous = await db

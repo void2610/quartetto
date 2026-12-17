@@ -5,11 +5,11 @@ import type { Env } from "./env.js";
 import { publicHttpsUrl } from "./mcp-event-transport.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
-export const runPermission = z.enum(["read", "instruct", "control"]);
+export const runPermission = z.enum(["read", "instruct", "control", "reuse"]);
 const projectGrant = z.object({
   projects: z.array(id).min(1).max(50),
   start_client_id: id.optional(),
-  run_permissions: z.array(runPermission).max(3).optional(),
+  run_permissions: z.array(runPermission).max(4).optional(),
   existing_task_start_projects: z.array(id).min(1).max(50).optional(),
   task_write_projects: z.array(id).min(1).max(50).optional(),
   review_read_projects: z.array(id).min(1).max(50).optional(),
