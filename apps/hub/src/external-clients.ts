@@ -20,23 +20,59 @@ const clients = z
   );
 export type ExternalClient = z.infer<typeof client>;
 
-export function externalClients(raw: string | undefined): ExternalClient[] {
+function primaryClients(raw: string | undefined): ExternalClient[] | null {
   try {
     const parsed = clients.safeParse(JSON.parse(raw ?? "[]"));
-    return parsed.success ? parsed.data : [];
+    return parsed.success ? parsed.data : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
+const ephemeralClient = client
+  .extend({
+    issued_at: z.string().datetime(),
+    projects: client.shape.projects.length(1),
+    kinds: client.shape.kinds.length(1),
+  })
+  .refine(({ issued_at, expires_at }) => {
+    const duration = Date.parse(expires_at) - Date.parse(issued_at);
+    return duration > 0 && duration <= 30 * 60 * 1000;
+  });
+
+export function clientsWithEphemeral(
+  primary: string | undefined,
+  ephemeral: string | undefined,
+  now = Date.now(),
+): ExternalClient[] {
+  const existing = primaryClients(primary);
+  // If the long-lived configuration itself is invalid, fail closed as before.
+  if (!existing) return [];
+  if (!ephemeral) return existing;
+  let parsed: z.infer<typeof ephemeralClient>;
+  try {
+    parsed = ephemeralClient.parse(JSON.parse(ephemeral));
+  } catch {
+    return existing;
+  }
+  if (
+    Date.parse(parsed.issued_at) > now ||
+    Date.parse(parsed.expires_at) <= now ||
+    existing.some((p) => p.id === parsed.id || equalHex(p.token_sha256, parsed.token_sha256))
+  )
+    return existing;
+  const { issued_at: _issuedAt, ...grant } = parsed;
+  return [...existing, grant];
+}
+
 export async function authenticateExternalClient(
-  raw: string | undefined,
+  entries: readonly ExternalClient[],
   header: string | undefined,
 ) {
   const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
   if (!token) return undefined;
   const hash = await sha256Hex(token);
-  return externalClients(raw).find((entry) => equalHex(hash, entry.token_sha256));
+  return entries.find((entry) => equalHex(hash, entry.token_sha256));
 }
 
 export function externalRefusal(

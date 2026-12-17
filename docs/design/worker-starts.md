@@ -54,6 +54,12 @@ Hub の `EXTERNAL_START_CLIENTS` は次の項目を備えた JSON 配列。 `./q
 | `kinds` | 許可する Worker の種類の配列 |
 | `expires_at` | 許可の終了時刻（UTC の ISO 8601） |
 
+一次的に 1 組のプロジェクトと Worker だけを許可する場合は、別のシークレット
+`EXTERNAL_START_CLIENTS_EPHEMERAL` に配列でなく 1 件のオブジェクトを置く。
+上の項目に `issued_at` (UTC の ISO 8601) を足し、有効期間は開始から最大 30 分。
+既存許可と ID または鍵のダイジェストが重複するもの、期間外、書式の誤りは無視する。
+元の許可の値を書き換える必要はなく、受付と起動前の照合はどちらにも同じように行う。
+
 クライアントは専用鍵を `Authorization: Bearer <鍵>` に付けて `POST /v1/external/starts` に送る。本文の JSON は通常の `POST /v1/starts` と同じだが、`request_id` はクライアント内で一意にし、`human_message_id` は書かない。許可された依頼だけを Hub が内部の D1 受付箱に登録する（202）。同じクライアント・ID・本文の再送は同じ依頼を返し、本文が異なれば 409 を返す。
 
 Hub は Runner の取得時と定期処理で受付を処理し、その時点でも許可されているものだけを起動依頼に移す。起動依頼には `origin: "external"`、イベント `start.external` にはクライアント ID を残す。クライアント自身の有効な鍵で `GET /v1/external/starts/:request_id` を使うと、そのクライアントに所属し、現在の許可にも合う依頼の受付状態・Worker の状態だけを取得できる。一覧取得、一般の起動・制御 API、許可設定へのアクセスはできない。

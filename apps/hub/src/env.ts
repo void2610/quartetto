@@ -11,6 +11,7 @@ export interface Env {
   START_REQUEST_TOKEN?: string;
   /** 外部起動クライアントごとの資格情報ダイジェスト、許可範囲と期限 */
   EXTERNAL_START_CLIENTS?: string;
+  EXTERNAL_START_CLIENTS_EPHEMERAL?: string;
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
