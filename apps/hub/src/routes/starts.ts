@@ -30,6 +30,7 @@ import {
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { hasHumanOrigin } from "../worker-admission.js";
+import { readApprovalObservation, recordApprovalObservation } from "../worker-approvals.js";
 import {
   assertStartAllowed,
   checkBrief,
@@ -347,11 +348,14 @@ export async function externalStartStatus(
   const start =
     row.status === "accepted" ? await find(env.DB, await externalStartId(client.id, key)) : null;
   const owned = start?.requester === externalOwner(client.id) ? start : null;
+  const approval =
+    owned?.status === "held" ? await readApprovalObservation(env.DB, owned.request_id) : null;
   return {
     request_id: key,
     status: row.status,
     reason: row.reason,
     worker_status: owned?.status ?? null,
+    ...(approval ? { pending_approval: approval } : {}),
     task_id: owned?.task_id ?? null,
   };
 }
@@ -670,6 +674,7 @@ async function record(
   );
   const results = await db.batch([
     ...progress,
+    ...recordApprovalObservation(db, condition, params, row, key, previous.kind, update, ts),
     db
       .prepare(
         `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=?,activity_text=?,last_activity_at=? WHERE id=? AND ${condition}`,
