@@ -29,7 +29,14 @@ beforeAll(async () => {
   env.MCP_EVENTS_ENCRYPTION_KEY = key;
 });
 
-function transport(options: { challenge?: "fail" | "redirect"; eventStatuses?: number[] } = {}) {
+function transport(
+  options: {
+    challenge?: "fail" | "redirect" | "oversize";
+    eventStatuses?: number[];
+    signingKeys?: string[];
+    blockedBody?: boolean;
+  } = {},
+) {
   const bodies: Record<string, unknown>[] = [];
   let checks = 0;
   const fetch = (async (target, init) => {
@@ -38,22 +45,33 @@ function transport(options: { challenge?: "fail" | "redirect"; eventStatuses?: n
     const headers = new Headers(init?.headers);
     expect(headers.get("X-MCP-Subscription-Id")).toMatch(/^sub_[a-f0-9]{64}$/);
     const raw = String(init?.body);
-    const mac = createHmac("sha256", Buffer.from(verificationKey, "base64"))
-      .update(`${headers.get("webhook-id")}.${headers.get("webhook-timestamp")}.${raw}`)
-      .digest("base64");
-    expect(headers.get("webhook-signature")).toBe(`v1,${mac}`);
+    expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(262_144);
     const data = JSON.parse(raw);
+    const signatures = (options.signingKeys ?? [verificationKey])
+      .map((base64) =>
+        createHmac("sha256", Buffer.from(base64, "base64"))
+          .update(`${headers.get("webhook-id")}.${headers.get("webhook-timestamp")}.${raw}`)
+          .digest("base64"),
+      )
+      .map((mac) => `v1,${mac}`);
+    expect(headers.get("webhook-signature")).toBe(signatures.join(" "));
     if (data.type === "verification") {
       checks++;
       if (options.challenge === "redirect")
         return new Response(null, { status: 302, headers: { Location: "https://example.com" } });
       return Response.json({
         challenge: options.challenge === "fail" ? "different" : data.challenge,
+        ...(options.challenge === "oversize" ? { padding: "x".repeat(4096) } : {}),
       });
     }
     expect(headers.get("webhook-id")).toBe(data.eventId);
     bodies.push(data);
-    return new Response(null, { status: options.eventStatuses?.[bodies.length - 1] ?? 204 });
+    return new Response(
+      options.blockedBody ? new ReadableStream({ cancel: () => new Promise(() => {}) }) : null,
+      {
+        status: options.eventStatuses?.[bodies.length - 1] ?? (options.blockedBody ? 202 : 204),
+      },
+    );
   }) as typeof globalThis.fetch;
   return {
     fetch,
@@ -130,6 +148,10 @@ it("scopes subscriptions and verifies the callback before encrypted storage", as
     (await add("quartetto", undefined, transport({ challenge: "redirect" }).fetch)).error?.data
       ?.reason,
   ).toBe("callback_http_error");
+  expect(
+    (await add("quartetto", undefined, transport({ challenge: "oversize" }).fetch)).error?.data
+      ?.reason,
+  ).toBe("challenge_failed");
   const first = await add("quartetto");
   expect(first.result.id).toMatch(/^sub_[a-f0-9]{64}$/);
   expect((await add("quartetto")).result.id).toBe(first.result.id);
@@ -173,15 +195,23 @@ it("delivers only authoritative completion; persists stable ID and retries exact
     .run();
   await deliverMcpEvents(env, mock.fetch);
   expect(mock.bodies).toEqual([]);
-  await close(target.body.id, "done");
-  await close(target.body.id, "done");
+  const immediate: Promise<void>[] = [];
+  env.scheduleTaskEvent = (taskId, occurredAt) => {
+    immediate.push(deliverMcpEvents(env, mock.fetch, { taskId, occurredAt }));
+  };
+  try {
+    await close(target.body.id, "done");
+    expect(immediate).toHaveLength(1);
+    await Promise.all([...immediate, deliverMcpEvents(env, mock.fetch)]);
+  } finally {
+    env.scheduleTaskEvent = undefined;
+  }
   const read = () =>
     env.DB.prepare("SELECT status,attempts,response_code FROM mcp_event_deliveries").first<{
       status: string;
       attempts: number;
       response_code: number;
     }>();
-  await Promise.all([deliverMcpEvents(env, mock.fetch), deliverMcpEvents(env, mock.fetch)]);
   expect(await read()).toEqual({ status: "pending", attempts: 1, response_code: 503 });
   expect(mock.bodies).toHaveLength(1);
   expect(mock.bodies[0]).toMatchObject({
@@ -239,6 +269,54 @@ it("delivers only authoritative completion; persists stable ID and retries exact
   expect(mock.bodies).toHaveLength(2);
 });
 
+it("rotates verified signing keys with limited overlap and accepts without consuming the callback body", async () => {
+  const nextKey = Buffer.alloc(32, 8).toString("base64");
+  const create = subscribe("task.completed");
+  const original = await rpc("events/subscribe", create, transport().fetch);
+  const refresh = {
+    ...create,
+    delivery: { ...create.delivery, secret: `whsec_${nextKey}` },
+  };
+  const next = transport({ signingKeys: [nextKey] });
+  expect((await rpc("events/subscribe", refresh, next.fetch)).result.id).toBe(original.result.id);
+  expect(next.checks).toBe(1);
+  expect((await rpc("events/subscribe", refresh, next.fetch)).result.id).toBe(original.result.id);
+  expect(next.checks).toBe(1);
+
+  const task = (await call("tasks", { project_id: "quartetto", title: "key rotation" })).body.id;
+  const finish = async () => {
+    const occurredAt = new Date().toISOString();
+    await writeTask(env, (write) =>
+      write({ kind: "status", id: task, status: "done", updatedAt: occurredAt }),
+    );
+    return { taskId: task, occurredAt };
+  };
+  const both = transport({ signingKeys: [nextKey, verificationKey], blockedBody: true });
+  await deliverMcpEvents(env, both.fetch, await finish());
+  expect(both.bodies).toHaveLength(1);
+  expect(
+    await env.DB.prepare(
+      "SELECT status, response_code FROM mcp_event_deliveries WHERE subscription_id=?",
+    )
+      .bind(original.result.id)
+      .first(),
+  ).toEqual({ status: "accepted", response_code: 202 });
+
+  await env.DB.prepare("UPDATE mcp_event_subscriptions SET previous_secret_until=0 WHERE id=?")
+    .bind(original.result.id)
+    .run();
+  await writeTask(env, (write) =>
+    write({ kind: "status", id: task, status: "open", updatedAt: new Date().toISOString() }),
+  );
+  await deliverMcpEvents(env, next.fetch, await finish());
+  expect(next.bodies).toHaveLength(1);
+  await rpc(
+    "events/unsubscribe",
+    { ...create, delivery: { mode: "webhook", url }, cursor: undefined },
+    next.fetch,
+  );
+});
+
 it("emits one stall after continuous positive samples in owned runner reports, not mere silence", async () => {
   const mock = transport();
   expect(
@@ -274,6 +352,8 @@ it("emits one stall after continuous positive samples in owned runner reports, n
     env.DB.prepare(
       "SELECT count(*) AS n FROM mcp_task_events WHERE event_name='task.stalled'",
     ).first("n");
+  const wake = vi.fn<NonNullable<typeof env.scheduleTaskEvent>>();
+  env.scheduleTaskEvent = wake;
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     expect(await report(false)).toBe(200);
@@ -290,10 +370,13 @@ it("emits one stall after continuous positive samples in owned runner reports, n
       expect(await report(true)).toBe(200);
     }
     expect(await stalled()).toBe(1);
+    expect(wake).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
+    env.scheduleTaskEvent = undefined;
   }
-  await deliverMcpEvents(env, mock.fetch);
+  const [taskId, occurredAt] = wake.mock.calls[0] ?? ["", ""];
+  await deliverMcpEvents(env, mock.fetch, { taskId, occurredAt });
   expect(mock.bodies).toEqual([
     expect.objectContaining({
       name: "task.stalled",

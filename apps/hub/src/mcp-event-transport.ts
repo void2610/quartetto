@@ -75,19 +75,25 @@ export async function signedCallback(
   eventId: string,
   body: string,
   transport: typeof fetch,
+  previousSecret?: string,
 ): Promise<Response> {
   const url = callbackTarget(target);
   if (!url) throw new Error("Callback origin not allowed");
   const at = String(Math.floor(Date.now() / 1000));
-  const key = await crypto.subtle.importKey(
-    "raw",
-    callbackSecret(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const mac = new Uint8Array(
-    await crypto.subtle.sign("HMAC", key, bytes.encode(`${eventId}.${at}.${body}`)),
+  const message = bytes.encode(`${eventId}.${at}.${body}`);
+  async function signature(raw: string) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      callbackSecret(raw),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, message));
+    return `v1,${btoa(String.fromCharCode(...mac))}`;
+  }
+  const signatures = await Promise.all(
+    (previousSecret ? [secret, previousSecret] : [secret]).map(signature),
   );
   return transport(url.href, {
     method: "POST",
@@ -97,7 +103,7 @@ export async function signedCallback(
       "Content-Type": "application/json",
       "webhook-id": eventId,
       "webhook-timestamp": at,
-      "webhook-signature": `v1,${btoa(String.fromCharCode(...mac))}`,
+      "webhook-signature": signatures.join(" "),
       "X-MCP-Subscription-Id": subscriptionId,
     },
     body,

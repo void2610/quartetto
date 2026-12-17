@@ -179,12 +179,19 @@ async function createSubscription(
     if (reason) throw new RpcError(-32015, "Callback verification failed", { reason });
     checkedAt = Date.now();
   }
-  const expires = Date.now() + Math.min(input.ttlMs ?? maxTtl, maxTtl);
+  const refreshAt = Date.now();
+  const expires = refreshAt + Math.min(input.ttlMs ?? maxTtl, maxTtl);
   const encrypted = await encryptCallbackSecret(input.delivery.secret, master, subscriptionId);
   await env.DB.prepare(
     `INSERT INTO mcp_event_subscriptions
       (id,principal_id,project_id,event_name,target,secret_ciphertext,secret_digest,verified_at,expires_at)
       VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+      previous_secret_ciphertext=CASE
+        WHEN secret_digest<>excluded.secret_digest AND expires_at>? THEN secret_ciphertext
+        WHEN previous_secret_until>? THEN previous_secret_ciphertext ELSE NULL END,
+      previous_secret_until=CASE
+        WHEN secret_digest<>excluded.secret_digest AND expires_at>? THEN ?
+        WHEN previous_secret_until>? THEN previous_secret_until ELSE NULL END,
       secret_ciphertext=excluded.secret_ciphertext,secret_digest=excluded.secret_digest,
       verified_at=excluded.verified_at,expires_at=excluded.expires_at`,
   )
@@ -198,6 +205,11 @@ async function createSubscription(
       digest,
       checkedAt,
       expires,
+      refreshAt,
+      refreshAt,
+      refreshAt,
+      Math.min(expires, refreshAt + 5 * 60_000),
+      refreshAt,
     )
     .run();
   return {
@@ -463,41 +475,57 @@ type Delivery = {
   principal_id: string;
   target: string;
   secret_ciphertext: string;
+  previous_secret_ciphertext: string | null;
 };
 
-export async function deliverMcpEvents(env: Env, transport: typeof fetch = fetch) {
+export async function deliverMcpEvents(
+  env: Env,
+  transport: typeof fetch = fetch,
+  immediate?: { taskId: string; occurredAt: string },
+) {
   const master = env.MCP_EVENTS_ENCRYPTION_KEY;
   if (!master || !env.MCP_EVENTS_CLIENTS) return;
   const owners = new Map(clients(env.MCP_EVENTS_CLIENTS).map((entry) => [entry.id, entry]));
   const at = Date.now();
   if (owners.size === 0) return;
   const db = env.DB;
-  await db.batch([
-    db.prepare("DELETE FROM mcp_task_progress_samples WHERE last_seen<?").bind(at - maxTtl),
-    db.prepare("DELETE FROM mcp_event_subscriptions WHERE expires_at<=?").bind(at),
-    db
-      .prepare("DELETE FROM mcp_task_events WHERE occurred_at<?")
-      .bind(new Date(at - 7 * maxTtl).toISOString()),
-  ]);
+  if (!immediate)
+    await db.batch([
+      db.prepare("DELETE FROM mcp_task_progress_samples WHERE last_seen<?").bind(at - maxTtl),
+      db.prepare("DELETE FROM mcp_event_subscriptions WHERE expires_at<=?").bind(at),
+      db
+        .prepare(
+          "UPDATE mcp_event_subscriptions SET previous_secret_ciphertext=NULL,previous_secret_until=NULL WHERE previous_secret_until<=?",
+        )
+        .bind(at),
+      db
+        .prepare("DELETE FROM mcp_task_events WHERE occurred_at<?")
+        .bind(new Date(at - 7 * maxTtl).toISOString()),
+    ]);
   const claim = crypto.randomUUID();
   await db
     .prepare(
       `UPDATE mcp_event_deliveries SET claim_id=?,due_at=?,attempts=attempts+1
       WHERE (event_id,subscription_id) IN (
         SELECT event_id,subscription_id FROM mcp_event_deliveries
-        WHERE status='pending' AND due_at<=? ORDER BY due_at LIMIT 16
+        WHERE status='pending' AND due_at<=? ${
+          immediate
+            ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE task_id=? AND occurred_at=?)"
+            : ""
+        } ORDER BY due_at LIMIT 16
       )`,
     )
-    .bind(claim, at + 60_000, at)
+    .bind(claim, at + 60_000, at, ...(immediate ? [immediate.taskId, immediate.occurredAt] : []))
     .run();
   const jobs = await db
     .prepare(
       `SELECT d.event_id,d.subscription_id,d.attempts,e.event_name,e.task_id,e.project_id,
-      e.lease_id,e.activity_at,e.occurred_at,s.principal_id,s.target,s.secret_ciphertext
+      e.lease_id,e.activity_at,e.occurred_at,s.principal_id,s.target,s.secret_ciphertext,
+      CASE WHEN s.previous_secret_until>? THEN s.previous_secret_ciphertext END AS previous_secret_ciphertext
       FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
       JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=?`,
     )
-    .bind(claim)
+    .bind(at, claim)
     .all<Delivery>();
   await Promise.all(
     jobs.results.map(async (job) => {
@@ -536,9 +564,16 @@ export async function deliverMcpEvents(env: Env, transport: typeof fetch = fetch
             job.event_id,
             body,
             transport,
+            job.previous_secret_ciphertext
+              ? await decryptCallbackSecret(
+                  job.previous_secret_ciphertext,
+                  master,
+                  job.subscription_id,
+                )
+              : undefined,
           );
           httpCode = response.status;
-          await response.body?.cancel().catch(() => undefined);
+          void response.body?.cancel().catch(() => undefined);
           if (response.ok) result = "accepted";
           else if (response.status >= 500 || [408, 425, 429].includes(response.status))
             result = "pending";

@@ -597,19 +597,18 @@ async function record(
     ? []
     : await retimeInstructions(db, update.lease_id, row.task_id, row.external_ref, ref, ts);
   // 終了報告の再送や古い監視結果で lease を二度返さないよう、出来事も同じ版に対して書く。
+  const progress = mcpTaskProgress(
+    env,
+    condition,
+    params,
+    row,
+    update.status === "running" && update.progress_observation === "confirmed_idle" && !row.control,
+    row.last_activity_at,
+    last,
+    ts,
+  );
   const results = await db.batch([
-    ...mcpTaskProgress(
-      env,
-      condition,
-      params,
-      row,
-      update.status === "running" &&
-        update.progress_observation === "confirmed_idle" &&
-        !row.control,
-      row.last_activity_at,
-      last,
-      ts,
-    ),
+    ...progress,
     db
       .prepare(
         `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=?,activity_text=?,last_activity_at=? WHERE id=? AND ${condition}`,
@@ -675,6 +674,8 @@ async function record(
       ),
   ]);
   if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
+  // Only the batch's event INSERT can request immediate delivery; duplicate/negative observations don't.
+  if (progress.length === 2 && results[1]?.meta.changes) env.scheduleTaskEvent?.(row.task_id, ts);
   if (!onlyActivity) await recomputeTaskState(env, row.task_id);
   if (
     schedule.length ||

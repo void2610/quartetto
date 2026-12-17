@@ -6,6 +6,8 @@ CREATE TABLE mcp_event_subscriptions (
   target TEXT NOT NULL,
   secret_ciphertext TEXT NOT NULL,
   secret_digest TEXT NOT NULL,
+  previous_secret_ciphertext TEXT,
+  previous_secret_until INTEGER,
   verified_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
@@ -23,6 +25,7 @@ CREATE TABLE mcp_task_events (
   occurred_at TEXT NOT NULL,
   UNIQUE(event_name,lease_id,activity_at)
 );
+CREATE INDEX mcp_task_events_task_occurrence ON mcp_task_events(task_id,occurred_at);
 CREATE INDEX mcp_task_events_retention ON mcp_task_events(occurred_at);
 
 CREATE TABLE mcp_event_deliveries (
