@@ -26,7 +26,30 @@ import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
 const maxTtl = 24 * 60 * 60_000;
 const verificationTtl = 30 * 60_000;
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
-const events = ["task.stalled", "task.completed"] as const;
+const events = [
+  "task.stalled",
+  "task.completed",
+  "worker.status",
+  "worker.needs_input",
+  "instruction.status",
+] as const;
+const workerStatuses = [
+  "starting",
+  "running",
+  "held",
+  "needs_input",
+  "usage_limited",
+  "finished",
+  "failed",
+] as const;
+const instructionStatuses = ["delivered", "failed", "unknown"] as const;
+const descriptions: Record<EventName, string> = {
+  "task.stalled": "The owning Runner confirmed a sustained period without progress on a task.",
+  "task.completed": "The Quartetto Hub moved a task into its done state.",
+  "worker.status": "A worker start request changed its persisted lifecycle status.",
+  "worker.needs_input": "The owning Runner reported that input is needed to continue a task.",
+  "instruction.status": "A worker instruction reached a terminal delivery status.",
+};
 type EventName = (typeof events)[number];
 const client = z
   .object({
@@ -119,11 +142,16 @@ const projectSchema = {
 function definitions() {
   return events.map((name) => {
     const stalled = name === "task.stalled";
+    const lifecycle = name.startsWith("worker.") || name === "instruction.status";
+    const instruction = name === "instruction.status";
+    const statuses = instruction
+      ? instructionStatuses
+      : name === "worker.needs_input"
+        ? ["needs_input"]
+        : workerStatuses;
     return {
       name,
-      description: stalled
-        ? "The owning Runner confirmed a sustained period without progress on a task."
-        : "The Quartetto Hub moved a task into its done state.",
+      description: descriptions[name],
       delivery: ["webhook"],
       inputSchema: projectSchema,
       payloadSchema: {
@@ -131,14 +159,19 @@ function definitions() {
         properties: {
           project_id: { type: "string" },
           task_id: { type: "string" },
-          ...(stalled
-            ? {
-                lease_id: { type: "string" },
-                last_progress_at: { type: "string", format: "date-time" },
-              }
-            : {}),
+          ...(stalled || lifecycle ? { lease_id: { type: "string" } } : {}),
+          ...(stalled ? { last_progress_at: { type: "string", format: "date-time" } } : {}),
+          ...(lifecycle ? { status: { type: "string", enum: statuses } } : {}),
+          ...(instruction ? { instruction_seq: { type: "integer", minimum: 1 } } : {}),
         },
-        required: ["project_id", "task_id", ...(stalled ? ["lease_id", "last_progress_at"] : [])],
+        required: [
+          "project_id",
+          "task_id",
+          ...(stalled || lifecycle ? ["lease_id"] : []),
+          ...(stalled ? ["last_progress_at"] : []),
+          ...(lifecycle ? ["status"] : []),
+          ...(instruction ? ["instruction_seq"] : []),
+        ],
         additionalProperties: false,
       },
     };
@@ -548,6 +581,8 @@ type Delivery = {
   lease_id: string | null;
   activity_at: string | null;
   occurred_at: string;
+  lifecycle_status: string | null;
+  instruction_seq: number | null;
   principal_id: string;
   target: string;
   secret_ciphertext: string;
@@ -630,7 +665,7 @@ export async function deliverMcpEvents(
   const jobs = await db
     .prepare(
       `SELECT d.event_id,d.subscription_id,d.attempts,e.event_name,e.task_id,e.project_id,
-      e.lease_id,e.activity_at,e.occurred_at,s.principal_id,s.target,s.secret_ciphertext,
+      e.lease_id,e.activity_at,e.occurred_at,e.lifecycle_status,e.instruction_seq,s.principal_id,s.target,s.secret_ciphertext,
       CASE WHEN s.previous_secret_until>? THEN s.previous_secret_ciphertext END AS previous_secret_ciphertext
       FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
       JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=? AND s.expires_at>?`,
@@ -659,6 +694,12 @@ export async function deliverMcpEvents(
             task_id: job.task_id,
             ...(job.event_name === "task.stalled"
               ? { lease_id: job.lease_id, last_progress_at: job.activity_at }
+              : {}),
+            ...(job.lifecycle_status
+              ? { lease_id: job.lease_id, status: job.lifecycle_status }
+              : {}),
+            ...(job.event_name === "instruction.status"
+              ? { instruction_seq: job.instruction_seq }
               : {}),
           };
           const body = JSON.stringify({

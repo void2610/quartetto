@@ -3,6 +3,7 @@ import type { AuthPrincipal } from "../auth.js";
 import { consoleInboxClient, notifyConsoleView } from "../console-inbox.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
+import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
 import { authorizedRunners, runnerKeyMatches } from "../runner-hosts.js";
 import {
   claimBody,
@@ -84,6 +85,7 @@ export function instructionRoutes() {
     const lease = c.req.param("id");
     await authorizeReceiver(c.env, c.get("principal"), lease, input);
     const item = await recordDelivery(c.env.DB, lease, input);
+    if (item.state !== "sending") await scheduleMcpLifecycle(c.env, item.task_id, item.updated_at);
     await notifyConsoleView(c.env);
     return c.json(item);
   });
