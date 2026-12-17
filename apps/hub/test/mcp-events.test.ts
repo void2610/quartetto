@@ -3,6 +3,7 @@ import { beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
 import { createConsoleService } from "../src/console-service.js";
+import { externalStartId } from "../src/external-clients.js";
 import { fetchHub } from "../src/http.js";
 import { createTaskEventScheduler, deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { scheduled } from "../src/scheduled.js";
@@ -867,6 +868,21 @@ it("MCP writes require their own narrow start grant and share the existing exter
       "pending",
     );
     expect((await call("external/starts", request, alternateKey)).body.status).toBe("pending");
+    const branchRequest = { ...request, request_id: "with-branch", branch: "feat/feature-only" };
+    expect(
+      (await control("submit_worker_start", branchRequest)).result.structuredContent.status,
+    ).toBe("pending");
+    expect((await call("external/starts", branchRequest, alternateKey)).body.status).toBe(
+      "pending",
+    );
+    expect(
+      (await control("submit_worker_start", { ...branchRequest, branch: "feat/different" })).error,
+    ).toMatchObject({ data: { code: "already_exists" } });
+    expect(
+      (await control("submit_worker_start", { ...branchRequest, branch: "feat/../main" })).error
+        ?.code,
+    ).toBe(-32602);
+
     const count = await env.DB.prepare(
       "SELECT count(*) n FROM external_start_inbox WHERE client_id='app-start' AND request_id=?",
     )
@@ -874,6 +890,14 @@ it("MCP writes require their own narrow start grant and share the existing exter
       .first("n");
     expect(count).toBe(1);
     await call(`${runner}poll`, undefined, "relay");
+    const admitted = await env.DB.prepare(
+      `SELECT json_extract(input, '$.branch') AS branch FROM worker_starts
+       WHERE request_id=?`,
+    )
+      .bind(await externalStartId("app-start", branchRequest.request_id))
+      .first("branch");
+    expect(admitted).toBe(branchRequest.branch);
+
     const status = (
       await control("get_worker_start", {
         project_id: "quartetto",

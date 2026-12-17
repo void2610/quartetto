@@ -25,6 +25,7 @@ import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-t
 import { verifyTaskCreationReceipt } from "./mcp-task-write-tools.js";
 import { isTaskWriteTool, taskWriteTools, writeTaskMetadata } from "./mcp-task-write-tools.js";
 import { externalStartStatus, submitExternalStart } from "./routes/starts.js";
+import { workerBranch } from "./worker-branch.js";
 
 const maxTtl = 24 * 60 * 60_000;
 const maxLoopTtl = 7 * maxTtl;
@@ -389,6 +390,12 @@ const startTool = {
       },
       kind: { type: "string" },
       goal: { type: "string" },
+      branch: {
+        type: "string",
+        maxLength: 240,
+        description:
+          "Specify only when the task names its work branch; otherwise use project policy.",
+      },
       acceptance: { type: "array", items: { type: "string" }, minItems: 1 },
     },
     required: ["project_id", "request_id", "kind", "goal", "acceptance"],
@@ -553,6 +560,7 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
         request_id: id,
         kind: id,
         goal: z.string(),
+        branch: workerBranch.optional(),
         acceptance: z.array(z.string()).min(1),
         task_id: id,
         creation_request_id: id,
@@ -615,6 +623,7 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
           request_id: id,
           kind: id,
           goal: z.string(),
+          branch: workerBranch.optional(),
           acceptance: z.array(z.string()).min(1),
         })
         .strict()

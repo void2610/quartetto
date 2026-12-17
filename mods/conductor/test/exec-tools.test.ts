@@ -309,24 +309,27 @@ describe("qt_exec_start (FIX-08)", () => {
     expect(prompts[0]).toContain("QT-PR: none");
   });
 
-  it("direct + worker_push: task で枝を名指ししたときは名指しの枝を使う", async () => {
-    const { caps, prompts } = fakeCapsWithPolicy({
-      branch_policy: { mode: "direct", base: "main", worker_push: "task" },
-    });
-    const out = (await startFixtureWorker(caps, "https://hub.example", {
-      project_id: "demo",
-      agent_id: "ex1",
-      host_id: "mac-a",
-      task_id: "tsk_aaaaaaaaaaaaaaaa",
-      goal: "目的",
-      acceptance: ["条件"],
-      branch: "feat/named",
-    })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
-    expect(out.external_ref?.brief_branch).toBe("feat/named");
-    expect(out.external_ref?.brief_pr).toBe("none");
-    expect(prompts[0]).toContain("QT-BRANCH: feat/named");
-    expect(prompts[0]).toContain("QT-PR: none");
-  });
+  it.each([undefined, "task"] as const)(
+    "direct (worker_push: %s) で枝を名指ししたときは名指しの枝を使う",
+    async (worker_push) => {
+      const { caps, prompts } = fakeCapsWithPolicy({
+        branch_policy: { mode: "direct", base: "main", worker_push },
+      });
+      const out = (await startFixtureWorker(caps, "https://hub.example", {
+        project_id: "demo",
+        agent_id: "ex1",
+        host_id: "mac-a",
+        task_id: "tsk_aaaaaaaaaaaaaaaa",
+        goal: "目的",
+        acceptance: ["条件"],
+        branch: "feat/named",
+      })) as { external_ref?: { brief_branch?: string; brief_pr?: string } };
+      expect(out.external_ref?.brief_branch).toBe("feat/named");
+      expect(out.external_ref?.brief_pr).toBe("none");
+      expect(prompts[0]).toContain("QT-BRANCH: feat/named");
+      expect(prompts[0]).toContain("QT-PR: none");
+    },
+  );
 
   it("direct で base 以外のブランチを明示し、そのタスクの PR がその枝を使っていれば PR の続きにする (QT-PR は open)", async () => {
     const { caps, prompts } = fakeCapsWithPolicy(
