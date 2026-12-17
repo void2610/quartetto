@@ -23,6 +23,7 @@ import {
 import { isHumanDoneText } from "@quartetto/core/pure/deliverable";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "./attachments.js";
 import { now, parseJson, stringifyJson } from "./db/helpers.js";
+import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
 import { humanActionTaskData, registerHumanDoneArtifact, syncHumanWait } from "./task-state.js";
 import { writeTask } from "./task-write.js";
@@ -287,7 +288,12 @@ export async function addConsoleChatMessage(
 }
 
 /** waiting_on が human のタスクを conductor 待ちにし、済んだ human_action を消す。タスクでなければ何もしない */
-async function passBallToConductor(db: D1Database, ref: string, ts: string): Promise<void> {
+async function passBallToConductor(
+  db: D1Database,
+  ref: string,
+  ts: string,
+  scheduleTaskEvent?: Env["scheduleTaskEvent"],
+): Promise<void> {
   const task = await db
     .prepare("SELECT data FROM tasks WHERE id = ?")
     .bind(ref)
@@ -297,7 +303,7 @@ async function passBallToConductor(db: D1Database, ref: string, ts: string): Pro
   if (data.waiting_on !== "human") return;
   const { human_action: _done, ...rest } = data;
   // 知らせは呼び出し側 (postMessage) の notifyInbox が最後に1回出すので、ここでは inbox を渡さない
-  await writeTask({ DB: db }, async (writeRow) => {
+  await writeTask({ DB: db, scheduleTaskEvent }, async (writeRow) => {
     await writeRow({
       kind: "data",
       id: ref,
@@ -357,9 +363,13 @@ export async function putConductorState(
 /** 終了を頼んでから本体が下りるまでに届く heartbeat を、動き出しと取り違えない間 */
 const STOP_SETTLE_MS = 2 * 60_000;
 
-export function messageActions(db: D1Database, notifyInbox?: () => Promise<void>) {
+export function messageActions(
+  db: D1Database,
+  notifyInbox?: () => Promise<void>,
+  scheduleTaskEvent?: Env["scheduleTaskEvent"],
+) {
   // タスクの行の書き込みは writeTask を通す。知らせは各操作の最後の notifyInbox が1回出すので inbox は渡さない
-  const taskEnv = { DB: db };
+  const taskEnv = { DB: db, scheduleTaskEvent };
   const postMessage = async (input: ConsoleMessageCreate): Promise<ConsoleMessage> => {
     const parsed = consoleMessageCreateSchema.parse(input);
     // CN-26: 添付は実バイトで大きさを判定し、1.5MBを超えたら 413 で断る
@@ -410,7 +420,7 @@ export function messageActions(db: D1Database, notifyInbox?: () => Promise<void>
     const replied =
       parsed.action === "go" || (parsed.action === "note" && !isAskAboutText(parsed.text));
     if (replied && parsed.ref) {
-      await passBallToConductor(db, parsed.ref, ts);
+      await passBallToConductor(db, parsed.ref, ts, scheduleTaskEvent);
     }
     if (humanDone && parsed.ref) {
       await registerHumanDoneArtifact(taskEnv, { taskId: parsed.ref, ref: id });

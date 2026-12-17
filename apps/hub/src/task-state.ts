@@ -211,7 +211,7 @@ async function registerHumanDoneArtifactWith(
   });
   // 状態の再計算の知らせは writeWaiting の最後の1回に寄せる (inbox を渡さない)
   if (writeRow) await recomputeTaskStateWith(db, taskId, writeRow);
-  else await recomputeTaskState({ DB: db }, taskId);
+  else await recomputeTaskState({ DB: db, scheduleTaskEvent: env.scheduleTaskEvent }, taskId);
   const row = await db
     .prepare("SELECT * FROM artifacts WHERE id = ?")
     .bind(id)

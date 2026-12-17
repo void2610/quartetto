@@ -493,6 +493,25 @@ type Delivery = {
   previous_secret_ciphertext: string | null;
 };
 
+/** Register targeted outbox delivery in an HTTP or service-binding execution lifetime. */
+export function createTaskEventScheduler(
+  env: Env,
+  ctx: { waitUntil(promise: Promise<unknown>): void },
+): Env["scheduleTaskEvent"] {
+  if (!(env.MCP_EVENTS_CLIENTS || env.MCP_EVENTS_OAUTH) || !env.MCP_EVENTS_ENCRYPTION_KEY)
+    return undefined;
+  return (taskId, occurredAt) => {
+    ctx.waitUntil(
+      deliverMcpEvents(env, fetch, { taskId, occurredAt }).catch((err) => {
+        console.error(
+          "Immediate MCP event delivery failed",
+          err instanceof Error ? err.name : "unknown",
+        );
+      }),
+    );
+  };
+}
+
 export async function deliverMcpEvents(
   env: Env,
   transport: typeof fetch = fetch,

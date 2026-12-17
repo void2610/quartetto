@@ -2,8 +2,9 @@ import { createHmac } from "node:crypto";
 import { beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
+import { createConsoleService } from "../src/console-service.js";
 import { fetchHub } from "../src/http.js";
-import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
+import { createTaskEventScheduler, deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { writeTask } from "../src/task-write.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
@@ -314,6 +315,50 @@ it("the Worker schedules callback work after a real task transition, not an unre
     await rpc(
       "events/unsubscribe",
       { ...installed, delivery: { mode: "webhook", url }, cursor: undefined },
+      mock.fetch,
+    );
+  }
+});
+
+it("also immediately delivers an authoritative human completion through Console RPC", async () => {
+  const mock = transport();
+  const subscription = subscribe("task.completed");
+  await rpc("events/subscribe", subscription, mock.fetch);
+  const { body: task } = await call("tasks", {
+    project_id: "quartetto",
+    title: "human completion",
+    data: {
+      waiting_on: "human",
+      summary: "要約",
+      human_action: "実機で音を聞いてください",
+      why_human: "実機の音は人が耳で聞くしかない",
+      human_where: "browser",
+    },
+  });
+  const waiting: Promise<unknown>[] = [];
+  const service = createConsoleService(env.DB, {
+    scheduleTaskEvent: createTaskEventScheduler(env, {
+      waitUntil(promise) {
+        waiting.push(promise);
+      },
+    }),
+  });
+  vi.stubGlobal("fetch", mock.fetch);
+  try {
+    await service.postMessage({ action: "go", ref: task.id, text: "完了にする" });
+    expect(waiting).toHaveLength(1);
+    await Promise.all(waiting);
+    expect(mock.bodies).toEqual([
+      expect.objectContaining({
+        name: "task.completed",
+        data: { project_id: "quartetto", task_id: task.id },
+      }),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    await rpc(
+      "events/unsubscribe",
+      { ...subscription, delivery: { mode: "webhook", url }, cursor: undefined },
       mock.fetch,
     );
   }

@@ -28,6 +28,7 @@ import { resourceQueries } from "./console-resources.js";
 import { settingsActions } from "./console-settings.js";
 import { taskQueries } from "./console-tasks.js";
 import { addEvent } from "./db/helpers.js";
+import type { Env } from "./env.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
 import { syncHumanWait } from "./task-state.js";
@@ -68,6 +69,7 @@ interface ConsoleOptions {
   notifyInbox?: () => Promise<void>;
   waitInbox?: (timeoutMs: number) => Promise<boolean>;
   conductorPower?: ConductorPowerFn;
+  scheduleTaskEvent?: Env["scheduleTaskEvent"];
 }
 
 // 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
@@ -77,6 +79,7 @@ export function createConsoleService(
     runners = [],
     notifyInbox,
     waitInbox,
+    scheduleTaskEvent,
     conductorPower = async () => ({
       ok: false as const,
       error: "中継の口 (RELAY_HUB) がありません",
@@ -91,7 +94,7 @@ export function createConsoleService(
   );
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
   const { projects, pools, hosts, agents, providers, agent, host } = resourceQueries(db, leasesFor);
-  const { postMessage, unanswer } = messageActions(db, notifyInbox);
+  const { postMessage, unanswer } = messageActions(db, notifyInbox, scheduleTaskEvent);
   const {
     updateProjectLabel,
     reorderProjects,
@@ -179,7 +182,7 @@ export function createConsoleService(
     const task = await getTask(db, id);
     if (task.status !== "cancelled") {
       await addEvent(db, { taskId: task.id }, "task.cancelled", {});
-      await syncHumanWait({ DB: db }, task.id);
+      await syncHumanWait({ DB: db, scheduleTaskEvent }, task.id);
     }
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
