@@ -30,7 +30,7 @@ export async function callRemote(
   return "ccr" in rec && Object.keys(rec).length === 1 ? rec.ccr : out;
 }
 
-/** lease のセッションをアーカイブする。セッションが無ければ null (起動に失敗した lease) */
+/** lease のアーカイブを依頼する。セッションが無ければ null (起動に失敗した lease) */
 export async function archiveLeaseSession(
   caps: Caps,
   lease: LeaseWithContext,
@@ -38,7 +38,7 @@ export async function archiveLeaseSession(
   const id = lease.lease.external_ref?.session_id;
   if (typeof id !== "string" || !id) return null;
   await callRemote(caps, "archive_session", { session_id: id });
-  return `セッションをアーカイブしました (${id})`;
+  return `セッションのアーカイブを依頼しました（反映は未確認） (${id})`;
 }
 
 export interface SessionRow {
