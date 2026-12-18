@@ -95,7 +95,16 @@ op=req["args"][0]
 if op in ("submit","lookup"):
     print(json.dumps(dict(state="running",task_url="https://muse.ai/thread/12345678-abcd")))
 elif op=="status":
-    print(pathlib.Path(${JSON.stringify(observation)}).read_text())
+    obs=pathlib.Path(${JSON.stringify(observation)})
+    if (obs.parent/"stop-requested").exists():
+        print(json.dumps(dict(state="running", busy=False, stop_visible=False, thread_open_items=0)))
+    else:
+        print(obs.read_text())
+elif op=="cancel":
+    pathlib.Path(${JSON.stringify(observation)}).with_name("stop-requested").touch()
+    print(json.dumps(dict(ok=True, clicked=True)))
+elif op=="archive":
+    print(json.dumps(dict(archived=True)))
 else:
     raise ValueError(op)
 `,
@@ -217,6 +226,30 @@ else:
         Date.parse(sub.result?.refreshBefore ?? "") + 40 * 60_000,
       );
       expect(await read()).toEqual(pending);
+
+      // The assigned Runner may close the work before the waiting webhook succeeds.
+      const ongoing = await env.DB.prepare(
+        "SELECT lease_id FROM mcp_task_progress_samples WHERE lease_id=?",
+      )
+        .bind(launch.lease_id)
+        .first();
+      expect(ongoing).not.toBeNull();
+      await conductor("cancel", { lease_id: launch.lease_id });
+      await poll();
+      await poll();
+      expect((await call(`leases/${launch.lease_id}`)).body.status).toBe("released");
+      expect(
+        await env.DB.prepare("SELECT lease_id FROM mcp_task_progress_samples WHERE lease_id=?")
+          .bind(launch.lease_id)
+          .first(),
+      ).toBeNull();
+      expect(await correlate(delivery.eventId)).toMatchObject({
+        attribution: "matched_muse",
+        accepted: 0,
+        pending: 1,
+        surviving_observed_seconds: null,
+      });
+      expect(await read()).toEqual(pending);
       await env.DB.prepare("UPDATE mcp_event_deliveries SET due_at=0 WHERE event_id=?")
         .bind(delivery.eventId)
         .run();
@@ -236,6 +269,7 @@ else:
         attribution: "matched_muse",
         same_progress_events: 1,
         accepted: 1,
+        surviving_observed_seconds: null,
       });
       expect(await correlate("evt_00000000000000000000000000000000")).toBeNull();
       expect(await correlate(delivery.eventId, "sub_unknown")).toBeNull();
