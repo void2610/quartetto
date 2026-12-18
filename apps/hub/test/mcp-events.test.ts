@@ -816,13 +816,23 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     expect(row).toEqual({ status: "held", state: "needs_input", has_sample: 0 });
     expect(await stalled()).toBe(0);
     expect(wake).not.toHaveBeenCalled();
-    vi.setSystemTime(zero + 41 * 60_000);
+    const afterApproval = zero + 41 * 60_000;
+    const firstSeen = () =>
+      env.DB.prepare("SELECT first_seen FROM mcp_task_progress_samples WHERE lease_id=?")
+        .bind(found.lease_id)
+        .first("first_seen");
+    vi.setSystemTime(afterApproval);
     expect(await report(true)).toBe(200);
-    vi.setSystemTime(zero + 42 * 60_000);
-    expect(await report(true)).toBe(200); // a long observation gap restarts the clock
+    vi.setSystemTime(afterApproval + 45_000);
+    expect(await report(true)).toBe(200);
+    expect(await firstSeen()).toBe(afterApproval);
+    const newWindow = afterApproval + 90_001;
+    vi.setSystemTime(newWindow);
+    expect(await report(true)).toBe(200);
+    expect(await firstSeen()).toBe(newWindow); // one millisecond outside the allowance
     expect(await stalled()).toBe(0);
     for (let i = 1; i <= 22; i++) {
-      vi.setSystemTime(zero + 42 * 60_000 + i * 30_000);
+      vi.setSystemTime(newWindow + i * 30_000);
       if (i === 20) {
         // A different registered Runner cannot complete this lease's observation window.
         expect(await report(true, "other")).toBe(403);
@@ -835,7 +845,7 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
         expect(await stalled()).toBe(1);
         expect(wake).toHaveBeenCalledOnce();
         // The write already committed, but the Runner may have lost the HTTP response.
-        vi.setSystemTime(zero + 52 * 60_000 + 5000);
+        vi.setSystemTime(newWindow + 605_000);
         expect(await report(true, "relay", { version: sentVersion })).toBe(409);
         expect(await stalled()).toBe(1);
         expect(wake).toHaveBeenCalledOnce();
@@ -845,8 +855,8 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
           .bind(found.lease_id)
           .first();
         expect(observation).toEqual({
-          first_seen: zero + 42 * 60_000,
-          last_seen: zero + 52 * 60_000,
+          first_seen: newWindow,
+          last_seen: newWindow + 600_000,
         });
       }
     }
