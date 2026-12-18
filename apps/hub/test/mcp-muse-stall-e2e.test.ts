@@ -7,7 +7,7 @@ import { externalStartId } from "../src/external-clients.js";
 import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { env, withRunner } from "./runner-fixture.js";
 
-it("Muse の無応答を連続で観測したときだけ task.stalled を送る", async () => {
+it("Muse の承認待ちと連続無応答を区別し、観測不能では通知しない", async () => {
   const project_id = "quartetto";
   const request_id = "mcp-e2e";
   const args = { project_id, request_id };
@@ -54,6 +54,7 @@ it("Muse の無応答を連続で観測したときだけ task.stalled を送る
   Object.assign(env, authorized, { MCP_STALLED_EVENTS_ENABLED: "1" });
 
   const deliveries: unknown[] = [];
+  const inputs: unknown[] = [];
   const receiver: typeof fetch = async (target, init) => {
     expect(String(target)).toBe(destination);
     const wire = String(init?.body);
@@ -65,7 +66,8 @@ it("Muse の無応答を連続で観測したときだけ task.stalled を送る
     expect(headers.get("webhook-signature")).toBe(`v1,${signature}`);
     if (event.type === "verification") return Response.json({ challenge: event.challenge });
     expect(headers.get("webhook-id")).toBe(event.eventId);
-    deliveries.push(event);
+    if (event.name === "worker.needs_input") inputs.push(event);
+    else deliveries.push(event);
     return new Response(null, { status: 204 });
   };
   const rpc = async (method: string, params: unknown) => {
@@ -98,8 +100,11 @@ it("Muse の無応答を連続で観測したときだけ task.stalled を送る
     },
   };
 
+  const inputSubscription = { ...subscription, name: "worker.needs_input" };
+
   try {
     expect((await rpc("events/subscribe", subscription)).id).toMatch(/^sub_/);
+    expect((await rpc("events/subscribe", inputSubscription)).id).toMatch(/^sub_/);
     const receipts = await Promise.all([
       tool("submit_worker_start", request),
       tool("submit_worker_start", request),
@@ -145,9 +150,11 @@ else:
         await check("unknown", 0);
         await check("unknown", 660);
         expect(deliveries).toEqual([]);
+        expect(inputs).toEqual([]);
         await check("approval", 690);
         await check("approval", 1350);
         expect(deliveries).toEqual([]);
+        expect(inputs).toHaveLength(1);
         await check("idle", 1380);
         await check("idle", 2040);
         expect(deliveries).toEqual([]);
@@ -161,6 +168,12 @@ else:
         await check("idle", 3000);
         expect(deliveries).toHaveLength(1);
         const task = await tool("get_worker_start", args);
+        expect(inputs).toEqual([
+          expect.objectContaining({
+            name: "worker.needs_input",
+            data: expect.objectContaining({ project_id, task_id: task.task_id }),
+          }),
+        ]);
         expect(deliveries).toEqual([
           expect.objectContaining({
             name: "task.stalled",
@@ -173,10 +186,12 @@ else:
     });
   } finally {
     env.EXTERNAL_START_CLIENTS = undefined;
-    await rpc("events/unsubscribe", {
-      name: subscription.name,
-      arguments: subscription.arguments,
-      delivery: { mode: "webhook", url: destination },
-    });
+    for (const item of [subscription, inputSubscription]) {
+      await rpc("events/unsubscribe", {
+        name: item.name,
+        arguments: item.arguments,
+        delivery: { mode: "webhook", url: destination },
+      });
+    }
   }
 }, 100_000);
