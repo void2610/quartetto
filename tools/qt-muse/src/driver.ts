@@ -64,7 +64,7 @@ import {
   sanitizeUrlPath,
   shapeOfBody,
 } from "./record.js";
-import { replyLanded } from "./reply-landed.js";
+import { freshHumanReply, replyLanded } from "./reply-landed.js";
 import { permissionMismatch } from "./runner.js";
 import { MUSE_BASE_URL, SELECTORS } from "./selectors.js";
 import {
@@ -1164,7 +1164,7 @@ export class MuseDriver {
       // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
       const queuedLost = settleQueuedReplies(
         taskUrl,
-        texts,
+        window,
         stop !== null || (threadOpenItems ?? 0) >= 1,
       );
       // 別のサイドチャットの走査は、状態の取り出しのたびにはしない。
@@ -2200,7 +2200,11 @@ export class MuseDriver {
   /** 読み直した会話に送った文が残っているか。VM 接続と履歴の描画に時間がかかることがあるので
    *  2 回読み直して待つ。バブルの素の innerText は content-visibility で画面外が空になるため、
    *  history と同じ読み手 (readRawWindow) で読む (2026-12-12: 残っていた文を残っていないと判定した) */
-  private async persistedAfterReload(page: Page, text: string): Promise<boolean> {
+  private async persistedAfterReload(
+    page: Page,
+    text: string,
+    baseline: readonly string[],
+  ): Promise<boolean> {
     for (let reload = 0; reload < 2; reload++) {
       await page.reload({ waitUntil: "domcontentloaded" });
       const deadline = Date.now() + REPLY_PERSISTED_WAIT_MS;
@@ -2208,8 +2212,7 @@ export class MuseDriver {
         await page.waitForTimeout(1_000);
         const window = await readRawWindow(page).catch(() => null);
         if (!window) continue;
-        const texts = messagesFromWindow(window.order, window.raw).map((m) => m.text);
-        if (replyLanded(texts, text, 20)) return true;
+        if (freshHumanReply(baseline, window, text)) return true;
       }
     }
     return false;
@@ -2247,6 +2250,7 @@ export class MuseDriver {
       page.on("requestfailed", (req) => {
         if (req.method() !== "GET") pendingSends--;
       });
+      const baseline = (await readRawWindow(page)).order;
       await input.click();
       await page.keyboard.insertText(text);
       await page.waitForTimeout(500);
@@ -2255,10 +2259,11 @@ export class MuseDriver {
       const deadline = Date.now() + REPLY_LANDED_TIMEOUT_MS;
       while (Date.now() < deadline) {
         await page.waitForTimeout(1_000);
-        if (replyLanded(await page.locator(SELECTORS.bubbleCss).allInnerTexts(), text)) {
+        const window = await readRawWindow(page).catch(() => null);
+        if (window && freshHumanReply(baseline, window, text)) {
           // 送った直後の吹き出しは画面だけの表示で、サーバーに残らず消えることがある (2026-12-10 に2回)
           await waitSendsSettled(page, () => pendingSends);
-          if (await this.persistedAfterReload(page, text)) {
+          if (await this.persistedAfterReload(page, text, baseline)) {
             recordSentAt(taskUrl);
             return { ok: true };
           }
@@ -2266,7 +2271,7 @@ export class MuseDriver {
           // 照合が外れることがあり (2026-12-12: 後で history に残っていた)、本当に消えた文は
           // 控え (queued) を後の status で照らして queued_reply_lost として出す
           recordSentAt(taskUrl);
-          recordQueuedReply(taskUrl, text);
+          recordQueuedReply(taskUrl, text, baseline);
           return { ok: true, queued: true };
         }
       }

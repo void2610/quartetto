@@ -9,7 +9,6 @@ import {
   museHostOf,
   museOrganizerRedeemBrief,
   musePanelIdentityTokens,
-  sentInHistory,
   sshHost,
 } from "../src/adapters/muse.js";
 import { workDirShell } from "../src/adapters/workspace.js";
@@ -351,26 +350,32 @@ describe("muse アダプター (9.4, MU-04)", () => {
     await createMuseAdapter(fakeCaps(JSON.stringify({ ok: true }))).send(ctx, "続けてください");
   });
 
-  it("返信が時間切れで返っても、スレッドの履歴の最後の自分の発言にあれば届いたとみなす", async () => {
-    const outputs = (history: unknown) => {
-      let n = 0;
-      return fakeCaps(() => (n++ === 0 ? "" : JSON.stringify(history)));
-    };
-    const sent = {
-      messages: [
-        { role: "human", text: "続けて\nください" },
-        { role: "muse", text: "了解" },
-      ],
-    };
-    await createMuseAdapter(outputs(sent)).send(ctx, "続けてください");
-    const missing = { messages: [{ role: "human", text: "前の指示" }] };
-    await expect(createMuseAdapter(outputs(missing)).send(ctx, "続けてください")).rejects.toThrow(
-      "スレッドの履歴に無い",
-    );
-    expect(sentInHistory([{ role: "human", text: "a" }], "")).toBe(false);
+  it("画面に出ただけの追加指示は、会話の履歴に残るまで配送済みとしない", async () => {
+    const seen: string[][] = [];
+    const queued = createMuseAdapter(fakeCaps(JSON.stringify({ ok: true, queued: true }), seen));
+    const unknown = await queued.send(ctx, "続けてください").catch((error) => error);
+    expect(unknown).toBeInstanceOf(Error);
+    expect(unknown).not.toBeInstanceOf(InstructionRejected);
+    expect(seen.map((args) => args[2])).toEqual(["reply"]);
+    const confirmed = createMuseAdapter(fakeCaps(JSON.stringify({ ok: true })));
+    await expect(confirmed.send(ctx, "続けてください")).resolves.toBeUndefined();
   });
 
-  it("実行中に送って会話に入らなかった文は、送り直しを求める needs_input にする", async () => {
+  it("返信が時間切れでも古い同じ文を配送の証拠にせず、再送はしない", async () => {
+    const seen: string[][] = [];
+    let n = 0;
+    const caps = fakeCaps(
+      () =>
+        n++ === 0 ? "" : JSON.stringify({ messages: [{ role: "human", text: "続けてください" }] }),
+      seen,
+    );
+    await expect(createMuseAdapter(caps).send(ctx, "続けてください")).rejects.toThrow(
+      "保存されたことを確認できませんでした",
+    );
+    expect(seen.map((args) => args[2])).toEqual(["reply"]);
+  });
+
+  it("実行中に送って会話に入らなかった文は、履歴確認を求める needs_input にする", async () => {
     const lost = fakeCaps(
       JSON.stringify({
         state: "done",
@@ -381,7 +386,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     const status = await createMuseAdapter(lost).status(ctx);
     expect(status.state).toBe("needs_input");
     if (status.state === "needs_input") {
-      expect(status.questions[0]).toContain("送り直してください");
+      expect(status.questions[0]).toContain("再送前に履歴を確認してください");
       expect(status.questions[0]).toContain("追加の指示です。眩しさの候補を作ってください");
     }
   });
