@@ -119,11 +119,25 @@ else:
         }
         expect(await count()).toBe(0);
         await save("linked");
-        // The adapter, Runner and Hub are real; only the GUI observations and clock are controlled.
-        for (let i = 0; i <= 21; i++) {
-          vi.setSystemTime(zero + 660_000 + i * 30_000);
+        // Two serial status reads of 20 s each plus the former 15 s sleep leave a 55 s gap.
+        // The clock jumps are controlled; the Runner reports and the Hub samples are real.
+        for (const ms of [660_000, 715_000, 770_000]) {
+          vi.setSystemTime(zero + ms);
           await poll();
-          if (i === 19) expect(await count()).toBe(0);
+          const sample = await env.DB.prepare(
+            "SELECT first_seen,last_seen FROM mcp_task_progress_samples WHERE lease_id=?",
+          )
+            .bind(launch.lease_id)
+            .first();
+          expect(sample).toEqual({ first_seen: zero + ms, last_seen: zero + ms });
+          expect(await count()).toBe(0);
+        }
+        // Scheduling from poll start instead of completion leaves a 41 s interval.
+        // Do not count the earlier unobserved interval toward the stall.
+        for (let i = 0; i <= 15; i++) {
+          vi.setSystemTime(zero + 811_000 + i * 41_000);
+          await poll();
+          if (i === 13) expect(await count()).toBe(0);
         }
         expect(emitted).toHaveLength(1);
         expect(emitted[0]?.taskId).toBe(task.task_id);
