@@ -8,8 +8,23 @@ export const scheduled = async (
   env: never,
   ctx: { waitUntil: (p: Promise<unknown>) => void },
 ): Promise<void> => {
-  if ((event as { cron?: string } | null)?.cron === "* * * * *") {
-    await deliverMcpEvents(env, undefined, "loop");
+  const schedule = event as { cron?: string; scheduledTime?: number } | null;
+  if (schedule?.cron === "* * * * *") {
+    const scheduledAt = schedule.scheduledTime;
+    const startedAt = Date.now();
+    await deliverMcpEvents(
+      env,
+      undefined,
+      "loop",
+      typeof scheduledAt === "number" && Number.isFinite(scheduledAt)
+        ? (checkedAt, readyAt) =>
+            console.info("mcp_loop_cron_timing", {
+              cron_start_ms: startedAt - scheduledAt,
+              hub_precheck_ms: checkedAt - startedAt,
+              d1_ready_ms: readyAt - checkedAt,
+            })
+        : undefined,
+    );
     return;
   }
   ctx.waitUntil(deliverMcpEvents(env));

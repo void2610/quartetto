@@ -841,6 +841,7 @@ export async function deliverMcpEvents(
   env: Env,
   transport: typeof fetch = (input, init) => globalThis.fetch(input, init),
   immediate?: { taskId: string; occurredAt: string } | "loop",
+  onLoopPersisted?: (checkedAt: number, readyAt: number) => void,
 ) {
   const master = env.MCP_EVENTS_ENCRYPTION_KEY;
   const callbackOrigins = configuredWebhookOrigins(env.MCP_WEBHOOK_ORIGINS);
@@ -858,10 +859,11 @@ export async function deliverMcpEvents(
   const at = Date.now();
   if (owners.size === 0) return;
   const db = env.DB;
+  let advancedLoop = false;
   if (immediate === "loop") {
     // After an outage, send the latest due tick once instead of flooding stale wakeups.
     // One D1 statement advances the cursor and inserts its durable outbox entry.
-    await db
+    const advanced = await db
       .prepare(
         `UPDATE mcp_event_subscriptions
        SET loop_next_at=?-((?-loop_next_at)%loop_interval_ms)+loop_interval_ms
@@ -873,6 +875,7 @@ export async function deliverMcpEvents(
       )
       .bind(at, at, at, at)
       .run();
+    advancedLoop = advanced.meta.changes > 0;
   }
   if (!immediate)
     await db.batch([
@@ -890,6 +893,7 @@ export async function deliverMcpEvents(
   // A loop's D1 trigger stamps the outbox with its current clock. The initial
   // deadline can be older than that stamp when the write crosses a second.
   const dispatchAt = immediate === "loop" ? Date.now() : at;
+  if (advancedLoop) onLoopPersisted?.(at, dispatchAt);
   const claim = crypto.randomUUID();
   await db
     .prepare(

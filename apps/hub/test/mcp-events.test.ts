@@ -1031,6 +1031,34 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   }
 });
 
+it("logs only aggregate timing for a Cloudflare minute invocation that advanced a loop", async () => {
+  const mock = transport();
+  const spec = { ...subscribe("loop"), arguments: { interval_minutes: 5 } };
+  const sub = (await rpc("events/subscribe", spec, mock.fetch)).result.id;
+  const due = await loopNext(sub);
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const time = vi.spyOn(Date, "now");
+  try {
+    vi.stubGlobal("fetch", mock.fetch);
+    const ctx = { waitUntil: () => {} };
+    time.mockReturnValue(due - 1);
+    await scheduled({ cron: "* * * * *", scheduledTime: due - 19_001 }, env as never, ctx);
+    expect(log).not.toHaveBeenCalled();
+    time.mockReturnValue(due);
+    await scheduled({ cron: "* * * * *", scheduledTime: due - 19_000 }, env as never, ctx);
+    expect(log.mock.calls).toEqual([
+      ["mcp_loop_cron_timing", { cron_start_ms: 19_000, hub_precheck_ms: 0, d1_ready_ms: 0 }],
+    ]);
+    expect(mock.bodies).toHaveLength(1);
+    expect(await loopNext(sub)).toBe(due + 300_000);
+  } finally {
+    vi.unstubAllGlobals();
+    time.mockRestore();
+    log.mockRestore();
+    await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
+  }
+});
+
 it("starts the first delivery when persisting a loop tick crosses a clock boundary", async () => {
   const mock = transport();
   const spec = { ...subscribe("loop"), arguments: { interval_minutes: 5 } };
