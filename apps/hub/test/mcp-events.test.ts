@@ -745,7 +745,7 @@ it("publishes safe worker transitions and only authoritative needs-input and ins
   }
 });
 
-it("emits one stall after continuous positive samples in owned runner reports, not mere silence", async () => {
+it("emits one stall per progress timestamp on an owned lease, not on silence or duplicate samples", async () => {
   const mock = transport();
   expect(
     (await rpc("events/subscribe", subscribe("task.stalled"), mock.fetch)).result,
@@ -799,23 +799,49 @@ it("emits one stall after continuous positive samples in owned runner reports, n
     }
     expect(await stalled()).toBe(1);
     expect(wake).toHaveBeenCalledOnce();
+
+    // Even a fresh ten-minute window for the same progress must not create a second event.
+    const repeated = zero + 64 * 60_000;
+    for (let i = 0; i <= 20; i++) {
+      vi.setSystemTime(repeated + i * 30_000);
+      expect(await report(true)).toBe(200);
+    }
+    expect(await stalled()).toBe(1);
+    expect(wake).toHaveBeenCalledOnce();
+
+    // A real progress update can start another stall on the same lease.
+    const progressed = repeated + 21 * 30_000;
+    vi.setSystemTime(progressed);
+    activity.activity_text = "new progress appeared";
+    activity.last_activity_at = new Date(progressed).toISOString();
+    expect(await report(false)).toBe(200);
+    for (let i = 1; i <= 21; i++) {
+      vi.setSystemTime(progressed + i * 30_000);
+      expect(await report(true)).toBe(200);
+      if (i === 20) expect(await stalled()).toBe(1);
+    }
+    expect(await stalled()).toBe(2);
+    expect(wake).toHaveBeenCalledTimes(2);
   } finally {
     vi.useRealTimers();
     env.scheduleTaskEvent = undefined;
   }
-  const [taskId, occurredAt] = wake.mock.calls[0] ?? ["", ""];
-  await deliverMcpEvents(env, mock.fetch, { taskId, occurredAt });
-  expect(mock.bodies).toEqual([
-    expect.objectContaining({
-      name: "task.stalled",
-      data: {
-        project_id: "quartetto",
-        task_id: queued.body.task_id,
-        lease_id: found.lease_id,
-        last_progress_at: activity.last_activity_at,
-      },
-    }),
-  ]);
+  for (const [taskId, occurredAt] of wake.mock.calls)
+    await deliverMcpEvents(env, mock.fetch, { taskId, occurredAt });
+  const expected = [new Date(zero).toISOString(), activity.last_activity_at].map(
+    (last_progress_at) =>
+      expect.objectContaining({
+        name: "task.stalled",
+        data: {
+          project_id: "quartetto",
+          task_id: queued.body.task_id,
+          lease_id: found.lease_id,
+          last_progress_at,
+        },
+      }),
+  );
+  expect(mock.bodies).toEqual(expected);
+  expect(mock.bodies[0]?.eventId).not.toBe(mock.bodies[1]?.eventId);
 });
 
 it("MCP writes require their own narrow start grant and share the existing external queue", async () => {
