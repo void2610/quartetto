@@ -25,6 +25,8 @@ interface QtMuseOutput {
   permission_digest?: string;
   approval_evidence?: unknown;
   ok?: boolean;
+  /** 一時表示まで確認したが、再読み込み後の履歴には未確認。 */
+  queued?: boolean;
   state?: string;
   task_url?: string;
   last_messages?: string[];
@@ -288,18 +290,6 @@ export function museOrganizerRedeemBrief(hubUrl: string, redeemCode: string): st
   ].join("\n");
 }
 
-/** 送った文がスレッドの最後の自分の発言として載っているか (空白の違いは見ない) */
-export function sentInHistory(
-  messages: readonly { role: string; text: string }[],
-  text: string,
-): boolean {
-  const flat = (v: string) => v.replace(/\s+/g, "");
-  const head = flat(text).slice(0, 80);
-  if (!head) return false;
-  const last = [...messages].reverse().find((m) => m.role === "human");
-  return last !== undefined && flat(last.text).includes(head);
-}
-
 export async function runQtMuse(
   caps: Caps,
   lease: LeaseWithContext,
@@ -504,7 +494,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           state: "needs_input",
           questions: out.queued_reply_lost.map(
             (head) =>
-              `実行中の Muse に送った文が、実行が終わっても会話に入っていません。送り直してください: ${head}`,
+              `実行中の Muse に送った文を会話で確認できません。再送前に履歴を確認してください: ${head}`,
           ),
         };
       }
@@ -623,16 +613,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       let out: QtMuseOutput;
       try {
         out = await qtMuse(lease, ["reply", "--task", taskUrl(lease), "--text", text]);
-      } catch (err) {
-        // 時間切れや出力の崩れでも送れていることがあるので、スレッドの履歴で届いたかを決める
-        const history = await qtMuse(lease, ["history", "--task", taskUrl(lease)]).catch(
-          () => null,
-        );
-        if (history && sentInHistory(history.messages ?? [], text)) return;
-        const why = err instanceof Error ? err.message : String(err);
-        throw new Error(
-          `qt-muse の返信が Muse に届きませんでした (${history ? "スレッドの履歴に無い" : "履歴も読めない"}): ${why}`,
-        );
+      } catch (cause) {
+        // 作業スレッドに同文の古い発言があり得るので、送信前の基準がない履歴では照合しない。
+        throw new Error("qt-muse の返信が会話に保存されたことを確認できませんでした", { cause });
       }
       // busy (プロファイルのロック待ちの時間切れ) と failed (引数の誤り) は画面に触る前に止まるので、送っていないと確定できる。
       // driver_error は入力の途中で止まったかもしれないので、届いたかは分からないものとして扱う
@@ -643,6 +626,10 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       if (out.state === "driver_error") {
         throw new Error(`qt-muse の返信が Muse に届きませんでした: ${out.error ?? out.state}`);
       }
+      // 画面には現れてもサーバーに残っていない可能性がある。失敗と断定せず、
+      // 配送済みにも自動再送にもせず、後で会話を確認する。
+      if (out.queued)
+        throw new Error("qt-muse の返信が会話の履歴に残ったことを確認できませんでした");
     },
 
     async approve(lease) {

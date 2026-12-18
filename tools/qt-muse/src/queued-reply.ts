@@ -2,8 +2,9 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { RawWindow } from "./driver.js";
 import { threadIdFromUrl } from "./panel.js";
-import { replyLanded } from "./reply-landed.js";
+import { freshHumanReply } from "./reply-landed.js";
 
 const QUEUED_DIR =
   process.env.QT_MUSE_QUEUED_DIR ?? join(homedir(), ".local", "share", "qt-muse", "queued");
@@ -14,6 +15,7 @@ export const QUEUED_REPLY_MAX_WAIT_MS = 30 * 60_000;
 export interface QueuedReply {
   text: string;
   at: string;
+  baseline?: readonly string[];
 }
 
 export type QueuedVerdict =
@@ -24,11 +26,12 @@ export type QueuedVerdict =
 /** 控えた文が、いま読んだ会話に入ったか・まだ待つか・消えたかを決める */
 export function queuedReplyVerdict(
   queued: QueuedReply,
-  bubbleTexts: readonly string[],
+  window: RawWindow,
   running: boolean,
   now: Date,
 ): QueuedVerdict {
-  if (replyLanded(bubbleTexts, queued.text, 30)) return { kind: "landed" };
+  if (queued.baseline && freshHumanReply(queued.baseline, window, queued.text))
+    return { kind: "landed" };
   const age = now.getTime() - new Date(queued.at).getTime();
   if (running && !(age > QUEUED_REPLY_MAX_WAIT_MS)) return { kind: "waiting" };
   const head =
@@ -55,7 +58,10 @@ export function readQueuedReplies(taskUrl: string): QueuedReply[] {
             typeof v === "object" &&
             v !== null &&
             typeof (v as QueuedReply).text === "string" &&
-            typeof (v as QueuedReply).at === "string",
+            typeof (v as QueuedReply).at === "string" &&
+            ((v as QueuedReply).baseline === undefined ||
+              (Array.isArray((v as QueuedReply).baseline) &&
+                ((v as QueuedReply).baseline?.every((id) => typeof id === "string") ?? false))),
         )
       : [];
   } catch {
@@ -74,17 +80,22 @@ export function writeQueuedReplies(taskUrl: string, items: readonly QueuedReply[
   writeFileSync(path, JSON.stringify({ items }));
 }
 
-export function recordQueuedReply(taskUrl: string, text: string, at: Date = new Date()): void {
+export function recordQueuedReply(
+  taskUrl: string,
+  text: string,
+  baseline: readonly string[],
+  at: Date = new Date(),
+): void {
   writeQueuedReplies(taskUrl, [
     ...readQueuedReplies(taskUrl).filter((q) => q.text !== text),
-    { text, at: at.toISOString() },
+    { text, at: at.toISOString(), baseline },
   ]);
 }
 
 /** 控えをいまの会話と照らし、入ったものと消えたものを控えから外して、消えた文の頭を返す */
 export function settleQueuedReplies(
   taskUrl: string,
-  bubbleTexts: readonly string[],
+  window: RawWindow,
   running: boolean,
   now: Date = new Date(),
 ): string[] {
@@ -93,7 +104,7 @@ export function settleQueuedReplies(
   const lost: string[] = [];
   const keep: QueuedReply[] = [];
   for (const q of queued) {
-    const verdict = queuedReplyVerdict(q, bubbleTexts, running, now);
+    const verdict = queuedReplyVerdict(q, window, running, now);
     if (verdict.kind === "waiting") keep.push(q);
     if (verdict.kind === "lost") lost.push(verdict.head);
   }
