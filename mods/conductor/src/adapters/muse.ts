@@ -434,9 +434,12 @@ export function museThreadControl(caps: Caps): ThreadControl | null {
   return {
     host: caps.museControl.host,
     lookup: async (lease) => (await runQtMuse(caps, lease, ["lookup"])).task_url,
-    // 停止ボタンを押せても、パネル上の作業中表示が消えるまで作業場所は解放しない
+    // Stop 非表示でも、このスレッドの未完了項目が残ることがある。欠落は 0 件と見なさない。
     stopped: (status) =>
-      status.state === "working" && status.stop_visible === false && status.busy === false,
+      status.state === "working" &&
+      status.stop_visible === false &&
+      status.busy === false &&
+      status.thread_open_items === 0,
   };
 }
 

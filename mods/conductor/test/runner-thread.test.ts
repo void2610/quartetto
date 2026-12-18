@@ -53,8 +53,10 @@ it("ブラウザの操作先が無いときに処理できない依頼は引き�
     "muse",
   );
   expect(muse?.thread?.control.host).toBe("browser");
-  expect(
-    muse?.thread?.control.stopped({ state: "working", busy: false, stop_visible: false }),
-  ).toBe(true);
+  const inactive = { state: "working", busy: false, stop_visible: false } as const;
+  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: 0 })).toBe(true);
+  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: 1 })).toBe(false);
+  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: null })).toBe(false);
+  expect(muse?.thread?.control.stopped(inactive)).toBe(false);
   expect(muse?.thread?.control.stopped({ state: "working" })).toBe(false);
 });
