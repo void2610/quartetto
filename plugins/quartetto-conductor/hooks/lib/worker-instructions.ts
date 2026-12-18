@@ -99,7 +99,12 @@ export async function deliverInstruction(
     request_id: specific,
     revision: specific ? undefined : lease.instruction_revision,
   })) as { item: ClaimedInstruction | null; receipts?: string[] };
-  const record = (delivery_id: string, state: DeliveryResult | "sending", detail?: string) => {
+  const record = (
+    delivery_id: string,
+    state: DeliveryResult | "sending",
+    detail?: string,
+    timing?: "after_turn",
+  ) => {
     // 通信断の再試行は受領結果だけに限り、アダプターへの送信は繰り返さない。
     const result = () =>
       hubPost(caps.fetch, hubUrl, `${base}/result`, {
@@ -107,6 +112,7 @@ export async function deliverInstruction(
         delivery_id,
         state,
         detail,
+        timing,
       }) as Promise<WorkerInstruction>;
     return result().catch(result);
   };
@@ -138,12 +144,16 @@ export async function deliverInstruction(
   }
   let state: DeliveryResult | "sending" = "delivered";
   let detail: string | undefined;
+  let timing: "after_turn" | undefined;
   try {
     if (!canSend) throw new InstructionRejected("作業中は追加指示を送れません");
     if (tracked && receipts) {
-      if ((await tracked.send(ctx, item.text, item.delivery_id)) === "sending") {
+      const outcome = await tracked.send(ctx, item.text, item.delivery_id);
+      if (outcome === "sending") {
         state = "sending";
         detail = "CLI の応答を待っています";
+      } else if (outcome === "delivered_after_turn") {
+        timing = "after_turn";
       }
     } else await adapter.send(ctx, item.text);
   } catch (error) {
@@ -154,7 +164,7 @@ export async function deliverInstruction(
         : "送信結果を確認できません。会話の履歴を確認してください";
   }
   if (state !== "failed") await onDispatch?.(caps.fetch, hubUrl, lease);
-  return record(item.delivery_id, state, detail);
+  return record(item.delivery_id, state, detail, timing);
 }
 
 export async function enqueueInstruction(

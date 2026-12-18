@@ -63,10 +63,14 @@ it("agy は直前の応答の終了後も同じセッションで受領を確認
     });
     expect(f.read("events.jsonl")).not.toContain("別の会話");
     expect(f.trace().filter((c) => c.method === "session/prompt")).toHaveLength(3);
-    await f.send("再開");
+    const resumed = "1b5037e6-f10f-4aba-b8e5-d25ddd2281c6";
+    expect(await f.delivery?.send(f.ctx, "再開", resumed)).toBe("delivered_after_turn");
     await f.wait();
     expect(await f.status()).toMatchObject({ state: "finished", report: { summary: "再開" } });
     expect(f.trace().filter((c) => c.method === "session/new")).toHaveLength(1);
+    expect(f.trace().filter((c) => c.method === "session/resume")).toEqual([
+      expect.objectContaining({ params: expect.objectContaining({ sessionId: "s1" }) }),
+    ]);
   });
 }, 15000);
 

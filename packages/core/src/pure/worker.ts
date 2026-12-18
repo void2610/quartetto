@@ -361,7 +361,7 @@ export interface AgentAdapter {
       lease: LeaseWithContext,
       text: string,
       deliveryId: string,
-    ): Promise<"delivered" | "sending">;
+    ): Promise<"delivered" | "delivered_after_turn" | "sending">;
     receipt(lease: LeaseWithContext, deliveryId: string): Promise<DeliveryResult | "sending">;
   };
   // 押したカードの種類とボタンを返すのは、Hub の記録に写すため
