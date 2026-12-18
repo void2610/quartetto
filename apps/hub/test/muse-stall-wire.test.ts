@@ -9,11 +9,13 @@ import { sha256Hex } from "../src/auth.js";
 import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { call, env, input, withRunner } from "./runner-fixture.js";
 const url = "https://callbacks.example.com/issue5-controlled";
+const altUrl = "https://callbacks.example.com/other-subscriber";
 const token = "a".repeat(43);
 const verifySecret = Buffer.alloc(32, 5);
 const deliveries: { eventId: string; name: string; data: unknown }[] = [];
+const otherDeliveries: typeof deliveries = [];
 const webhook = (async (target, init) => {
-  expect(String(target)).toBe(url);
+  expect([url, altUrl]).toContain(String(target));
   const payload = String(init?.body);
   const headers = new Headers(init?.headers);
   const h = createHmac("sha256", verifySecret)
@@ -22,6 +24,10 @@ const webhook = (async (target, init) => {
   expect(headers.get("webhook-signature")).toBe(`v1,${h}`);
   const body = JSON.parse(payload);
   if (body.type === "verification") return Response.json({ challenge: body.challenge });
+  if (String(target) === altUrl) {
+    otherDeliveries.push(body);
+    return new Response(null, { status: 204 });
+  }
   deliveries.push(body);
   return new Response(null, { status: deliveries.length === 1 ? 503 : 204 });
 }) as typeof globalThis.fetch;
@@ -39,7 +45,7 @@ it("correlates a hostless Muse stall after renewing before its retry", async () 
   env.MCP_EVENTS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
   env.MCP_WEBHOOK_ORIGINS = JSON.stringify([new URL(url).origin]);
   env.MCP_STALLED_EVENTS_ENABLED = "1";
-  const subscribe = async (ttlMs: number) =>
+  const subscribe = async (ttlMs: number, target = url) =>
     mcpRpc(
       new Request("https://localhost/mcp", {
         method: "POST",
@@ -51,7 +57,11 @@ it("correlates a hostless Muse stall after renewing before its retry", async () 
           params: {
             name: "task.stalled",
             arguments: { project_id: "quartetto" },
-            delivery: { mode: "webhook", url, secret: `whsec_${verifySecret.toString("base64")}` },
+            delivery: {
+              mode: "webhook",
+              url: target,
+              secret: `whsec_${verifySecret.toString("base64")}`,
+            },
             cursor: null,
             ttlMs,
           },
@@ -61,7 +71,10 @@ it("correlates a hostless Muse stall after renewing before its retry", async () 
       webhook,
     ).then((res) => res.json<{ result?: { id: string; refreshBefore: string } }>());
   const sub = await subscribe(75 * 60_000);
-  expect(sub.result?.id).toMatch(/^sub_/);
+  const intended = sub.result?.id;
+  const other = (await subscribe(75 * 60_000, altUrl)).result?.id;
+  if (!intended || !other) throw new Error("Missing subscriptions");
+  expect(intended).not.toBe(other);
   const emitted: { taskId: string; occurredAt: string }[] = [];
   env.scheduleTaskEvent = (taskId, occurredAt) => {
     emitted.push({ taskId, occurredAt });
@@ -179,10 +192,19 @@ else:
       });
       const read = () =>
         env.DB.prepare(
-          "SELECT subscription_id,status,attempts,due_at FROM mcp_event_deliveries WHERE event_id=?",
+          "SELECT subscription_id,status,attempts,due_at FROM mcp_event_deliveries WHERE event_id=? AND subscription_id=?",
         )
-          .bind(delivery.eventId)
+          .bind(delivery.eventId, intended)
           .first();
+      const sql = await readFile(
+        new NodeURL("../../../docs/design/stall-correlation.sql", import.meta.url),
+        "utf8",
+      );
+      const correlate = (id: string, subscription = intended) =>
+        env.DB.prepare(sql).bind(id, subscription).first();
+      expect(otherDeliveries).toEqual([delivery]);
+      expect(await correlate(delivery.eventId)).toMatchObject({ accepted: 0, pending: 1 });
+      expect(await correlate(delivery.eventId, other)).toMatchObject({ accepted: 1, pending: 0 });
       const pending = await read();
       expect(pending).toMatchObject({
         subscription_id: sub.result?.id,
@@ -208,11 +230,7 @@ else:
         status: "accepted",
         attempts: 2,
       });
-      const sql = await readFile(
-        new NodeURL("../../../docs/design/stall-correlation.sql", import.meta.url),
-        "utf8",
-      );
-      const correlate = (id: string) => env.DB.prepare(sql).bind(id).first();
+      expect(otherDeliveries).toEqual([delivery]);
       expect(await correlate(delivery.eventId)).toMatchObject({
         event_id: delivery.eventId,
         attribution: "matched_muse",
@@ -220,6 +238,7 @@ else:
         accepted: 1,
       });
       expect(await correlate("evt_00000000000000000000000000000000")).toBeNull();
+      expect(await correlate(delivery.eventId, "sub_unknown")).toBeNull();
     },
   );
 }, 120000);
