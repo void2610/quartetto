@@ -9,6 +9,7 @@ import {
   verifyFinished,
 } from "../src/adapters/verify.js";
 import type { Caps } from "../src/caps.js";
+import { archiveLeaseSession } from "../src/session-archive.js";
 import { unwrapToolResult } from "../src/tool-result.js";
 
 const ctx: LeaseWithContext = {
@@ -60,6 +61,28 @@ function fakeCaps(toolImpl: (tool: string, input: Record<string, unknown>) => un
 }
 
 describe("claude-cloud アダプター (9.2)", () => {
+  it("旧クラウドの権限がないときは成功扱いせず、他経路へ送信しない", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const caps = {
+      toolCall: async (input: Record<string, unknown>) => {
+        seen.push(input);
+        return { deny: "legacy tool unavailable" };
+      },
+    } as unknown as Caps;
+    const adapter = createClaudeCloudAdapter(caps);
+    await expect(adapter.start(ctx, "指示書")).rejects.toThrow("create_session が拒否");
+    await expect(adapter.status(ctx)).rejects.toThrow("get_session が拒否");
+    await expect(adapter.send(ctx, "追加指示")).rejects.toThrow("send_message が拒否");
+    await expect(adapter.interrupt?.(ctx)).rejects.toThrow("interrupt_session が拒否");
+    await expect(archiveLeaseSession(caps, ctx)).rejects.toThrow("archive_session が拒否");
+    expect(seen.map(({ tool }) => tool)).toEqual(
+      ["create_session", "get_session", "send_message", "interrupt_session", "archive_session"].map(
+        (name) => `mcp__claude-code-remote__${name}`,
+      ),
+    );
+    expect(seen.slice(1).every((input) => input.session_id === "sess-1")).toBe(true);
+  });
+
   it("start は create_session を呼び session_id を返す", async () => {
     const seen: { tool: string; input: Record<string, unknown> }[] = [];
     const caps = fakeCaps((tool, input) => {
