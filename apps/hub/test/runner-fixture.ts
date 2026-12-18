@@ -173,6 +173,7 @@ interface RunnerTest {
   poll: (kill?: boolean) => Promise<string>;
   faults: {
     muse?: boolean;
+    githubFixture?: boolean;
     interruptAt: string;
     failContext: boolean;
     loseDelivery: boolean;
@@ -266,7 +267,11 @@ export async function withRunner(
       const child = spawn(process.execPath, ["--import", "tsx", ...args], {
         cwd: resolve("../.."),
         env: {
-          PATH: isolated ? join(home, "isolated") : process.env.PATH,
+          PATH: isolated
+            ? join(home, "isolated")
+            : faults.githubFixture
+              ? `${join(home, ".local/bin")}:${process.env.PATH}`
+              : process.env.PATH,
           HOME: home,
           QT_HUB_URL: `http://127.0.0.1:${addr.port}`,
           QT_RELAY_HOST: "mac-a",
