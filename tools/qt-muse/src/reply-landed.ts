@@ -31,6 +31,16 @@ export function freshHumanReply(
       (b) =>
         b.itemId === id && (b.messageRole === "user" || (b.messageRole === null && b.userMarker)),
     );
-    return normalized(rows.map((b) => b.text).join("\n")) === expected;
+    const body = rows
+      .map((b) => {
+        const text = b.text.trimStart();
+        // Muse renders a screen-reader-only speaker name before the message.
+        // Strip only a label observed in that DOM node, not a textual prefix typed by the user.
+        return b.leadingA11yLabel && text.startsWith(b.leadingA11yLabel)
+          ? text.slice(b.leadingA11yLabel.length)
+          : text;
+      })
+      .join("\n");
+    return normalized(body) === expected;
   });
 }
