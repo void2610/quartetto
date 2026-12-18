@@ -94,16 +94,29 @@ for (const action of ["interrupt", "cancel"] as const) {
       const original = `    elif name=="cancel":
         print('{"ok":true}')`;
       expect(fakeMuse).toContain(original);
-      const fake = fakeMuse.replace(
-        original,
-        `    elif name=="cancel":
+      const stoppedMarker = '        elif (home/"stopped").exists():';
+      expect(fakeMuse).toContain(stoppedMarker);
+      const fake = fakeMuse
+        .replace(
+          stoppedMarker,
+          `        elif (home/"stop-observation").exists():
+            snapshot=dict(state="running",busy=False,stop_visible=False,panel_status="リンク済み")
+            open_items=(home/"stop-observation").read_text()
+            if open_items != "missing":
+                snapshot["thread_open_items"]=int(open_items)
+            print(json.dumps(snapshot))
+${stoppedMarker}`,
+        )
+        .replace(
+          original,
+          `    elif name=="cancel":
         if (home/"button-ready").exists():
             with (home/"button-clicked").open("x") as output:
                 print("clicked",file=output)
             print('{"ok":true,"clicked":true}')
         else:
             print('{"ok":true,"clicked":false}')`,
-      );
+        );
       await writeFile(join(home, ".local/bin/qt-muse"), fake, { mode: 0o700 });
       const start = await conductor("start", {
         project_id: "quartetto",
@@ -128,7 +141,18 @@ for (const action of ["interrupt", "cancel"] as const) {
       await poll();
       const ops = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
       expect(ops.filter((op) => op === "cancel")).toHaveLength(2);
-      await writeFile(join(home, "stopped"), "");
+      for (const observation of ["1", "missing"]) {
+        await writeFile(join(home, "stop-observation"), observation);
+        await poll();
+        const waiting = (await call(path)).body;
+        expect(waiting.result?.interrupted).not.toBe(true);
+        expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
+        const waitingOps = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
+        expect(waitingOps.filter((op) => op === "cancel")).toHaveLength(2);
+        expect(waitingOps.filter((op) => op === "archive")).toHaveLength(0);
+      }
+      await writeFile(join(home, "stop-observation"), "0");
+      await poll();
       await poll();
       if (action === "interrupt") {
         expect((await call(path)).body).toMatchObject({ result: { interrupted: true } });
@@ -138,6 +162,9 @@ for (const action of ["interrupt", "cancel"] as const) {
         await poll();
       } else {
         expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
+        const finalOps = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
+        expect(finalOps.filter((op) => op === "cancel")).toHaveLength(2);
+        expect(finalOps.filter((op) => op === "archive")).toHaveLength(1);
       }
     });
   }, 30_000);

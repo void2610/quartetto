@@ -399,7 +399,7 @@ else:
             print(json.dumps(dict(state="driver_error",error="一時停止")))
             sys.exit(3)
         elif (home/"stopped").exists():
-            print(json.dumps(dict(state="running",busy=False,stop_visible=False,last_messages=["停止済み"])))
+            print(json.dumps(dict(state="running",busy=False,stop_visible=False,thread_open_items=0,last_messages=["停止済み"])))
         elif (home/"received").exists():
             report=dict(lease_id=lease,task_id=task,status="done",summary=(home/"received").read_text(),artifacts=[],questions=[])
             print(json.dumps(dict(state="done",report=report)))
