@@ -1,0 +1,152 @@
+import { createHmac } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { toMuseStatus } from "../../../tools/qt-muse/src/state.js";
+import { sha256Hex } from "../src/auth.js";
+import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
+import { env, input, withRunner } from "./runner-fixture.js";
+const url = "https://callbacks.example.com/issue5-controlled";
+const token = "a".repeat(43);
+const verifySecret = Buffer.alloc(32, 5);
+const deliveries: { eventId: string; name: string; data: unknown }[] = [];
+const webhook = (async (target, init) => {
+  expect(String(target)).toBe(url);
+  const payload = String(init?.body);
+  const headers = new Headers(init?.headers);
+  const h = createHmac("sha256", verifySecret)
+    .update(`${headers.get("webhook-id")}.${headers.get("webhook-timestamp")}.${payload}`)
+    .digest("base64");
+  expect(headers.get("webhook-signature")).toBe(`v1,${h}`);
+  const body = JSON.parse(payload);
+  if (body.type === "verification") return Response.json({ challenge: body.challenge });
+  deliveries.push(body);
+  return new Response(null, { status: 204 });
+}) as typeof globalThis.fetch;
+it("reports a stalled Muse exactly once from controlled browser observations through the real Runner", async () => {
+  await env.DB.prepare("UPDATE projects SET repo=NULL WHERE id='quartetto'").run();
+  env.MCP_ENABLED = "1";
+  env.MCP_EVENTS_CLIENTS = JSON.stringify([
+    {
+      id: "test-owner",
+      token_sha256: await sha256Hex(token),
+      projects: ["quartetto"],
+      expires_at: new Date(Date.now() + 7200000).toISOString(),
+    },
+  ]);
+  env.MCP_EVENTS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  env.MCP_WEBHOOK_ORIGINS = JSON.stringify([new URL(url).origin]);
+  env.MCP_STALLED_EVENTS_ENABLED = "1";
+  const subscribed = await mcpRpc(
+    new Request("https://localhost/mcp", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "events/subscribe",
+        params: {
+          name: "task.stalled",
+          arguments: { project_id: "quartetto" },
+          delivery: { mode: "webhook", url, secret: `whsec_${verifySecret.toString("base64")}` },
+          cursor: null,
+        },
+      }),
+    }),
+    env,
+    webhook,
+  );
+  const sub = await subscribed.json<{ result?: { id: string } }>();
+  expect(sub.result?.id).toMatch(/^sub_/);
+  const emitted: { taskId: string; occurredAt: string }[] = [];
+  env.scheduleTaskEvent = (taskId, occurredAt) => {
+    emitted.push({ taskId, occurredAt });
+  };
+  const request_id = "muse-stall-wire";
+  await withRunner(
+    { ...input, request_id, kind: "muse" },
+    async ({ home, submit, poll, status, faults }) => {
+      faults.muse = true;
+      const path = join(home, ".local/bin/qt-muse");
+      const observation = join(home, "observation.json");
+      await writeFile(
+        path,
+        `#!/usr/bin/env python3
+import json, pathlib, sys
+req=json.load(sys.stdin)
+op=req["args"][0]
+if op in ("submit","lookup"):
+    print(json.dumps(dict(state="running",task_url="https://muse.ai/thread/12345678-abcd")))
+elif op=="status":
+    print(pathlib.Path(${JSON.stringify(observation)}).read_text())
+else:
+    raise ValueError(op)
+`,
+        { mode: 0o700 },
+      );
+      const save = async (panel: "linked" | "unattributed") =>
+        await writeFile(
+          observation,
+          JSON.stringify(
+            toMuseStatus({
+              messages: ["自分:\n\nQT-LEASE: 検証専用"],
+              stopVisible: false,
+              approvalText: null,
+              errorText: null,
+              panelStatus: "リンク済み",
+              panelState: panel === "unattributed" ? "unknown" : "matched",
+              threadOpenItems: panel === "unattributed" ? null : 0,
+            }),
+          ),
+        );
+      const count = async () =>
+        Number(
+          await env.DB.prepare(
+            "SELECT count(*) FROM mcp_task_events WHERE event_name='task.stalled'",
+          ).first("count(*)"),
+        );
+      await save("unattributed");
+      const task = await submit();
+      await poll();
+      const launch = await status();
+      expect(launch.status).toBe("running");
+      const zero = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        for (const ms of [30_000, 180_000, 630_000]) {
+          vi.setSystemTime(zero + ms);
+          await poll();
+        }
+        expect(await count()).toBe(0);
+        await save("linked");
+        // The adapter, Runner and Hub are real; only the GUI observations and clock are controlled.
+        for (let i = 0; i <= 21; i++) {
+          vi.setSystemTime(zero + 660_000 + i * 30_000);
+          await poll();
+          if (i === 19) expect(await count()).toBe(0);
+        }
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]?.taskId).toBe(task.task_id);
+      } finally {
+        vi.useRealTimers();
+      }
+      const [event] = emitted;
+      if (!event) throw new Error("Missing scheduled stall event");
+      await deliverMcpEvents(env, webhook, event);
+      await deliverMcpEvents(env, webhook, event);
+      expect(deliveries).toHaveLength(1);
+      const [delivery] = deliveries;
+      if (!delivery) throw new Error("Missing signed stall delivery");
+      expect(delivery).toMatchObject({
+        name: "task.stalled",
+        data: { project_id: "quartetto", task_id: task.task_id, lease_id: launch.lease_id },
+      });
+      const recorded = await env.DB.prepare(
+        "SELECT status,attempts FROM mcp_event_deliveries WHERE event_id=?",
+      )
+        .bind(delivery.eventId)
+        .all();
+      expect(recorded.results).toEqual([{ status: "accepted", attempts: 1 }]);
+    },
+  );
+}, 120000);
