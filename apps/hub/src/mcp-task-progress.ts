@@ -56,8 +56,10 @@ export function mcpTaskProgress(
       ),
     db
       .prepare(
-        `INSERT OR IGNORE INTO mcp_task_events(id,event_name,project_id,task_id,lease_id,activity_at,occurred_at)
-        SELECT 'evt_'||lower(hex(randomblob(16))),'task.stalled',?,?,?,?,?
+        `INSERT OR IGNORE INTO mcp_task_events(
+          id,event_name,project_id,task_id,lease_id,activity_at,occurred_at,
+          stall_first_seen_ms,stall_last_seen_ms)
+        SELECT 'evt_'||lower(hex(randomblob(16))),'task.stalled',?,?,?,?,?,first_seen,last_seen
         FROM mcp_task_progress_samples WHERE lease_id=? AND progress_at=? AND last_seen=? AND first_seen<=?
         AND ${gate} AND EXISTS (
           SELECT 1 FROM mcp_event_subscriptions WHERE project_id=? AND event_name='task.stalled' AND expires_at>?

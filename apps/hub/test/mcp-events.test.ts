@@ -781,6 +781,13 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     env.DB.prepare(
       "SELECT count(*) AS n FROM mcp_task_events WHERE event_name='task.stalled'",
     ).first("n");
+  const evidence = () =>
+    env.DB.prepare(
+      `SELECT stall_first_seen_ms,stall_last_seen_ms FROM mcp_task_events
+       WHERE event_name='task.stalled' AND lease_id=? AND activity_at=?`,
+    )
+      .bind(found.lease_id, new Date(zero).toISOString())
+      .first();
   const wake = vi.fn<NonNullable<typeof env.scheduleTaskEvent>>();
   env.scheduleTaskEvent = wake;
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -878,6 +885,11 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     activity.activity_text = "new progress appeared";
     activity.last_activity_at = new Date(progressed).toISOString();
     expect(await report(false)).toBe(200);
+    expect(await firstSeen()).toBeNull(); // progress removed the live sample
+    expect(await evidence()).toEqual({
+      stall_first_seen_ms: newWindow,
+      stall_last_seen_ms: newWindow + 600_000,
+    }); // the original event's window survives later sampling and resumed progress
     for (let i = 1; i <= 21; i++) {
       vi.setSystemTime(progressed + i * 30_000);
       expect(await report(true)).toBe(200);
