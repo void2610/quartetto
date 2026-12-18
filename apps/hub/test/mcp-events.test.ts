@@ -829,10 +829,25 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
         expect(await stalled()).toBe(0);
         expect(wake).not.toHaveBeenCalled();
       }
+      const sentVersion = version;
       expect(await report(true)).toBe(200);
       if (i === 20) {
         expect(await stalled()).toBe(1);
         expect(wake).toHaveBeenCalledOnce();
+        // The write already committed, but the Runner may have lost the HTTP response.
+        vi.setSystemTime(zero + 52 * 60_000 + 5000);
+        expect(await report(true, "relay", { version: sentVersion })).toBe(409);
+        expect(await stalled()).toBe(1);
+        expect(wake).toHaveBeenCalledOnce();
+        const observation = await env.DB.prepare(
+          "SELECT first_seen,last_seen FROM mcp_task_progress_samples WHERE lease_id=?",
+        )
+          .bind(found.lease_id)
+          .first();
+        expect(observation).toEqual({
+          first_seen: zero + 42 * 60_000,
+          last_seen: zero + 52 * 60_000,
+        });
       }
     }
     expect(await stalled()).toBe(1);
