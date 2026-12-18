@@ -760,7 +760,7 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     last_activity_at: new Date(zero).toISOString(),
   };
   let version = found.version;
-  const report = async (quiet: boolean, bearer = "relay") => {
+  const report = async (quiet: boolean, bearer = "relay", patch: Record<string, unknown> = {}) => {
     const next = await call(
       `${runner}${request.request_id}/report`,
       {
@@ -770,6 +770,7 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
         version,
         activity,
         ...(quiet ? { progress_observation: "confirmed_idle" } : {}),
+        ...patch,
       },
       bearer,
     );
@@ -790,11 +791,38 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     expect(await report(false)).toBe(200); // no positive sample, even with very old last progress
     expect(await stalled()).toBe(0);
     expect(await report(true)).toBe(200);
+    for (let i = 1; i < 20; i++) {
+      vi.setSystemTime(zero + (30 * 60 + i * 30) * 1000);
+      expect(await report(true)).toBe(200);
+    }
+    const beforeApproval = version;
+    vi.setSystemTime(zero + 40 * 60_000);
+    expect(
+      await report(false, "relay", {
+        status: "held",
+        reason: "explicit approval",
+        result: { state: "needs_input" },
+      }),
+    ).toBe(200);
+    // A delayed observation reaching the threshold cannot overwrite the newer approval.
+    expect(await report(true, "relay", { version: beforeApproval })).toBe(409);
+    const row = await env.DB.prepare(
+      `SELECT w.status, json_extract(w.result,'$.state') AS state,
+       EXISTS(SELECT 1 FROM mcp_task_progress_samples p WHERE p.lease_id=w.lease_id) AS has_sample
+       FROM worker_starts w WHERE w.lease_id=?`,
+    )
+      .bind(found.lease_id)
+      .first();
+    expect(row).toEqual({ status: "held", state: "needs_input", has_sample: 0 });
+    expect(await stalled()).toBe(0);
+    expect(wake).not.toHaveBeenCalled();
     vi.setSystemTime(zero + 41 * 60_000);
+    expect(await report(true)).toBe(200);
+    vi.setSystemTime(zero + 42 * 60_000);
     expect(await report(true)).toBe(200); // a long observation gap restarts the clock
     expect(await stalled()).toBe(0);
     for (let i = 1; i <= 22; i++) {
-      vi.setSystemTime(zero + 41 * 60_000 + i * 30_000);
+      vi.setSystemTime(zero + 42 * 60_000 + i * 30_000);
       expect(await report(true)).toBe(200);
     }
     expect(await stalled()).toBe(1);
