@@ -67,13 +67,13 @@ function controlReply(body: object, exitCode = 0) {
   return caps;
 }
 
-it("SSH が正常終了しても操作先が返したエラーを復旧と停止の呼び出し元に伝える", async () => {
+it("SSH が正常終了しても復旧はエラーとして扱い、停止の結果は未確認にする", async () => {
   const error = "Muse の起動記録がありません";
   const caps = controlReply({ state: "failed", error });
   const adapter = createMuseAdapter(caps);
   await expect(museThreadControl(caps)?.lookup(ctx)).rejects.toThrow(error);
-  await expect(adapter.cancel(ctx)).rejects.toThrow(error);
-  await expect(adapter.interrupt?.(ctx)).rejects.toThrow(error);
+  await expect(adapter.cancel(ctx)).resolves.toBe("unconfirmed");
+  await expect(adapter.interrupt?.(ctx)).resolves.toBe("unconfirmed");
 });
 
 it.each([0, 1])(
@@ -81,12 +81,20 @@ it.each([0, 1])(
   async (code) => {
     const adapter = createMuseAdapter(controlReply({ state: "busy", error: "使用中" }, code));
     await expect(adapter.status(ctx)).resolves.toMatchObject({ state: "working", busy: null });
-    await expect(adapter.cancel(ctx)).rejects.toThrow("使用中");
+    await expect(adapter.cancel(ctx)).resolves.toBe("not_clicked");
   },
 );
 
 it("停止の受付は明示的な成功応答で確認する", async () => {
-  await expect(createMuseAdapter(controlReply({})).cancel(ctx)).rejects.toThrow("停止");
-  await expect(createMuseAdapter(controlReply({ ok: true }, 1)).cancel(ctx)).rejects.toThrow();
+  await expect(createMuseAdapter(controlReply({})).cancel(ctx)).resolves.toBe("unconfirmed");
+  await expect(createMuseAdapter(controlReply({ ok: true }, 1)).cancel(ctx)).resolves.toBe(
+    "unconfirmed",
+  );
   await expect(createMuseAdapter(controlReply({ ok: true })).cancel(ctx)).resolves.toBeUndefined();
+  await expect(
+    createMuseAdapter(controlReply({ ok: true, clicked: false })).cancel(ctx),
+  ).resolves.toBe("not_clicked");
+  await expect(
+    createMuseAdapter(controlReply({ ok: true, clicked: true })).cancel(ctx),
+  ).resolves.toBeUndefined();
 });

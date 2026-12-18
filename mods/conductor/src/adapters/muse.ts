@@ -25,6 +25,8 @@ interface QtMuseOutput {
   permission_digest?: string;
   approval_evidence?: unknown;
   ok?: boolean;
+  /** 明示 false は、停止ボタンを1つも押していないこと。旧版の応答では欠落する。 */
+  clicked?: boolean;
   /** 一時表示まで確認したが、再読み込み後の履歴には未確認。 */
   queued?: boolean;
   state?: string;
@@ -326,7 +328,7 @@ export async function runQtMuse(
       QT_MUSE_TIMEOUT_MS,
     );
     const out = parseMuseOutput(result);
-    if (args[0] === "status" && out.state === "busy") return out;
+    if ((args[0] === "status" || args[0] === "cancel") && out.state === "busy") return out;
     // SSH の接続先によっては qt-muse が失敗しても終了コードが 0 になる。
     if (result.exitCode !== 0 || out.error != null || out.ok === false)
       throw new Error(out.error ?? "Muse の操作を確認できません");
@@ -441,9 +443,18 @@ export function museThreadControl(caps: Caps): ThreadControl | null {
 export function createMuseAdapter(caps: Caps, now: () => number = Date.now): AgentAdapter {
   const qtMuse = (lease: LeaseWithContext, args: string[]) => runQtMuse(caps, lease, args);
   // 停止を受け付けた記録が付くと、Runner は同じ要求を再送しない。
-  const stop = async (lease: LeaseWithContext) => {
-    const out = await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
-    if (out.ok !== true) throw new Error(out.error ?? "Muse の停止要求の受付を確認できません");
+  const stop = async (
+    lease: LeaseWithContext,
+  ): Promise<"not_clicked" | "unconfirmed" | undefined> => {
+    try {
+      const out = await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
+      if (out.state === "busy") return "not_clicked"; // ロック待ちではまだブラウザを操作していない。
+      if (out.ok !== true) return "unconfirmed";
+      if (out.clicked === false) return "not_clicked";
+    } catch {
+      // 操作後に接続が切れた可能性がある。クリックなしの明示応答とは分ける。
+      return "unconfirmed";
+    }
   };
 
   return {

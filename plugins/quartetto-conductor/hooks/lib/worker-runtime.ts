@@ -71,7 +71,13 @@ export async function finishWorker(
 ) {
   await sealInstructions(caps.fetch, hubUrl, ctx.lease, mode !== "close");
   // 動いている Worker を先に止める。周りを先に片付けると、Worker が Unity などを開き直しうる
-  if (mode === "cancel") await adapter.cancel(ctx);
+  if (mode === "cancel") {
+    const stop = await adapter.cancel(ctx);
+    if (stop === "not_clicked")
+      throw new Error("対象の停止ボタンを確認できず、片付けは行っていません");
+    if (stop === "unconfirmed")
+      throw new Error("停止結果を確認できず、操作の再送や片付けは行っていません");
+  }
   // 作業フォルダを base に戻す (adapter.close) 前に Unity などを閉じ、開いたままのエディターに切り替えを読ませない
   const cleanup = await runCleanup(
     LIFECYCLE_STEPS,

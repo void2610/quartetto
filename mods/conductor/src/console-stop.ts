@@ -55,7 +55,11 @@ async function interruptLease(
         line: `${label}：このエージェントには今の動きだけを止める口がありません`,
       };
     }
-    await adapter.interrupt(ctx);
+    const stop = await adapter.interrupt(ctx);
+    if (stop === "not_clicked")
+      return { ok: false, line: `${label}：対象の停止ボタンを確認できず、押していません` };
+    if (stop === "unconfirmed")
+      return { ok: false, line: `${label}：操作の結果を確認できないため、再送していません` };
     noteSent(row.id, new Date(), { nextState: "unknown", stage: false });
     // interrupt の応答は受付。観測が更新されるまで停止完了とは扱わない。
     return { ok: true, line: `${label}：一時停止を依頼しました` };

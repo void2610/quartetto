@@ -275,21 +275,37 @@ async function runPass(
           reason: "停止しました。続きの指示を待っています",
           result: { state: "needs_input", interrupted: true },
         });
-      if (!row.result?.interrupt_requested) await adapter.interrupt(ctx);
+      const stop = row.result?.interrupt_requested ? undefined : await adapter.interrupt(ctx);
+      if (stop === "not_clicked")
+        return report(row, "held", {
+          external_ref: ref,
+          reason: "対象の停止ボタンを確認できず、押さずに再確認しています",
+        });
       return report(row, "held", {
         external_ref: ref,
-        reason: "一時停止を確認しています",
+        reason:
+          stop === "unconfirmed"
+            ? "一時停止の結果を再送せず確認しています"
+            : "一時停止を確認しています",
         result: { interrupt_requested: true },
       });
     }
     if (interrupt && !stopping && !instruction && status.state !== "finished") return;
     if (thread && cancelled && status.state !== "finished") {
       if (!row.external_ref?.cancel_requested) {
-        await adapter.cancel(ctx);
+        const stop = await adapter.cancel(ctx);
+        if (stop === "not_clicked")
+          return report(row, "held", {
+            external_ref: ref,
+            reason: "対象の停止ボタンを確認できず、押さずに再確認しています",
+          });
         ref.cancel_requested = true;
         return report(row, "held", {
           external_ref: ref,
-          reason: `${thread.label} の停止を確認しています`,
+          reason:
+            stop === "unconfirmed"
+              ? `${thread.label} の停止結果を再送せず確認しています`
+              : `${thread.label} の停止を確認しています`,
         });
       }
       if (!thread.control.stopped(status))
