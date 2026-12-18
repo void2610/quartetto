@@ -1,11 +1,13 @@
 import { createHmac } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { URL as NodeURL } from "node:url";
+
 import { expect, it, vi } from "vitest";
 import { toMuseStatus } from "../../../tools/qt-muse/src/state.js";
 import { sha256Hex } from "../src/auth.js";
 import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
-import { env, input, withRunner } from "./runner-fixture.js";
+import { call, env, input, withRunner } from "./runner-fixture.js";
 const url = "https://callbacks.example.com/issue5-controlled";
 const token = "a".repeat(43);
 const verifySecret = Buffer.alloc(32, 5);
@@ -23,7 +25,7 @@ const webhook = (async (target, init) => {
   deliveries.push(body);
   return new Response(null, { status: deliveries.length === 1 ? 503 : 204 });
 }) as typeof globalThis.fetch;
-it("preserves a stalled Muse delivery when renewing before its retry", async () => {
+it("correlates a hostless Muse stall after renewing before its retry", async () => {
   await env.DB.prepare("UPDATE projects SET repo=NULL WHERE id='quartetto'").run();
   env.MCP_ENABLED = "1";
   env.MCP_EVENTS_CLIENTS = JSON.stringify([
@@ -67,7 +69,7 @@ it("preserves a stalled Muse delivery when renewing before its retry", async () 
   const request_id = "muse-stall-wire";
   await withRunner(
     { ...input, request_id, kind: "muse" },
-    async ({ home, submit, poll, status, faults }) => {
+    async ({ home, conductor, poll, faults }) => {
       faults.muse = true;
       const path = join(home, ".local/bin/qt-muse");
       const observation = join(home, "observation.json");
@@ -109,10 +111,18 @@ else:
           ).first("count(*)"),
         );
       await save("unattributed");
-      const task = await submit();
+      const start = await conductor("start", {
+        project_id: "quartetto",
+        agent_id: "muse",
+        goal: "ホスト割当なしの観測を検証",
+        acceptance: ["結果を報告"],
+      });
+      expect(start).toMatchObject({ runner_status: "queued", lease: { host_id: null } });
+      const task = start.lease;
+      const status = async () => (await call(`starts/${start.request_id}`)).body;
       await poll();
       const launch = await status();
-      expect(launch.status).toBe("running");
+      expect(launch).toMatchObject({ status: "running", lease_id: task.id });
       const zero = Date.now();
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
@@ -198,6 +208,18 @@ else:
         status: "accepted",
         attempts: 2,
       });
+      const sql = await readFile(
+        new NodeURL("../../../docs/design/stall-correlation.sql", import.meta.url),
+        "utf8",
+      );
+      const correlate = (id: string) => env.DB.prepare(sql).bind(id).first();
+      expect(await correlate(delivery.eventId)).toMatchObject({
+        event_id: delivery.eventId,
+        attribution: "matched_muse",
+        same_progress_events: 1,
+        accepted: 1,
+      });
+      expect(await correlate("evt_00000000000000000000000000000000")).toBeNull();
     },
   );
 }, 120000);
