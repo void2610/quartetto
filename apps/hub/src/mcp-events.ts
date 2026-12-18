@@ -887,6 +887,9 @@ export async function deliverMcpEvents(
         .prepare("DELETE FROM mcp_task_events WHERE occurred_at<?")
         .bind(new Date(at - 7 * maxTtl).toISOString()),
     ]);
+  // A loop's D1 trigger stamps the outbox with its current clock. The initial
+  // deadline can be older than that stamp when the write crosses a second.
+  const dispatchAt = immediate === "loop" ? Date.now() : at;
   const claim = crypto.randomUUID();
   await db
     .prepare(
@@ -904,8 +907,8 @@ export async function deliverMcpEvents(
     )
     .bind(
       claim,
-      at + 60_000,
-      at,
+      dispatchAt + 60_000,
+      dispatchAt,
       ...(immediate && immediate !== "loop" ? [immediate.taskId, immediate.occurredAt] : []),
     )
     .run();
@@ -917,7 +920,7 @@ export async function deliverMcpEvents(
       FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
       JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=? AND s.expires_at>?`,
     )
-    .bind(at, claim, at)
+    .bind(dispatchAt, claim, dispatchAt)
     .all<Delivery>();
   await Promise.all(
     jobs.results.map(async (job) => {
@@ -986,7 +989,7 @@ export async function deliverMcpEvents(
       }
       if (result === "pending" && job.attempts >= 6) result = "failed";
       const due =
-        at +
+        dispatchAt +
         Math.min(
           60 * 60_000,
           (job.event_name === "loop.tick" ? 60_000 : 600_000) * 2 ** Math.min(3, job.attempts - 1),

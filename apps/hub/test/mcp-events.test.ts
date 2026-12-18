@@ -1031,6 +1031,56 @@ it("validates loop intervals and sends only to the subscribed destination", asyn
   }
 });
 
+it("starts the first delivery when persisting a loop tick crosses a clock boundary", async () => {
+  const mock = transport();
+  const spec = { ...subscribe("loop"), arguments: { interval_minutes: 5 } };
+  const sub = (await rpc("events/subscribe", spec, mock.fetch)).result.id;
+  const before = Math.floor(Date.now() / 1000) * 1000 - 1;
+  await env.DB.prepare("UPDATE mcp_event_subscriptions SET loop_next_at=? WHERE id=?")
+    .bind(before, sub)
+    .run();
+
+  const realNow = Date.now;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(before);
+  const db = env.DB;
+  const crossesSecond = {
+    ...env,
+    DB: {
+      prepare(query: string) {
+        const stmt = db.prepare(query);
+        if (!query.includes("SET loop_next_at=?-")) return stmt;
+        return {
+          bind(...values: Parameters<typeof stmt.bind>) {
+            const bound = stmt.bind(...values);
+            return {
+              async run() {
+                const result = await bound.run();
+                clock.mockImplementation(realNow);
+                return result;
+              },
+            };
+          },
+        };
+      },
+    } as Pick<typeof db, "prepare"> as typeof db,
+  };
+  try {
+    await deliverMcpEvents(crossesSecond, mock.fetch, "loop");
+    const record = await db
+      .prepare("SELECT status,attempts FROM mcp_event_deliveries WHERE subscription_id=?")
+      .bind(sub)
+      .first();
+    expect(record).toEqual({ status: "accepted", attempts: 1 });
+    expect(mock.bodies).toHaveLength(1);
+    expect(mock.bodies[0]).toMatchObject({
+      data: { scheduled_for: new Date(before).toISOString() },
+    });
+  } finally {
+    clock.mockRestore();
+    await db.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
+  }
+});
+
 it("catches up once, retries the same event, and stops after unsubscribe", async () => {
   const a = transport({ eventStatuses: [503, 204, 204] });
   const spec = {
