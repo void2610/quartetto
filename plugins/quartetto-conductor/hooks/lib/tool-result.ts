@@ -55,3 +55,17 @@ export function unwrapToolResult(res: unknown): unknown {
   }
   return value;
 }
+
+/** エラー通知を通常の結果からほどく前に止める。エラーの本文は運用ログに流さない。 */
+export function unwrapCheckedToolResult(name: string, response: unknown): unknown {
+  if (isRecord(response)) {
+    if (typeof response.deny === "string")
+      throw new Error(`${name} が拒否されました: ${response.deny}`);
+    if (
+      response.isError === true ||
+      (isRecord(response.result) && response.result.isError === true)
+    )
+      throw new Error(`${name} がエラーを返しました`);
+  }
+  return unwrapToolResult(response);
+}

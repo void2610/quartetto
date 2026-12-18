@@ -61,6 +61,24 @@ function fakeCaps(toolImpl: (tool: string, input: Record<string, unknown>) => un
 }
 
 describe("claude-cloud アダプター (9.2)", () => {
+  it.each([
+    { isError: true, result: [{ type: "text", text: "remote failed" }] },
+    { result: { isError: true, content: [{ type: "text", text: "remote failed" }] } },
+  ])("旧クラウド側のMCPエラーを配送や整理の成功と扱わない (%j)", async (error) => {
+    const seen: Record<string, unknown>[] = [];
+    const caps = {
+      toolCall: async (args: Record<string, unknown>) => {
+        seen.push(args);
+        return error;
+      },
+    } as unknown as Caps;
+    await expect(createClaudeCloudAdapter(caps).send(ctx, "続けてください")).rejects.toThrow(
+      "send_message",
+    );
+    await expect(archiveLeaseSession(caps, ctx)).rejects.toThrow("archive_session");
+    expect(seen.map(({ session_id }) => session_id)).toEqual(["sess-1", "sess-1"]);
+  });
+
   it("旧クラウドの権限がないときは成功扱いせず、他経路へ送信しない", async () => {
     const seen: Record<string, unknown>[] = [];
     const caps = {

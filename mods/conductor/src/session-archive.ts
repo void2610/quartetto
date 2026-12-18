@@ -6,7 +6,7 @@ import { archiveMuseThreadByUrl, listMuseThreads, museHostOf } from "./adapters/
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import { waitsOutsideConductor } from "./task-waiting.js";
-import { unwrapToolResult } from "./tool-result.js";
+import { unwrapCheckedToolResult } from "./tool-result.js";
 
 const REMOTE = "mcp__claude-code-remote__";
 /** 見回りが1回で片付ける件数の上限 (ブラウザの操作は1件ずつ時間がかかる) */
@@ -25,10 +25,7 @@ export async function callRemote(
   input: Record<string, unknown>,
 ): Promise<unknown> {
   const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
-  if (res && typeof res === "object" && "deny" in res && typeof res.deny === "string") {
-    throw new Error(`${name} が拒否されました: ${res.deny}`);
-  }
-  const out = unwrapToolResult(res);
+  const out = unwrapCheckedToolResult(name, res);
   const rec = asRecord(out);
   return "ccr" in rec && Object.keys(rec).length === 1 ? rec.ccr : out;
 }
