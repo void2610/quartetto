@@ -1,6 +1,6 @@
 -- Read-only operator check. Bind the exact received event ID (?1) and the intended subscription ID (?2).
 -- An accepted delivery is HTTP acceptance, not proof of client-side processing.
-SELECT e.id AS event_id,e.occurred_at,
+SELECT e.id AS event_id,e.lease_id,e.occurred_at,
  CASE WHEN l.id IS NOT NULL AND l.task_id=e.task_id AND l.project_id=e.project_id AND a.kind='muse'
    AND EXISTS(SELECT 1 FROM worker_starts w WHERE w.lease_id=l.id AND w.task_id=l.task_id AND w.host_id IS NOT NULL AND (l.host_id IS NULL OR w.host_id=l.host_id) AND json_extract(w.input,'$.kind')='muse')
  THEN 'matched_muse' ELSE 'unattributed' END AS attribution,

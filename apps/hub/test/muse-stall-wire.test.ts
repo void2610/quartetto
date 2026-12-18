@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { URL as NodeURL } from "node:url";
 
@@ -250,6 +250,24 @@ else:
         surviving_observed_seconds: null,
       });
       expect(await read()).toEqual(pending);
+
+      // Reassign that same task while the old stall delivery is still waiting for retry.
+      await rm(join(home, "stop-requested"));
+      await save("unattributed");
+      const next = await conductor("start", {
+        project_id: "quartetto",
+        task_id: task.task_id,
+        agent_id: "muse",
+        goal: "終了した担当と再割当の通知を区別する",
+        acceptance: ["結果を報告"],
+      });
+      expect(next).toMatchObject({ runner_status: "queued", lease: { task_id: task.task_id } });
+      expect(next.lease.id).not.toBe(launch.lease_id);
+      await poll();
+      expect((await call(`starts/${next.request_id}`)).body).toMatchObject({
+        status: "running",
+        lease_id: next.lease.id,
+      });
       await env.DB.prepare("UPDATE mcp_event_deliveries SET due_at=0 WHERE event_id=?")
         .bind(delivery.eventId)
         .run();
@@ -266,6 +284,7 @@ else:
       expect(otherDeliveries).toEqual([delivery]);
       expect(await correlate(delivery.eventId)).toMatchObject({
         event_id: delivery.eventId,
+        lease_id: launch.lease_id,
         attribution: "matched_muse",
         same_progress_events: 1,
         accepted: 1,
@@ -273,6 +292,9 @@ else:
       });
       expect(await correlate("evt_00000000000000000000000000000000")).toBeNull();
       expect(await correlate(delivery.eventId, "sub_unknown")).toBeNull();
+      expect((await call(`leases/${next.lease.id}`)).body.status).toBe("active");
+      expect((await call(`leases/${launch.lease_id}`)).body.status).toBe("released");
+      expect(await count()).toBe(1);
     },
   );
 }, 120000);
