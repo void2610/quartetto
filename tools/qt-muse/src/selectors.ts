@@ -37,8 +37,8 @@ export const SELECTORS = {
   deleteWords: ["削除", "Delete"],
   /** サイドチャット一覧のパネルを開く要素の aria-label */
   sideChatsLabel: "サイドチャット",
-  /** 実行中に出る停止ボタンの名前 (部分一致で探す) */
-  stopNamePart: "停止",
+  /** 会話入力欄の停止ボタン。活動パネルの「タスクを停止」とは別。 */
+  composerStopCss: '[data-testid="hatch-composer-stop-button"]',
   /** 生成中は最後の発言の markdown 要素に付く属性 */
   streamingSelector: '[data-hatch-markdown-streaming="true"]',
   /** 入力欄の上に出る承認カード (2026-12-12 実測)。同じ testid の背景承認バナー (審査だけ、2026-12-13 実測) は除く */

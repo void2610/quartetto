@@ -490,6 +490,15 @@ async function findButtonInConversation(
   return null;
 }
 
+/** 活動欄には別チャットの停止ボタンもあるため、入力欄の専用要素だけを選ぶ。 */
+export async function findComposerStop(page: Pick<Page, "locator">): Promise<Locator | null> {
+  const visible = [];
+  for (const button of await page.locator(SELECTORS.composerStopCss).all()) {
+    if (await button.isVisible().catch(() => false)) visible.push(button);
+  }
+  return visible.length === 1 ? (visible[0] ?? null) : null;
+}
+
 export type ChatRole = "human" | "muse" | "tool";
 
 /**
@@ -983,7 +992,7 @@ export class MuseDriver {
       const messages = texts.slice(-3);
       // 生成中は markdown 要素の属性が直接の信号になる。停止・承認は会話の列の中だけ探す
       const streaming = (await page.locator(SELECTORS.streamingSelector).count()) > 0;
-      const stopButton = await findButtonInConversation(page, SELECTORS.stopNamePart);
+      const stopButton = await findComposerStop(page);
       const stop = streaming ? (stopButton ?? "streaming") : stopButton;
       // カードの持ち主の判定は、パネル項目の帰属が確定してから名前の集まりで分ける (下)。
       // ここでは両方の形の要素と、一覧の行だけ控える
@@ -2374,17 +2383,28 @@ export class MuseDriver {
   }
 
   /** 実行を取り消す (停止ボタン)。実行中でなければ何もしない */
-  async cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }> {
+  async cancel(taskUrl: string): Promise<{ ok: true; clicked: boolean; diagnostics: string }> {
     const page = await this.open();
     try {
       await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
       await page.waitForTimeout(2_000);
+      const expected = new URL(taskUrl);
+      const current = new URL(page.url());
+      if (
+        expected.origin !== MUSE_BASE_URL ||
+        current.origin !== expected.origin ||
+        threadIdFromUrl(expected.pathname) === null ||
+        threadIdFromUrl(current.pathname) !== threadIdFromUrl(expected.pathname)
+      ) {
+        throw new Error("停止ボタンがある画面と対象の Muse スレッドが一致しません");
+      }
       // 見張りの急かしは status が作業中と読んだ画面を止めるので、許可のカードの見落としを後で確かめられるよう押す前の画面を残す
       const diagnostics = await saveDiagnostics(page, "cancel");
-      const stop = await findButtonInConversation(page, SELECTORS.stopNamePart);
+      const stop = await findComposerStop(page);
       if (stop) await stop.click();
       return {
         ok: true,
+        clicked: stop !== null,
         diagnostics: diagnostics.path ?? `診断の保存に失敗しました: ${diagnostics.failure}`,
       };
     } finally {
