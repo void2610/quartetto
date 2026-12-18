@@ -39,3 +39,21 @@ it("全体が一致する新しい本人の発言と送信前の基準行が必�
   ).toBe(false);
   expect(freshHumanReply([], view(row(next, instruction)), instruction)).toBe(false);
 });
+
+it("読み上げ用の話者名だけを除いて、発言本文を完全一致で照合する", () => {
+  const observed = (speaker: string, message: string): RawBubble => ({
+    ...row(next, `${speaker}\n\n${message}`),
+    leadingA11yLabel: speaker,
+  });
+  for (const speaker of ["自分:", "You:", "Moi :"]) {
+    expect(freshHumanReply(baseline, view(observed(speaker, instruction)), instruction)).toBe(true);
+    expect(
+      freshHumanReply(baseline, view(observed(speaker, `${instruction} 別の内容`)), instruction),
+    ).toBe(false);
+  }
+  const startsWithSelf = `自分: ${instruction}`;
+  expect(freshHumanReply(baseline, view(row(next, startsWithSelf)), instruction)).toBe(false);
+  expect(freshHumanReply(baseline, view(observed("自分:", startsWithSelf)), startsWithSelf)).toBe(
+    true,
+  );
+});

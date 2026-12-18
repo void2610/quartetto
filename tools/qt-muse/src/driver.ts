@@ -515,6 +515,7 @@ export interface ChatMessage {
 /** 画面から読んだバブル1つ。役割の判定の材料をそのまま持つ */
 export interface RawBubble {
   text: string;
+  leadingA11yLabel?: string;
   /** バブルを包む発言の data-message-role (user / assistant)。無ければ null */
   messageRole: string | null;
   userMarker: boolean;
@@ -685,10 +686,20 @@ export async function readRawWindow(page: Page): Promise<RawWindow> {
             const medias = item ? [...item.querySelectorAll(markers.media)] : [el];
             imageId = `${itemId ?? "unknown"}-${medias.indexOf(el)}`;
           }
+          const messageRole = item?.getAttribute("data-message-role") ?? null;
+          const userMarker = (el.getAttribute("class") ?? "").includes(markers.user);
+          const label = el.firstElementChild;
+          const leadingA11yLabel =
+            (messageRole === "user" || (messageRole === null && userMarker)) &&
+            label instanceof HTMLElement &&
+            label.matches("span.sr-only")
+              ? label.innerText.trim()
+              : "";
           return {
             text: (el as HTMLElement).innerText ?? "",
-            messageRole: item?.getAttribute("data-message-role") ?? null,
-            userMarker: (el.getAttribute("class") ?? "").includes(markers.user),
+            ...(leadingA11yLabel ? { leadingA11yLabel } : {}),
+            messageRole,
+            userMarker,
             hasProse: el.querySelector(markers.prose) !== null,
             imageId,
             itemId,
