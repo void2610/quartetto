@@ -21,9 +21,9 @@ const webhook = (async (target, init) => {
   const body = JSON.parse(payload);
   if (body.type === "verification") return Response.json({ challenge: body.challenge });
   deliveries.push(body);
-  return new Response(null, { status: 204 });
+  return new Response(null, { status: deliveries.length === 1 ? 503 : 204 });
 }) as typeof globalThis.fetch;
-it("reports a stalled Muse exactly once from controlled browser observations through the real Runner", async () => {
+it("preserves a stalled Muse delivery when renewing before its retry", async () => {
   await env.DB.prepare("UPDATE projects SET repo=NULL WHERE id='quartetto'").run();
   env.MCP_ENABLED = "1";
   env.MCP_EVENTS_CLIENTS = JSON.stringify([
@@ -37,26 +37,28 @@ it("reports a stalled Muse exactly once from controlled browser observations thr
   env.MCP_EVENTS_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
   env.MCP_WEBHOOK_ORIGINS = JSON.stringify([new URL(url).origin]);
   env.MCP_STALLED_EVENTS_ENABLED = "1";
-  const subscribed = await mcpRpc(
-    new Request("https://localhost/mcp", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "events/subscribe",
-        params: {
-          name: "task.stalled",
-          arguments: { project_id: "quartetto" },
-          delivery: { mode: "webhook", url, secret: `whsec_${verifySecret.toString("base64")}` },
-          cursor: null,
-        },
+  const subscribe = async (ttlMs: number) =>
+    mcpRpc(
+      new Request("https://localhost/mcp", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "events/subscribe",
+          params: {
+            name: "task.stalled",
+            arguments: { project_id: "quartetto" },
+            delivery: { mode: "webhook", url, secret: `whsec_${verifySecret.toString("base64")}` },
+            cursor: null,
+            ttlMs,
+          },
+        }),
       }),
-    }),
-    env,
-    webhook,
-  );
-  const sub = await subscribed.json<{ result?: { id: string } }>();
+      env,
+      webhook,
+    ).then((res) => res.json<{ result?: { id: string; refreshBefore: string } }>());
+  const sub = await subscribe(75 * 60_000);
   expect(sub.result?.id).toMatch(/^sub_/);
   const emitted: { taskId: string; occurredAt: string }[] = [];
   env.scheduleTaskEvent = (taskId, occurredAt) => {
@@ -147,20 +149,43 @@ else:
       const [event] = emitted;
       if (!event) throw new Error("Missing scheduled stall event");
       await deliverMcpEvents(env, webhook, event);
-      await deliverMcpEvents(env, webhook, event);
-      expect(deliveries).toHaveLength(1);
       const [delivery] = deliveries;
       if (!delivery) throw new Error("Missing signed stall delivery");
       expect(delivery).toMatchObject({
         name: "task.stalled",
         data: { project_id: "quartetto", task_id: task.task_id, lease_id: launch.lease_id },
       });
-      const recorded = await env.DB.prepare(
-        "SELECT status,attempts FROM mcp_event_deliveries WHERE event_id=?",
-      )
+      const read = () =>
+        env.DB.prepare(
+          "SELECT subscription_id,status,attempts,due_at FROM mcp_event_deliveries WHERE event_id=?",
+        )
+          .bind(delivery.eventId)
+          .first();
+      const pending = await read();
+      expect(pending).toMatchObject({
+        subscription_id: sub.result?.id,
+        status: "pending",
+        attempts: 1,
+      });
+      const refreshed = await subscribe(135 * 60_000);
+      expect(refreshed.result?.id).toBe(sub.result?.id);
+      expect(Date.parse(refreshed.result?.refreshBefore ?? "")).toBeGreaterThan(
+        Date.parse(sub.result?.refreshBefore ?? "") + 40 * 60_000,
+      );
+      expect(await read()).toEqual(pending);
+      await env.DB.prepare("UPDATE mcp_event_deliveries SET due_at=0 WHERE event_id=?")
         .bind(delivery.eventId)
-        .all();
-      expect(recorded.results).toEqual([{ status: "accepted", attempts: 1 }]);
+        .run();
+      await Promise.all([
+        deliverMcpEvents(env, webhook, event),
+        deliverMcpEvents(env, webhook, event),
+      ]);
+      expect(deliveries).toEqual([delivery, delivery]);
+      expect(await read()).toMatchObject({
+        subscription_id: sub.result?.id,
+        status: "accepted",
+        attempts: 2,
+      });
     },
   );
 }, 120000);
