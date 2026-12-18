@@ -24,6 +24,7 @@ import {
 import { startLeasedWorker } from "../src/worker-start.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
+import { createPollTiming } from "./poll-timing.js";
 import { restoreThread, runnerBinding } from "./thread.js";
 
 interface Start {
@@ -48,13 +49,18 @@ interface Start {
 
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
+  const warnSlowPoll = createPollTiming();
   return async function poll(signal?: AbortSignal, acceptNew = true) {
     if (signal?.aborted) return;
+    const beganAt = performance.now();
+    const timing = { museReads: 0, museStatus: 0 };
     const outbox = openOutbox(hubUrl, host);
     try {
-      await runPass(caps, hubUrl, host, outbox, acceptNew, signal);
+      await runPass(caps, hubUrl, host, outbox, acceptNew, timing, signal);
     } finally {
       outbox.close();
+      const now = performance.now();
+      warnSlowPoll(now, now - beganAt, timing.museReads, timing.museStatus);
     }
   };
 }
@@ -65,6 +71,7 @@ async function runPass(
   host: string,
   outbox: ReturnType<typeof openOutbox>,
   acceptNew: boolean,
+  timing: { museReads: number; museStatus: number },
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
@@ -254,7 +261,22 @@ async function runPass(
     const adapter = adapterFor(caps, ctx);
     const interrupt = row.control === "interrupt" && !cancelled;
     const stopping = interrupt && row.result?.interrupted !== true;
-    const run = await observeRun(caps, hubUrl, ctx, adapter, {
+    const measuredAdapter =
+      adapter.kind === "muse"
+        ? {
+            ...adapter,
+            async status(lease: Parameters<typeof adapter.status>[0]) {
+              const beganAt = performance.now();
+              try {
+                return await adapter.status(lease);
+              } finally {
+                timing.museReads++;
+                timing.museStatus += performance.now() - beganAt;
+              }
+            },
+          }
+        : adapter;
+    const run = await observeRun(caps, hubUrl, ctx, measuredAdapter, {
       running: exit === null,
       cancelled: cancelled || stopping,
     });
