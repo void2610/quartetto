@@ -378,9 +378,14 @@ export interface AgentAdapter {
   /**
    * lease を閉じずに、Worker の今の動きだけを止める (Console の「止める」)。止めた後も同じセッションへ
    * send で続きを送れること。止め方の無いエージェントは実装しない (INTERRUPTIBLE_AGENT_KINDS に載せない)
+   * not_clicked は副作用なしが確認済み。unconfirmed は操作された可能性があり、自動再送しない。
    */
-  interrupt?(lease: LeaseWithContext): Promise<void>;
-  cancel(lease: LeaseWithContext): Promise<void>;
+  interrupt?(
+    lease: LeaseWithContext,
+  ): Promise<void> | Promise<"not_clicked" | "unconfirmed" | undefined>;
+  cancel(
+    lease: LeaseWithContext,
+  ): Promise<void> | Promise<"not_clicked" | "unconfirmed" | undefined>;
   close(lease: LeaseWithContext): Promise<void>;
 }
 

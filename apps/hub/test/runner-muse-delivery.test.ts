@@ -86,3 +86,96 @@ it("旧qt-museが返す確認済み応答を受理し、Hub応答を失っても
     expect(ops.filter((op) => op === "archive")).toHaveLength(1);
   });
 }, 30_000);
+
+for (const action of ["interrupt", "cancel"] as const) {
+  it(`Muse の ${action} は未クリックを再確認し、押せた後は停止を待つ`, async () => {
+    await withRunner(input, async ({ home, conductor, poll, faults }) => {
+      faults.muse = true;
+      const original = `    elif name=="cancel":
+        print('{"ok":true}')`;
+      expect(fakeMuse).toContain(original);
+      const fake = fakeMuse.replace(
+        original,
+        `    elif name=="cancel":
+        if (home/"button-ready").exists():
+            with (home/"button-clicked").open("x") as output:
+                print("clicked",file=output)
+            print('{"ok":true,"clicked":true}')
+        else:
+            print('{"ok":true,"clicked":false}')`,
+      );
+      await writeFile(join(home, ".local/bin/qt-muse"), fake, { mode: 0o700 });
+      const start = await conductor("start", {
+        project_id: "quartetto",
+        agent_id: "muse",
+        host_id: "mac-a",
+        goal: "停止ボタンの再確認",
+        acceptance: ["結果を返す"],
+      });
+      const lease_id = start.lease.id;
+      const path = `starts/${start.request_id}`;
+      await poll();
+      const running = (await call(path)).body;
+      expect(running.status).toBe("running");
+      expect((await call(`${path}/control`, { lease_id, action })).status).toBe(200);
+      await poll();
+      const pending = (await call(path)).body;
+      expect(pending.result?.interrupt_requested).not.toBe(true);
+      expect(pending.external_ref?.cancel_requested).not.toBe(true);
+      await writeFile(join(home, "button-ready"), "");
+      await poll();
+      expect(await readFile(join(home, "button-clicked"), "utf8")).toBe("clicked\n");
+      await poll();
+      const ops = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
+      expect(ops.filter((op) => op === "cancel")).toHaveLength(2);
+      await writeFile(join(home, "stopped"), "");
+      await poll();
+      if (action === "interrupt") {
+        expect((await call(path)).body).toMatchObject({ result: { interrupted: true } });
+        expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
+        await conductor("cancel", { lease_id });
+        await poll();
+        await poll();
+      } else {
+        expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
+      }
+    });
+  }, 30_000);
+}
+
+it("Muse の停止操作の応答が失われても、停止を二重送信しない", async () => {
+  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+    faults.muse = true;
+    const original = `    elif name=="cancel":
+        print('{"ok":true}')`;
+    expect(fakeMuse).toContain(original);
+    await writeFile(
+      join(home, ".local/bin/qt-muse"),
+      fakeMuse.replace(
+        original,
+        `    elif name=="cancel":
+        sys.exit(1)`,
+      ),
+      { mode: 0o700 },
+    );
+    const start = await conductor("start", {
+      project_id: "quartetto",
+      agent_id: "muse",
+      host_id: "mac-a",
+      goal: "停止の結果が返らない試験",
+      acceptance: ["結果を返す"],
+    });
+    await poll();
+    const lease_id = start.lease.id;
+    const path = `starts/${start.request_id}`;
+    expect((await call(`${path}/control`, { lease_id, action: "interrupt" })).status).toBe(200);
+    await poll();
+    await poll();
+    const ops = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
+    expect(ops.filter((op) => op === "cancel")).toHaveLength(1);
+    expect((await call(path)).body).toMatchObject({
+      status: "held",
+      result: { interrupt_requested: true },
+    });
+  });
+}, 30_000);
