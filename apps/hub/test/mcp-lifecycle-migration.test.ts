@@ -85,3 +85,89 @@ it("upgrades 0067 subscriptions, signing rotation and leased retry attempts with
     await mf.dispose();
   }
 });
+
+it("preserves a claimed stall delivery and accepts old Hub writes after migration 0076", async () => {
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {}",
+    d1Databases: { DB: "mcp-stall-evidence-migrate" },
+  });
+  try {
+    const db = await mf.getD1Database("DB");
+    await applyMigrations(db, (file) => file < "0076");
+    const now = Date.now();
+    const stamp = (offset = 0) => new Date(now + offset).toISOString();
+    await db
+      .prepare(
+        "INSERT INTO projects(id,name,repo,config,status,created_at,updated_at) VALUES ('fixture','Fixture',NULL,'{}','active',?,?)",
+      )
+      .bind(stamp(), stamp())
+      .run();
+    await db
+      .prepare(`INSERT INTO mcp_event_subscriptions(
+        id,principal_id,project_id,event_name,target,secret_ciphertext,secret_digest,verified_at,expires_at)
+        VALUES ('s','fixture-owner','fixture','task.stalled','https://receiver.example.test/cb',
+          'encrypted-current','secret-digest',?,?)`)
+      .bind(now, now + 3_600_000)
+      .run();
+    const oldHubWrite = (id: string, progress: string) =>
+      db
+        .prepare(`INSERT INTO mcp_task_events(id,event_name,project_id,task_id,lease_id,activity_at,occurred_at)
+          VALUES (?,'task.stalled','fixture','task','lease',?,?)`)
+        .bind(id, progress, stamp());
+    await db.batch([
+      oldHubWrite("before-migration", stamp(-660_000)),
+      db
+        .prepare(`UPDATE mcp_event_deliveries SET attempts=3,claim_id='existing-lock',
+          response_code=503,due_at=? WHERE event_id='before-migration'`)
+        .bind(now + 60_000),
+    ]);
+    await applyMigrations(db, (file) => file.startsWith("0076_"));
+    await db.batch([
+      db
+        .prepare(`INSERT INTO mcp_task_events(
+          id,event_name,project_id,task_id,lease_id,activity_at,occurred_at,stall_first_seen_ms,stall_last_seen_ms)
+          VALUES ('new-hub','task.stalled','fixture','task','lease',?,?,?,?)`)
+        .bind(stamp(-630_000), stamp(), now - 600_525, now),
+      oldHubWrite("after-rollback", stamp(-601_000)),
+    ]);
+    expect(
+      (
+        await db
+          .prepare(`SELECT id,stall_last_seen_ms-stall_first_seen_ms AS observed_ms
+        FROM mcp_task_events ORDER BY id`)
+          .all()
+      ).results,
+    ).toEqual([
+      { id: "after-rollback", observed_ms: null },
+      { id: "before-migration", observed_ms: null },
+      { id: "new-hub", observed_ms: 600_525 },
+    ]);
+    expect(
+      await db
+        .prepare("SELECT * FROM mcp_event_deliveries WHERE event_id='before-migration'")
+        .first(),
+    ).toMatchObject({
+      subscription_id: "s",
+      attempts: 3,
+      claim_id: "existing-lock",
+      response_code: 503,
+      due_at: now + 60_000,
+      status: "pending",
+    });
+    expect(
+      (
+        await db
+          .prepare(`SELECT event_id,subscription_id,attempts FROM mcp_event_deliveries
+        WHERE event_id<>'before-migration' ORDER BY event_id`)
+          .all()
+      ).results,
+    ).toEqual([
+      { event_id: "after-rollback", subscription_id: "s", attempts: 0 },
+      { event_id: "new-hub", subscription_id: "s", attempts: 0 },
+    ]);
+    expect(await db.prepare("PRAGMA foreign_key_check").all()).toMatchObject({ results: [] });
+  } finally {
+    await mf.dispose();
+  }
+});
