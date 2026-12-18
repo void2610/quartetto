@@ -38,7 +38,7 @@ export interface DriverLike {
   approveSite(taskUrl: string, domain: string, leaseId?: string): Promise<ApproveResult>;
   approveAuto(taskUrl: string, leaseId?: string): Promise<ApproveResult>;
   deny(taskUrl: string, card?: string): Promise<{ ok: true; chat_title?: string }>;
-  cancel(taskUrl: string): Promise<{ ok: true; diagnostics: string }>;
+  cancel(taskUrl: string): Promise<{ ok: true; clicked?: boolean; diagnostics: string }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
   exportLogin(dir: string): Promise<{ ok: true; cookies: number }>;
