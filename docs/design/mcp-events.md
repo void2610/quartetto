@@ -69,7 +69,9 @@ OAuth が必要なクライアントの場合のみ既存の認可サーバー�
 
 
 既存の本番を再配信する場合は、候補版に既存の MCP 有効化設定と Runner 配信用ファイルが含まれることを、トラフィックの切り替え前に確認する。
-`quartetto deploy hub` は既存の変数を保持する。切り替えを分ける場合は、`quartetto wrangler hub versions upload --keep-vars` で候補版を作り、現行版とバインディング名・種別・非秘密の設定値を照合してから昇格する。
+`quartetto deploy hub` は既存の変数を保持する。切り替えを分ける場合は、`quartetto wrangler hub versions upload --keep-vars` で候補版を作る。最後にアップロードした版と実稼働中の版は異なる場合がある。
+現行版は `./quartetto wrangler hub deployments list --json | jq -er -f docs/design/hub-active-version.jq` で取得する。履歴の並び順ではなく最新の `created_on` を使用し、単一の版が100%でなければ中止する。
+現行版と候補版の `versions view --json` を照合する。全バインディングの名前・種別、非秘密の値、D1/DO の識別子、実行環境の設定が一致することを確認し、秘密の値は取得・出力しない。差がある版は昇格せず、直前に現行版が変わっていないことも再確認する。更新前の版と更新後の版を記録し、同じコマンドで切替後の100%反映を読み戻す。
 切り替え直後は `/v1/health`、未認証の MCP が拒否されること、既存の認証で `list_projects` が通ることを別々に確かめる。ヘルスチェックだけでは MCP の動作確認にならない。
 認証済みの MCP が通らなければ、復旧が確認済みの版に戻して再確認する。
 
