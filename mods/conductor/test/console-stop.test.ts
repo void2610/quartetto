@@ -88,7 +88,7 @@ beforeEach(() => {
 });
 
 describe("Console の「止める」を監視プロセスがその場で処理する", () => {
-  it("稼働中の Worker を止め、lease は閉じずに残し、結果を Console に返事として出す", async () => {
+  it("停止の受付だけでは停止済みと表示せず、同じ lease を保持する", async () => {
     const { caps, calls, tools } = fakeCaps("claude-cloud");
     state.restingPolledAt = { [LEASE]: "2026-12-05T00:00:00.000Z" };
     await deliverFromMonitor(caps, "https://hub.example", [stopMsg]);
@@ -102,11 +102,12 @@ describe("Console の「止める」を監視プロセスがその場で処理�
     expect(reply?.url).toContain(`/monitor/messages/${MSG}`);
     expect(reply?.body.owner).toBe("test-monitor");
     expect(String(reply?.body.reply)).toContain(
-      "Worker の今の動きを止めました（作業は閉じていません）",
+      "Worker に一時停止を依頼しました（停止は未確認です。作業は閉じていません）",
     );
-    expect(String(reply?.body.reply)).toContain(`${LEASE}（ex1）：止めました`);
-    // Conductor にも人間が止めたことと結果を起こしで知らせる
-    expect(wakeText()).toContain("人間が「止める」を押しました。Worker を一時停止しました");
+    expect(String(reply?.body.reply)).toContain(`${LEASE}（ex1）：一時停止を依頼しました`);
+    expect(String(reply?.body.reply)).not.toContain("止めました");
+    // Conductor にも停止は未確認と伝える
+    expect(wakeText()).toContain("人間が「止める」を押しました。Worker の一時停止を確認中です");
     // 止めた後は、Worker が動いたのを見るまで見回りが status を引き直す
     expect(awaitingReaction(LEASE)).toBe(true);
   });

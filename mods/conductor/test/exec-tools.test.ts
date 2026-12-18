@@ -1077,7 +1077,11 @@ describe("準備と後片付け (docs/design/worker-lifecycle.md)", () => {
     ]);
     expect(out.cleanup).toEqual([
       { step: "companion-processes", ok: true, note: "閉じた: unity-editor (pid 500)" },
-      { step: "claude-session", ok: true, note: "セッションをアーカイブしました (session_x)" },
+      {
+        step: "claude-session",
+        ok: true,
+        note: "セッションのアーカイブを依頼しました（反映は未確認） (session_x)",
+      },
     ]);
   });
 

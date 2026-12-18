@@ -21,7 +21,7 @@ export interface StopOutcome {
   wakeNote: string;
 }
 
-/** 1つの lease の Worker を止める。止めた・止められなかったを1行で返す */
+/** 1つの lease へ停止を依頼し、受付または失敗を1行で返す。 */
 async function interruptLease(
   caps: Caps,
   hubUrl: string,
@@ -57,7 +57,8 @@ async function interruptLease(
     }
     await adapter.interrupt(ctx);
     noteSent(row.id, new Date(), { nextState: "unknown", stage: false });
-    return { ok: true, line: `${label}：止めました` };
+    // interrupt の応答は受付。観測が更新されるまで停止完了とは扱わない。
+    return { ok: true, line: `${label}：一時停止を依頼しました` };
   } catch (err) {
     const reason = (err instanceof Error ? err.message : String(err)).slice(0, 200);
     return { ok: false, line: `${label}：止められませんでした（${reason}）` };
@@ -95,11 +96,11 @@ export async function interruptTaskWorkers(
     reply = interrupt
       ? `Runner に一時停止を依頼しました。停止を確認してから同じ会話で続けられます。\n${lines.join("\n")}`
       : anyOk
-        ? `Worker の今の動きを止めました（作業は閉じていません）。\n${lines.join("\n")}\n何が違うかを書いてください。Conductor が Worker に伝えて続けさせます`
+        ? `Worker に一時停止を依頼しました（停止は未確認です。作業は閉じていません）。\n${lines.join("\n")}`
         : `Worker を止められませんでした。\n${lines.join("\n")}`;
     wakeNote = interrupt
       ? `Runner が一時停止を確認中です。${lines.join(" / ")}`
-      : `${anyOk ? "Worker を一時停止しました" : "Worker を一時停止できませんでした"}。${lines.join(" / ")}`;
+      : `${anyOk ? "Worker の一時停止を確認中です" : "Worker を一時停止できませんでした"}。${lines.join(" / ")}`;
   }
   return { reply, wakeNote, interrupt };
 }

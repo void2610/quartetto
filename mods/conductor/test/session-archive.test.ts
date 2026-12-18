@@ -54,7 +54,11 @@ describe("claude-session の段", () => {
       );
       expect(archived).toEqual(["session_c"]);
       expect(out).toEqual([
-        { step: "claude-session", ok: true, note: "セッションをアーカイブしました (session_c)" },
+        {
+          step: "claude-session",
+          ok: true,
+          note: "セッションのアーカイブを依頼しました（反映は未確認） (session_c)",
+        },
       ]);
     },
   );
