@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { requireHost } from "@quartetto/connection";
 import { signalReady } from "@quartetto/connection/service";
 import { state } from "../src/state.js";
+import { runnerPollDelayMs } from "./cadence.js";
 import { connect } from "./connection.js";
 import { ensureRunnerKey, managedRunner } from "./managed.js";
 import { createRunner } from "./runner.js";
@@ -33,6 +34,8 @@ else {
   let connected = false;
   let previous: string | undefined;
   while (!stop.signal.aborted) {
+    const beganAt = performance.now();
+    let successful = false;
     try {
       const mode =
         (await reconcile?.().catch(async (error) => {
@@ -54,15 +57,15 @@ else {
         console.log(`Runner (${host}) が Hub に接続しました`);
       }
       connected = true;
+      successful = true;
     } catch (err) {
       if (connected) signalReady(process.env, "runner", false);
       connected = false;
       console.error(String(err));
     }
-    await sleep(previous === "pending" ? 5000 : 15000, undefined, { signal: stop.signal }).catch(
-      (error) => {
-        if (!stop.signal.aborted) throw error;
-      },
-    );
+    const delay = runnerPollDelayMs(performance.now() - beganAt, previous, successful);
+    await sleep(delay, undefined, { signal: stop.signal }).catch((error) => {
+      if (!stop.signal.aborted) throw error;
+    });
   }
 }
