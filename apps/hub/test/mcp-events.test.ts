@@ -823,7 +823,17 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     expect(await stalled()).toBe(0);
     for (let i = 1; i <= 22; i++) {
       vi.setSystemTime(zero + 42 * 60_000 + i * 30_000);
+      if (i === 20) {
+        // A different registered Runner cannot complete this lease's observation window.
+        expect(await report(true, "other")).toBe(403);
+        expect(await stalled()).toBe(0);
+        expect(wake).not.toHaveBeenCalled();
+      }
       expect(await report(true)).toBe(200);
+      if (i === 20) {
+        expect(await stalled()).toBe(1);
+        expect(wake).toHaveBeenCalledOnce();
+      }
     }
     expect(await stalled()).toBe(1);
     expect(wake).toHaveBeenCalledOnce();
