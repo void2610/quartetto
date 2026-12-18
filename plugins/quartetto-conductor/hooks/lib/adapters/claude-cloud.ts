@@ -9,7 +9,7 @@ import {
   workerHostConfigOf,
 } from "../pure/worker.js";
 import type { Caps } from "../caps.js";
-import { unwrapToolResult } from "../tool-result.js";
+import { unwrapCheckedToolResult } from "../tool-result.js";
 import {
   FALLBACK_EVENTS_LIMITS,
   PERMISSION_EVENTS_LIMIT,
@@ -61,12 +61,7 @@ export async function callRemoteTool(
   input: Record<string, unknown>,
 ): Promise<unknown> {
   const res = await caps.toolCall({ tool: `${REMOTE}${name}`, ...input });
-  if (!res || typeof res !== "object") return res;
-  if ("deny" in res && typeof res.deny === "string") {
-    throw new Error(`${name} が拒否されました: ${res.deny}`);
-  }
-  const out = unwrapToolResult(res);
-  // claude-code-remote の道具は結果を { ccr: {...} } で包んで返す (2026-12-04 実セッションで確認)
+  const out = unwrapCheckedToolResult(name, res);
   const rec = asRecord(out);
   return "ccr" in rec && Object.keys(rec).length === 1 ? rec.ccr : out;
 }
