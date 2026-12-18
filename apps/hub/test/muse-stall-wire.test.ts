@@ -86,14 +86,15 @@ else:
 `,
         { mode: 0o700 },
       );
-      const save = async (panel: "linked" | "unattributed") =>
+      const save = async (panel: "linked" | "unattributed" | "approval") =>
         await writeFile(
           observation,
           JSON.stringify(
             toMuseStatus({
               messages: ["自分:\n\nQT-LEASE: 検証専用"],
               stopVisible: false,
-              approvalText: null,
+              approvalText: panel === "approval" ? "試験: 実行承認待ち" : null,
+              approvalButtonPresent: panel === "approval",
               errorText: null,
               panelStatus: "リンク済み",
               panelState: panel === "unattributed" ? "unknown" : "matched",
@@ -121,23 +122,34 @@ else:
         }
         expect(await count()).toBe(0);
         await save("linked");
+        const sample = () =>
+          env.DB.prepare(
+            "SELECT first_seen,last_seen FROM mcp_task_progress_samples WHERE lease_id=?",
+          )
+            .bind(launch.lease_id)
+            .first();
         // Two serial status reads of 20 s each plus the former 15 s sleep leave a 55 s gap.
         // The clock jumps are controlled; the Runner reports and the Hub samples are real.
         for (const ms of [660_000, 715_000, 770_000]) {
           vi.setSystemTime(zero + ms);
           await poll();
-          const sample = await env.DB.prepare(
-            "SELECT first_seen,last_seen FROM mcp_task_progress_samples WHERE lease_id=?",
-          )
-            .bind(launch.lease_id)
-            .first();
-          expect(sample).toEqual({ first_seen: zero + ms, last_seen: zero + ms });
+          expect(await sample()).toEqual({ first_seen: zero + ms, last_seen: zero + ms });
           expect(await count()).toBe(0);
         }
-        // Scheduling from poll start instead of completion leaves a 41 s interval.
-        // Do not count the earlier unobserved interval toward the stall.
+        // A real approval card interrupts an otherwise continuous idle observation.
+        vi.setSystemTime(zero + 811_000);
+        await poll();
+        expect(await sample()).toEqual({ first_seen: zero + 770_000, last_seen: zero + 811_000 });
+        await save("approval");
+        vi.setSystemTime(zero + 852_000);
+        await poll();
+        expect(await status()).toMatchObject({ lease_id: launch.lease_id, status: "held" });
+        expect(await sample()).toBeNull();
+        expect(await count()).toBe(0);
+        await save("linked");
+        // Keep the same lease. None of the time before or during approval is credited.
         for (let i = 0; i <= 15; i++) {
-          vi.setSystemTime(zero + 811_000 + i * 41_000);
+          vi.setSystemTime(zero + 893_000 + i * 41_000);
           await poll();
           if (i === 13) expect(await count()).toBe(0);
         }
