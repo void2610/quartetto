@@ -26,11 +26,14 @@ export const claimBody = receiver.extend({
   request_id: id.optional(),
   revision: z.number().int().nonnegative().optional(),
 });
-export const resultBody = receiver.extend({
-  delivery_id: z.string().uuid(),
-  state: z.enum(["sending", "delivered", "failed", "unknown"]),
-  detail: z.string().max(300).optional(),
-});
+export const resultBody = receiver
+  .extend({
+    delivery_id: z.string().uuid(),
+    state: z.enum(["sending", "delivered", "failed", "unknown"]),
+    detail: z.string().max(300).optional(),
+    timing: z.literal("after_turn").optional(),
+  })
+  .refine(({ timing, state }) => timing === undefined || state === "delivered");
 export const sealBody = receiver.extend({
   revision: z.number().int().nonnegative(),
   cancel: z.boolean().optional(),
@@ -204,9 +207,16 @@ export async function recordDelivery(
 ) {
   const keys = [leaseId, input.task_id, input.delivery_id];
   const row = await db
-    .prepare(`UPDATE worker_instructions SET state=?,detail=?,receipt_pending=?,updated_at=?
+    .prepare(`UPDATE worker_instructions SET state=?,detail=?,receipt_pending=?,timing=COALESCE(?,timing),updated_at=?
     WHERE lease_id=? AND task_id=? AND delivery_id=? AND state='sending' RETURNING ${fields}`)
-    .bind(input.state, input.detail ?? null, input.state === "sending" ? 1 : 0, now(), ...keys)
+    .bind(
+      input.state,
+      input.detail ?? null,
+      input.state === "sending" ? 1 : 0,
+      input.timing ?? null,
+      now(),
+      ...keys,
+    )
     .first<WorkerInstruction>();
   if (row) return row;
   const prior = await db

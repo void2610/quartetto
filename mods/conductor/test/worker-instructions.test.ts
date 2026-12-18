@@ -47,7 +47,10 @@ function setup(kind: WorkerKind, runner = false) {
     if (path.endsWith("/claim")) {
       if (state !== "queued") return json({ item: null });
       state = "sending";
-      return json({ item: { ...input, state, delivery_id: "one" } });
+      return json({
+        item: { ...input, state, delivery_id: "one" },
+        ...(new URL(url).searchParams.has("receipts") ? { receipts: [] } : {}),
+      });
     }
     if (path.endsWith("/result")) {
       state = data.state;
@@ -257,5 +260,22 @@ it.each(["approve", "deny"])(
       "--task-id",
       task_id,
     ]);
+  },
+);
+
+it.each(["delivered", "delivered_after_turn"] as const)(
+  "ACP の結果 %s をHubに一度だけ反映し、受領の再送で本文を送らない",
+  async (outcome) => {
+    const a = setup("antigravity", true);
+    a.ctx.lease.external_ref = { ...a.ctx.lease.external_ref, live_input: true };
+    const send = vi.fn().mockResolvedValue(outcome);
+    a.adapter.delivery = { send, receipt: vi.fn() };
+    a.loseResult();
+    await deliverInstruction(a.caps, hub, a.ctx, a.adapter, { state: "working" });
+    const results = a.calls.filter(({ path }) => path.endsWith("/result")).map(({ data }) => data);
+    expect(results).toHaveLength(2);
+    const expected = outcome === "delivered_after_turn" ? "after_turn" : undefined;
+    expect(results.map(({ timing }) => timing)).toEqual([expected, expected]);
+    expect(send).toHaveBeenCalledExactlyOnceWith(a.ctx, text, "one");
   },
 );

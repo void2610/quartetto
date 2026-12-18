@@ -424,7 +424,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     lease: LeaseWithContext,
     text: string,
     deliveryId?: string,
-  ): Promise<"delivered" | "sending"> => {
+  ): Promise<"delivered" | "delivered_after_turn" | "sending"> => {
     let run = await readRun(lease, true);
     if (run.alive && spec.input && run.inputIdentity) {
       const identity = run.inputIdentity;
@@ -455,7 +455,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     }
     const sessionId = sessionFor(run, lease);
     await launch(lease, refOf(lease), "followup.txt", text, sessionId, leaseModel(lease));
-    return "delivered";
+    return "delivered_after_turn";
   };
   const receipt: NonNullable<AgentAdapter["delivery"]>["receipt"] = async (lease, deliveryId) => {
     if (!/^[a-f0-9-]{36}$/.test(deliveryId)) throw new Error("配送 ID が不正です");

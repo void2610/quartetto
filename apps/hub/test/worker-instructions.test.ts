@@ -279,3 +279,22 @@ it("応答が長い会話は受領待ちのまま次の指示を送れ、配送 
   expect((await claim()).body).toEqual({ item: null, receipts: [] });
   expect((await a.current()).instruction_pending).toBe(0);
 });
+
+it("次ターンで再開した配送実績を保存し、受領の再送でも維持する", async () => {
+  const a = await worker(124, "antigravity");
+  await env.DB.prepare("UPDATE leases SET external_ref=? WHERE id=?")
+    .bind(JSON.stringify({ run_dir: "/work", live_input: true }), a.lease)
+    .run();
+  expect((await a.submit()).body).toMatchObject({ timing: "midway" });
+  const { delivery_id } = (await a.claim(false)).body.item;
+  const body = { task_id: a.task_id, delivery_id, state: "delivered", timing: "after_turn" };
+  expect(await api(`${a.base}/result`, body)).toMatchObject({
+    status: 200,
+    body: { state: "delivered", timing: "after_turn" },
+  });
+  expect(await api(`${a.base}/result`, body)).toMatchObject({
+    status: 200,
+    body: { state: "delivered", timing: "after_turn" },
+  });
+  expect(await a.list()).toMatchObject([{ state: "delivered", timing: "after_turn" }]);
+});
