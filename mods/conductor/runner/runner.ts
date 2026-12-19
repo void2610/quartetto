@@ -50,7 +50,7 @@ interface Start {
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
   const warnSlowPoll = createPollTiming();
-  return async function poll(signal?: AbortSignal, acceptNew = true) {
+  return async function poll(signal?: AbortSignal, acceptNew = () => true) {
     if (signal?.aborted) return;
     const beganAt = performance.now();
     const timing = { museReads: 0, museStatus: 0 };
@@ -70,7 +70,7 @@ async function runPass(
   hubUrl: string,
   host: string,
   outbox: ReturnType<typeof openOutbox>,
-  acceptNew: boolean,
+  acceptNew: () => boolean,
   timing: { museReads: number; museStatus: number },
   signal?: AbortSignal,
 ) {
@@ -477,10 +477,9 @@ async function runPass(
       );
     }
   }
-  if (!acceptNew) return;
   for (const key of queued) {
     // 引き受けた依頼は Worker の起動結果を記録するまで中断しない。
-    if (signal?.aborted) return;
+    if (signal?.aborted || !acceptNew()) return;
     try {
       const { start: row } = (await hubPost(
         caps.fetch,
