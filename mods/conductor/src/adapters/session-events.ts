@@ -308,3 +308,11 @@ export async function workingSessionStatus(
     ...(artifacts.length > 0 ? { published_artifacts: artifacts } : {}),
   };
 }
+
+/** Claude Remote Controlが返すセッション状態を接頭辞なしの小文字にそろえる。 */
+export function normalizeBucket(raw: unknown): string {
+  return String(raw ?? "")
+    .trim()
+    .replace(/^SESSION_STATUS_BUCKET_/i, "")
+    .toLowerCase();
+}

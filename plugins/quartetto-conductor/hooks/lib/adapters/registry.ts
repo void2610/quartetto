@@ -20,7 +20,6 @@ import { readAgyUsage } from "./antigravity-usage.js";
 import { createAntigravityAdapter } from "./antigravity.js";
 import { createClaudeApiAdapter } from "./claude-api.js";
 import { createClaudeCliAdapter } from "./claude-cli.js";
-import { createClaudeCloudAdapter } from "./claude-cloud.js";
 import { createClaudeLocalAdapter } from "./claude-local.js";
 import { readClaudeUsage } from "./claude-usage.js";
 import { readCodexUsage } from "./codex-usage.js";
@@ -35,7 +34,7 @@ export interface ThreadControl {
   lookup(lease: LeaseWithContext): Promise<unknown>;
   stopped(status: ExecStatus): boolean;
 }
-type Factory = (caps: Caps) => AgentAdapter;
+type Factory = (caps: Caps) => AgentAdapter | null;
 type AdapterStep = Omit<LifecycleStep, "appliesTo">;
 type Registration<K extends WorkerKind> = {
   steps?: readonly AdapterStep[];
@@ -51,7 +50,8 @@ const archiveSession: AdapterStep = { name: "claude-session", cleanup: archiveLe
 
 const adapters: { [K in WorkerKind]: Registration<K> } = {
   "claude-cli": { create: createClaudeCliAdapter },
-  "claude-cloud": { create: createClaudeCloudAdapter, steps: [archiveSession] },
+  // 旧形式の読み取りはcoreに残し、動作するアダプターは登録しない。
+  "claude-cloud": { create: () => null },
   "claude-local": {
     create: createClaudeLocalAdapter,
     measure: readClaudeUsage,
