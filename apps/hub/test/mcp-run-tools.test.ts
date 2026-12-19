@@ -217,16 +217,17 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
   ).toBe("stale_base");
 });
 
-it("returns only the opted-in exact finished Worker summary to the owning client", async () => {
+it("returns the exact finished Worker summary by default only to the owner", async () => {
   const args = { ...target, request_id: "report-summary" };
-  const read = { ...args, include_result_summary: true };
+  const read = args;
+  const metadata = { ...args, include_result_summary: false };
   expect(
     (await tool("submit_worker_start", { ...input, ...args, kind: "codex" })).error,
   ).toBeUndefined();
   await call(`${runner}poll`, undefined, "relay");
   const key = await externalStartId("client", args.request_id);
   expect((await call(`${runner}${key}/claim`, {}, "relay")).body.start.status).toBe("starting");
-  const claimed = (await tool("get_worker_run", read)).result.structuredContent;
+  const claimed = (await tool("get_worker_run", args)).result.structuredContent;
   expect(claimed.result).not.toHaveProperty("summary");
 
   const summary = `RESULT-SMOKE ${"🍎".repeat(1100)}`;
@@ -255,7 +256,7 @@ it("returns only the opted-in exact finished Worker summary to the owning client
       )
     ).status,
   ).toBe(200);
-  const normal = (await tool("get_worker_run", args)).result.structuredContent;
+  const normal = (await tool("get_worker_run", metadata)).result.structuredContent;
   expect(normal).toMatchObject({ status: "finished", result: { report_status: "done" } });
   expect(normal.result).not.toHaveProperty("summary");
   const withSummary = (await tool("get_worker_run", read)).result.structuredContent;
@@ -268,6 +269,10 @@ it("returns only the opted-in exact finished Worker summary to the owning client
       summary_truncated: true,
     },
   });
+  expect(
+    (await tool("get_worker_run", { ...read, include_result_summary: true })).result
+      .structuredContent,
+  ).toEqual(withSummary);
   expect((await tool("get_worker_run", read, foreign)).error?.data?.code).toBe("not_found");
   expect((await tool("get_worker_run", read, observer)).error?.data?.code).toBe("forbidden");
   expect((await tool("get_worker_run", { ...read, project_id: "game" })).error?.data?.code).toBe(
@@ -277,6 +282,10 @@ it("returns only the opted-in exact finished Worker summary to the owning client
   // Even an invalid historical report in an owned worker row cannot expose text.
   await env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
     .bind(JSON.stringify({ ...report, task_id: "tsk_0000000000000001" }), key)
+    .run();
+  expect((await tool("get_worker_run", read)).result.structuredContent).toEqual(normal);
+  await env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
+    .bind(JSON.stringify({ ...report, lease_id: "lse_0000000000000001" }), key)
     .run();
   expect((await tool("get_worker_run", read)).result.structuredContent).toEqual(normal);
   await env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
