@@ -55,7 +55,7 @@ describe("途中経過の画や動きを Console のタスクから見られる�
     expect((await runBrief(LIFECYCLE_STEPS, caps, lease("claude-local"))).brief).toContain(
       PROGRESS_ARTIFACT_BRIEF,
     );
-    expect((await runBrief(LIFECYCLE_STEPS, caps, lease("claude-cloud"))).brief).toContain(
+    expect((await runBrief(LIFECYCLE_STEPS, caps, lease("claude-cloud"))).brief).not.toContain(
       PROGRESS_ARTIFACT_BRIEF,
     );
     expect((await runBrief(LIFECYCLE_STEPS, caps, lease("muse"))).brief).not.toContain(

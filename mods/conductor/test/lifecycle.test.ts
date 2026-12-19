@@ -211,7 +211,7 @@ describe("組み込みの段", () => {
       "recording",
     ]);
     expect(names("antigravity")).not.toContain("worker-plugin");
-    expect(names("claude-cloud")).toEqual(["symptom-acceptance", "progress-artifact", "recording"]);
+    expect(names("claude-cloud")).toEqual(["symptom-acceptance", "recording"]);
   });
 });
 
