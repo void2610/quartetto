@@ -35,9 +35,9 @@ const CLAUDE_SESSION_STEP = LIFECYCLE_STEPS.find((step) => step.name === "claude
 if (!CLAUDE_SESSION_STEP) throw new Error("Claude のセッションを閉じる処理がありません");
 
 describe("claude-session の段", () => {
-  it("claude-local と claude-cloud の lease を当て先にし、Muse には当てない", () => {
+  it("claude-local のみに当たり、廃止したclaude-cloudとMuseには当てない", () => {
     expect(CLAUDE_SESSION_STEP.appliesTo(leaseOf("claude-local", {}))).toBe(true);
-    expect(CLAUDE_SESSION_STEP.appliesTo(leaseOf("claude-cloud", {}))).toBe(true);
+    expect(CLAUDE_SESSION_STEP.appliesTo(leaseOf("claude-cloud", {}))).toBe(false);
     expect(CLAUDE_SESSION_STEP.appliesTo(leaseOf("muse", {}))).toBe(false);
     expect(LIFECYCLE_STEPS).toContain(CLAUDE_SESSION_STEP);
   });
@@ -49,7 +49,7 @@ describe("claude-session の段", () => {
       const out = await runCleanup(
         [CLAUDE_SESSION_STEP],
         caps,
-        leaseOf("claude-cloud", { session_id: "session_c" }),
+        leaseOf("claude-local", { session_id: "session_c" }),
         reason,
       );
       expect(archived).toEqual(["session_c"]);

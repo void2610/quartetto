@@ -89,7 +89,7 @@ beforeEach(() => {
 
 describe("Console の「止める」を監視プロセスがその場で処理する", () => {
   it("停止の受付だけでは停止済みと表示せず、同じ lease を保持する", async () => {
-    const { caps, calls, tools } = fakeCaps("claude-cloud");
+    const { caps, calls, tools } = fakeCaps("claude-local");
     state.restingPolledAt = { [LEASE]: "2026-12-05T00:00:00.000Z" };
     await deliverFromMonitor(caps, "https://hub.example", [stopMsg]);
     // Conductor のターンを待たずに、拾った場で interrupt_session を呼ぶ
@@ -113,7 +113,7 @@ describe("Console の「止める」を監視プロセスがその場で処理�
   });
 
   it("止められなかったときも、その理由を Console に返事として出す", async () => {
-    const { caps, calls } = fakeCaps("claude-cloud", { toolError: "session not found" });
+    const { caps, calls } = fakeCaps("claude-local", { toolError: "session not found" });
     await deliverFromMonitor(caps, "https://hub.example", [stopMsg]);
     const text = String(replies(calls)[0]?.body.reply);
     expect(text).toContain("Worker を止められませんでした");
@@ -128,13 +128,13 @@ describe("Console の「止める」を監視プロセスがその場で処理�
   });
 
   it("稼働中の Worker が居なければ、止めるものが無いと返す", async () => {
-    const { caps, calls } = fakeCaps("claude-cloud", { leases: [] });
+    const { caps, calls } = fakeCaps("claude-local", { leases: [] });
     await deliverFromMonitor(caps, "https://hub.example", [stopMsg]);
     expect(String(replies(calls)[0]?.body.reply)).toContain("止める作業がありません");
   });
 
   it("stop 以外の発言では何も止めず、返事も出さない", async () => {
-    const { caps, calls, tools } = fakeCaps("claude-cloud");
+    const { caps, calls, tools } = fakeCaps("claude-local");
     await deliverFromMonitor(caps, "https://hub.example", [
       { ...stopMsg, action: "note", text: "x" },
     ]);
@@ -146,6 +146,11 @@ describe("Console の「止める」を監視プロセスがその場で処理�
     const caps = {} as Caps;
     for (const [kind, profile] of Object.entries(WORKER_PROFILES)) {
       const adapter = createAdapter(caps, kind);
+      if (kind === "claude-cloud") {
+        expect(adapter).toBeNull();
+        expect(INTERRUPTIBLE_AGENT_KINDS).not.toContain(kind);
+        continue;
+      }
       expect(adapter?.kind).toBe(kind);
       expect(Boolean(adapter?.approve && adapter?.deny), kind).toBe(profile.approval);
       expect(Boolean(adapter?.interrupt), kind).toBe(INTERRUPTIBLE_AGENT_KINDS.includes(kind));
