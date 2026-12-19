@@ -26,6 +26,7 @@ import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
 import { createPollTiming } from "./poll-timing.js";
 import { restoreThread, runnerBinding } from "./thread.js";
+import { runRunnerWork } from "./work-order.js";
 
 interface Start {
   kind?: string;
@@ -448,8 +449,7 @@ async function runPass(
     all_assigned?: boolean;
   };
   if (all_assigned) outbox.reconcile(owned);
-  for (const row of owned) {
-    if (signal?.aborted) return;
+  async function observe(row: Start) {
     try {
       const pending = outbox.pending(row);
       if (pending && (row.control === "cancel" || row.task_status === "cancelled"))
@@ -470,16 +470,14 @@ async function runPass(
     } catch (err) {
       if (outbox.has(row.lease_id)) {
         console.error(`${row.lease_id} の結果を再送します。 ${String(err)}`);
-        continue;
+        return;
       }
       await report(row, "held", { reason: `Worker を照合できません。 ${String(err)}` }).catch(
         console.error,
       );
     }
   }
-  for (const key of queued) {
-    // 引き受けた依頼は Worker の起動結果を記録するまで中断しない。
-    if (signal?.aborted || !acceptNew()) return;
+  async function claim(key: string) {
     try {
       const { start: row } = (await hubPost(
         caps.fetch,
@@ -494,4 +492,14 @@ async function runPass(
       console.error(String(err));
     }
   }
+  await runRunnerWork(owned, queued, {
+    urgent: (row) =>
+      (row.control != null && (row.control !== "interrupt" || row.result?.interrupted !== true)) ||
+      row.task_status === "cancelled" ||
+      outbox.has(row.lease_id),
+    observe,
+    claim,
+    canClaim: acceptNew,
+    signal,
+  });
 }
