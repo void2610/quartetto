@@ -908,7 +908,7 @@ export async function deliverMcpEvents(
         SELECT event_id,subscription_id FROM mcp_event_deliveries
         WHERE status='pending' AND due_at<=? ${
           immediate === "loop"
-            ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE event_name='loop.tick')"
+            ? "AND EXISTS (SELECT 1 FROM mcp_task_events e WHERE e.id=mcp_event_deliveries.event_id AND e.event_name='loop.tick')"
             : immediate
               ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE task_id=? AND occurred_at=?)"
               : ""
