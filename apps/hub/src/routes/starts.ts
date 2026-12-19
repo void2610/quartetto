@@ -265,6 +265,7 @@ async function register(
   if (project.status === "archived")
     throw new ApiError("project_archived", "保管済みのプロジェクトです");
   projectDefaultRequires(input.project_id, project.config);
+  await assertProjectRepository(db, input.project_id, input.goal, [input.project_id]);
   if (!origin && !(await hasHumanOrigin(db, input.project_id, { data: input })))
     throw new ApiError(
       "validation_failed",
@@ -477,6 +478,65 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
   return changed;
 }
 
+function repositoryKey(value: string | null): string | null {
+  const key = value
+    ?.trim()
+    .replace(/^https:\/\/github\.com\//i, "")
+    .replace(/\/+$/, "")
+    .replace(/\.git$/i, "")
+    .toLowerCase();
+  return key && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(key) ? key : null;
+}
+
+function soleRepositoryTarget(goal: string): string | undefined {
+  const roots = new Set<string>();
+  for (const match of goal.matchAll(
+    /https:\/\/github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+[^\s<>"'()[\]「」『』、。]*/gi,
+  )) {
+    let url: URL;
+    try {
+      url = new URL(match[0].replace(/[.,;:]+$/, ""));
+    } catch {
+      continue;
+    }
+    if (url.hostname !== "github.com" || url.search || url.hash) continue;
+    const root = repositoryKey(url.pathname.slice(1));
+    if (root) roots.add(root);
+  }
+  return roots.size === 1 ? roots.values().next().value : undefined;
+}
+
+/**
+ * A single GitHub repository-root URL in the goal declares the work target.
+ * Document/PR links remain references. Suggest only projects already authorized for this caller.
+ */
+async function assertProjectRepository(
+  db: D1Database,
+  projectId: string,
+  goal: string,
+  permittedProjects: readonly string[],
+) {
+  const target = soleRepositoryTarget(goal);
+  if (!target) return;
+  const { results } = await db
+    .prepare(
+      "SELECT id,repo FROM projects WHERE status='active' AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(JSON.stringify(permittedProjects))
+    .all<{ id: string; repo: string | null }>();
+  const selected = results.find((project) => project.id === projectId);
+  if (!selected || repositoryKey(selected.repo) === target) return;
+  const matches = results.filter((project) => repositoryKey(project.repo) === target);
+  const suggested = matches.length === 1 ? matches[0]?.id : undefined;
+  throw new ApiError(
+    "project_repo_mismatch",
+    suggested
+      ? `The repository in the Worker goal belongs to a different project. Nothing was started. Retry with project_id=${suggested}.`
+      : "The repository in the Worker goal does not match project_id. Nothing was started. Select a matching authorized project; do not request approval in this task.",
+    { ...(suggested ? { suggested_project_id: suggested } : {}) },
+  );
+}
+
 export async function submitExternalStart(
   env: Env,
   client: ExternalGrant,
@@ -496,6 +556,7 @@ export async function submitExternalStart(
   const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
   if (refusal) throw new ApiError("forbidden", refusal);
   const db = env.DB;
+  await assertProjectRepository(db, input.project_id, input.goal, client.projects);
   const serialized = JSON.stringify(input);
   const at = now();
   const insert = db

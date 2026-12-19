@@ -70,6 +70,44 @@ it("外部専用の鍵とプロジェクト・Worker・期限のみを認める�
   ).toBe(400);
 });
 
+it("別リポジトリへの起動は記録前に止め、許可済みの正しい project_id だけを案内する", async () => {
+  const goal = "Work on https://github.com/example/quartetto.";
+  await useClients(
+    entry("alice", tokenA, { projects: ["game", "quartetto"] }),
+    entry("bob", tokenB),
+  );
+  const wrong = await call(endpoint, game("wrong-project", { goal }), tokenA);
+  expect(wrong).toMatchObject({
+    status: 409,
+    body: {
+      error: { code: "project_repo_mismatch", details: { suggested_project_id: "quartetto" } },
+    },
+  });
+  expect(await inbox("alice", "wrong-project")).toBeNull();
+  const hidden = await call(endpoint, game("wrong-scope", { goal }), tokenB);
+  expect(hidden).toMatchObject({
+    status: 409,
+    body: { error: { code: "project_repo_mismatch", details: {} } },
+  });
+  expect(hidden.body.error.details).not.toHaveProperty("suggested_project_id");
+  expect(hidden.body.error.message).not.toContain("quartetto");
+  expect(await inbox("bob", "wrong-scope")).toBeNull();
+  expect(
+    (await call(endpoint, game("wrong-project", { goal, project_id: "quartetto" }), tokenA)).status,
+  ).toBe(202);
+  expect(
+    (
+      await call(
+        endpoint,
+        game("reference-only", {
+          goal: "Use the example in https://github.com/example/quartetto/blob/main/README.md as background.",
+        }),
+        tokenB,
+      )
+    ).status,
+  ).toBe(202);
+});
+
 it("クライアントごとの ID と照会を分離し、同じ依頼を二重起動しない", async () => {
   const id = "shared";
   const alice = entry("alice", tokenA);
