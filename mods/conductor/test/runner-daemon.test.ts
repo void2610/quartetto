@@ -92,7 +92,9 @@ it("作業先の照会に失敗しても担当済みの依頼を確認し、新�
       res.end("{}");
       return;
     }
-    res.end(JSON.stringify({ owned: [], queued: ["extra"], start: null }));
+    res.end(JSON.stringify({ owned: [], queued: ["extra"], start: null }), () => {
+      if (req.url?.includes("/poll?")) child.kill("SIGTERM");
+    });
   });
   hub.listen(0, "127.0.0.1");
   await once(hub, "listening");
@@ -113,9 +115,7 @@ it("作業先の照会に失敗しても担当済みの依頼を確認し、新�
   const child = spawn(process.execPath, ["--import", "tsx", main, "--managed"], {
     env: { HOME: home, PATH: process.env.PATH, QT_CONNECTION_FILE: file },
   });
-  child.stderr.on("data", (s) => {
-    if (String(s).includes("503")) child.kill("SIGTERM");
-  });
+  child.stderr.resume();
   try {
     expect(await once(child, "exit", { signal: AbortSignal.timeout(8000) })).toEqual([0, null]);
     expect(calls).toEqual([

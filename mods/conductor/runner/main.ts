@@ -4,6 +4,7 @@ import { signalReady } from "@quartetto/connection/service";
 import { state } from "../src/state.js";
 import { runnerPollDelayMs } from "./cadence.js";
 import { connect } from "./connection.js";
+import { type RunnerMode, startManagedHeartbeat } from "./heartbeat.js";
 import { ensureRunnerKey, managedRunner } from "./managed.js";
 import { createRunner } from "./runner.js";
 import { localCaps } from "./runtime.js";
@@ -32,40 +33,45 @@ for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop.abort(
 if (args[0] === "--once") await poll(stop.signal);
 else {
   let connected = false;
-  let previous: string | undefined;
-  while (!stop.signal.aborted) {
-    const beganAt = performance.now();
-    let successful = false;
-    try {
-      const mode =
-        (await reconcile?.().catch(async (error) => {
-          // 検査の送受信が失敗しても、担当済みの Worker は監視する。新しい作業は引き受けない。
-          if (!previous || previous === "enabled")
-            await poll(stop.signal, false).catch((err) => console.error(String(err)));
-          throw error;
-        })) ?? "enabled";
-      if (mode !== previous && mode !== "enabled")
-        console.log(
-          mode === "pending"
-            ? "Console で実行の許可を待っています"
-            : "タスクの実行を無効にしています",
-        );
-      previous = mode;
-      if (mode === "enabled") await poll(stop.signal);
-      if (!connected && !stop.signal.aborted) {
-        signalReady(process.env, "runner", true);
-        console.log(`Runner (${host}) が Hub に接続しました`);
+  let previous: RunnerMode | undefined;
+  function disconnected(error: unknown) {
+    if (connected) signalReady(process.env, "runner", false);
+    connected = false;
+    console.error(String(error));
+  }
+  const heartbeat = reconcile ? startManagedHeartbeat(reconcile, stop.signal, disconnected) : null;
+  try {
+    await heartbeat?.started;
+    while (!stop.signal.aborted) {
+      const beganAt = performance.now();
+      let successful = false;
+      try {
+        const mode = heartbeat ? heartbeat.mode() : "enabled";
+        if (mode && mode !== previous && mode !== "enabled")
+          console.log(
+            mode === "pending"
+              ? "Console で実行の許可を待っています"
+              : "タスクの実行を無効にしています",
+          );
+        previous = mode;
+        // A failed health check still allows observing owned work, not new claims.
+        if (!heartbeat || heartbeat.canObserve()) await poll(stop.signal, heartbeat?.canClaim);
+        successful = !heartbeat?.failed();
+        if (successful && !connected && !stop.signal.aborted) {
+          signalReady(process.env, "runner", true);
+          console.log(`Runner (${host}) が Hub に接続しました`);
+          connected = true;
+        }
+      } catch (err) {
+        disconnected(err);
       }
-      connected = true;
-      successful = true;
-    } catch (err) {
-      if (connected) signalReady(process.env, "runner", false);
-      connected = false;
-      console.error(String(err));
+      const delay = runnerPollDelayMs(performance.now() - beganAt, previous, successful);
+      await sleep(delay, undefined, { signal: stop.signal }).catch((error) => {
+        if (!stop.signal.aborted) throw error;
+      });
     }
-    const delay = runnerPollDelayMs(performance.now() - beganAt, previous, successful);
-    await sleep(delay, undefined, { signal: stop.signal }).catch((error) => {
-      if (!stop.signal.aborted) throw error;
-    });
+  } finally {
+    stop.abort();
+    await heartbeat?.done;
   }
 }
