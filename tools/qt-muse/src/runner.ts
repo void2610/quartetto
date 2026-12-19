@@ -36,10 +36,19 @@ export async function runMuseRequest(
     return runParsedMuseRequest(driver, request, directory);
 
   // A routine browser observation should yield quickly to the current holder.
-  // Keep the full lock wait for all operations that can change the conversation.
+  // Only the exact owned cancel operation may opt into a short acquisition.
+  const shortCancel =
+    args.length === 4 &&
+    args[0] === "cancel" &&
+    args[1] === "--task" &&
+    args[3] === "--short-profile-lock";
   const lock = await acquireLock(
     profileLock,
-    args[0] === "status" ? { timeoutMs: 500, pollMs: 100 } : undefined,
+    args[0] === "status"
+      ? { timeoutMs: 500, pollMs: 100 }
+      : shortCancel
+        ? { timeoutMs: 2_000, pollMs: 100 }
+        : undefined,
   );
   try {
     return await runParsedMuseRequest(driver, request, directory);
@@ -119,9 +128,13 @@ async function runParsedMuseRequest(driver: Driver, request: MuseRun, directory:
   }
   if (command === "reply" && rest.length === 2 && rest[0] === "--text" && rest[1])
     return driver.reply(task_url, rest[1]);
+  if (
+    command === "cancel" &&
+    (!rest.length || (rest.length === 1 && rest[0] === "--short-profile-lock"))
+  )
+    return driver.cancel(task_url);
   if (!rest.length) {
     if (command === "history") return driver.history(task_url);
-    if (command === "cancel") return driver.cancel(task_url);
     if (command === "archive") return driver.archive(task_url);
   }
   throw new Error("Runner が依頼できない Muse 操作です");

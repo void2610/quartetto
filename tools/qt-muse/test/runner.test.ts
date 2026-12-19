@@ -219,3 +219,32 @@ it("状態の時間切れが停止済みを意味せず、ブラウザ処理が�
   const next = await acquireLock(path, { timeoutMs: 0 });
   next.release();
 });
+
+it("短い停止待ちでも同じ受領記録と対象 URL を要求し、ロック保持者には触らない", async () => {
+  const { dir, driver, run } = setup();
+  await run(["submit", "--goal", goal]);
+  const path = join(dir, "profile.lock");
+  const holder = await acquireLock(path);
+  const request = (target: string) =>
+    runMuseRequest(
+      driver,
+      JSON.stringify({ ...owner, args: ["cancel", "--task", target, "--short-profile-lock"] }),
+      dir,
+      path,
+    );
+  try {
+    vi.useFakeTimers();
+    const blocked = expect(request(url)).rejects.toBeInstanceOf(LockTimeoutError);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await blocked;
+    expect(driver.cancel).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toContain(`"pid":${process.pid}`);
+    holder.release();
+    await expect(request(`${url}-other`)).rejects.toThrow("操作先");
+    await request(url);
+    expect(driver.cancel).toHaveBeenCalledExactlyOnceWith(url);
+  } finally {
+    vi.useRealTimers();
+    holder.release();
+  }
+});

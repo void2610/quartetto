@@ -73,6 +73,7 @@ interface QtMuseOutput {
   thread_open_items?: number | null;
   panel_active_last?: string | null;
   observation_timed_out?: boolean;
+  busy_reason?: "profile_lock";
 }
 
 /** 診断の保存先は、qt-muse が実際に書けたときだけ入れる。書けなかった理由は error の文に入っている */
@@ -449,10 +450,16 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
   // 停止を受け付けた記録が付くと、Runner は同じ要求を再送しない。
   const stop = async (
     lease: LeaseWithContext,
+    options?: { shortProfileLock?: boolean },
   ): Promise<"not_clicked" | "unconfirmed" | undefined> => {
     try {
-      const out = await qtMuse(lease, ["cancel", "--task", taskUrl(lease)]);
-      if (out.state === "busy") return "not_clicked"; // ロック待ちではまだブラウザを操作していない。
+      const args = ["cancel", "--task", taskUrl(lease)];
+      if (options?.shortProfileLock) args.push("--short-profile-lock");
+      const out = await qtMuse(lease, args);
+      if (out.state === "busy")
+        return !options?.shortProfileLock || out.busy_reason === "profile_lock"
+          ? "not_clicked"
+          : "unconfirmed"; // ロック待ちではまだブラウザを操作していない。
       if (out.ok !== true) return "unconfirmed";
       if (out.clicked === false) return "not_clicked";
     } catch {
@@ -497,6 +504,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           note: out.observation_timed_out
             ? "qt-muse の照会が時間切れで、今回は状態を読めませんでした"
             : "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
+          ...(out.busy_reason === "profile_lock"
+            ? { observation_blocker: "muse_profile_lock" as const }
+            : {}),
           stop_visible: null,
           busy: null,
           panel_status: null,

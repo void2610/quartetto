@@ -92,6 +92,15 @@ it.each([
     false,
     true,
   ],
+  [
+    "プロファイルが埋まっていたら停止を遅らせ、3回目だけ短く待つ",
+    "cancel",
+    "owned",
+    ["status", "status", "status", "cancel"],
+    { state: "busy", busy_reason: "profile_lock" },
+    false,
+    false,
+  ],
 ] as const)(
   "%sの場合の Runner の操作",
   async (_, control, recorded, expected, observed, terminal, acknowledged) => {
@@ -165,6 +174,17 @@ it.each([
     );
     await runner();
     if (!terminal) await runner();
+    if (observed && "busy_reason" in observed) {
+      expect(reports).toHaveLength(0);
+      await runner();
+      expect(run.mock.calls.map(([request]) => request.args[0])).toEqual(expected);
+      expect(run.mock.calls[3]?.[0]).toEqual({
+        ...ids,
+        args: ["cancel", "--task", target, "--short-profile-lock"],
+      });
+      expect(reports).toHaveLength(0);
+      return;
+    }
     expect(run.mock.calls.map(([request]) => request.args[0])).toEqual(expected);
     if (terminal) {
       expect(reports).toEqual([

@@ -287,7 +287,9 @@ export async function main(
       return EXIT.usage;
     }
     if (err instanceof LockTimeoutError) {
-      process.stdout.write(`${JSON.stringify({ state: "busy", error: err.message })}\n`);
+      process.stdout.write(
+        `${JSON.stringify({ state: "busy", busy_reason: "profile_lock", error: err.message })}\n`,
+      );
       return EXIT.failure;
     }
     if (err instanceof DriverError) {
