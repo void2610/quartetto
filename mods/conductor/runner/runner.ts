@@ -22,6 +22,7 @@ import {
   recordWorkerOutputs,
 } from "../src/worker-runtime.js";
 import { startLeasedWorker } from "../src/worker-start.js";
+import { observeOwnedThread, requestThreadCancel } from "./muse-cancel.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
 import { createPollTiming } from "./poll-timing.js";
@@ -51,13 +52,14 @@ interface Start {
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
   const warnSlowPoll = createPollTiming();
+  const cancelAttempts = new Set<string>();
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
     if (signal?.aborted) return;
     const beganAt = performance.now();
     const timing = { museReads: 0, museStatus: 0 };
     const outbox = openOutbox(hubUrl, host);
     try {
-      await runPass(caps, hubUrl, host, outbox, acceptNew, timing, signal);
+      await runPass(caps, hubUrl, host, outbox, acceptNew, timing, cancelAttempts, signal);
     } finally {
       outbox.close();
       const now = performance.now();
@@ -73,6 +75,7 @@ async function runPass(
   outbox: ReturnType<typeof openOutbox>,
   acceptNew: () => boolean,
   timing: { museReads: number; museStatus: number },
+  cancelAttempts: Set<string>,
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
@@ -277,10 +280,38 @@ async function runPass(
             },
           }
         : adapter;
-    const run = await observeRun(caps, hubUrl, ctx, measuredAdapter, {
-      running: exit === null,
-      cancelled: cancelled || stopping,
-    });
+    async function requestCancel(label: string) {
+      const outcome = await requestThreadCancel(() => adapter.cancel(ctx), label);
+      // A lost response may have followed the click. Do not resend once an
+      // attempt may have clicked; keep the lease until observed stopped.
+      if (outcome.requested) {
+        cancelAttempts.add(row.lease_id);
+        ref.cancel_requested = true;
+      }
+      await report(row, "held", { external_ref: ref, reason: outcome.reason });
+    }
+    const locallyRequested = cancelAttempts.has(row.lease_id);
+    if (locallyRequested) ref.cancel_requested = true;
+    const run = await observeOwnedThread(
+      () =>
+        observeRun(caps, hubUrl, ctx, measuredAdapter, {
+          running: exit === null,
+          cancelled: cancelled || stopping,
+        }),
+      thread &&
+        adapter.kind === "muse" &&
+        row.control === "cancel" &&
+        (!ref.cancel_requested || (locallyRequested && !row.external_ref?.cancel_requested))
+        ? async () => {
+            if (!ref.cancel_requested) return requestCancel(thread.label);
+            if (locallyRequested && !row.external_ref?.cancel_requested)
+              await report(row, "held", {
+                external_ref: ref,
+                reason: `${thread.label} の停止結果を再送せず確認しています`,
+              });
+          }
+        : undefined,
+    );
     if (!run) return;
     const { status: observed, instruction } = run;
     // A finished turn can be a request for input, not the end of the work.
@@ -315,22 +346,7 @@ async function runPass(
     }
     if (interrupt && !stopping && !instruction && status.state !== "finished") return;
     if (thread && cancelled && status.state !== "finished") {
-      if (!row.external_ref?.cancel_requested) {
-        const stop = await adapter.cancel(ctx);
-        if (stop === "not_clicked")
-          return report(row, "held", {
-            external_ref: ref,
-            reason: "対象の停止ボタンを確認できず、押さずに再確認しています",
-          });
-        ref.cancel_requested = true;
-        return report(row, "held", {
-          external_ref: ref,
-          reason:
-            stop === "unconfirmed"
-              ? `${thread.label} の停止結果を再送せず確認しています`
-              : `${thread.label} の停止を確認しています`,
-        });
-      }
+      if (!ref.cancel_requested) return requestCancel(thread.label);
       if (!thread.control.stopped(status))
         return report(row, "held", {
           external_ref: ref,
@@ -448,7 +464,11 @@ async function runPass(
     queued: string[];
     all_assigned?: boolean;
   };
-  if (all_assigned) outbox.reconcile(owned);
+  if (all_assigned) {
+    outbox.reconcile(owned);
+    const active = new Set(owned.map((row) => row.lease_id));
+    for (const id of cancelAttempts) if (!active.has(id)) cancelAttempts.delete(id);
+  }
   async function observe(row: Start) {
     try {
       const pending = outbox.pending(row);
