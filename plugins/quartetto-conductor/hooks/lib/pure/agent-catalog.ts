@@ -261,7 +261,8 @@ const variants = {
     agent: "claude",
     label: "Claude（クラウド）",
     legacy: { environment_id: "string" },
-    profile: claudeSession,
+    // 過去の履歴の読み取り用。現在の操作対象には出さない。
+    profile: { ...claudeSession, interrupt: false, reuse: false, publish: false },
   },
 } as const satisfies Record<
   string,

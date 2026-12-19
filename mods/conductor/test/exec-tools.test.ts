@@ -77,7 +77,7 @@ function fakeCaps(): { caps: Caps; posts: Post[] } {
   return { caps, posts };
 }
 
-/** branch_policy を持つプロジェクトで claude-cloud の開始まで通す偽 Caps (FIX-26) */
+/** branch_policy を持つプロジェクトで claude-local の開始まで通す偽 Caps (FIX-26) */
 function fakeCapsWithPolicy(
   config: Record<string, unknown>,
   local?: { stdout: string },
@@ -137,20 +137,12 @@ function fakeCapsWithPolicy(
                 capabilities?: string[];
                 config?: Record<string, unknown>;
               }
-            | undefined) ??
-            (local
-              ? {
-                  id: "ex1",
-                  kind: "claude-local",
-                  capabilities: [],
-                  config: { ...AGENT_CONFIG["claude-local"], ssh_host: "mac-b" },
-                }
-              : {
-                  id: "ex1",
-                  kind: "claude-cloud",
-                  capabilities: [],
-                  config: { ...AGENT_CONFIG["claude-cloud"], environment_id: "env-1" },
-                }),
+            | undefined) ?? {
+            id: "ex1",
+            kind: "claude-local",
+            capabilities: [],
+            config: { ...AGENT_CONFIG["claude-local"], ...(local ? { ssh_host: "mac-b" } : {}) },
+          },
         ),
       );
     if (url.includes("/v1/projects/"))
@@ -164,25 +156,24 @@ function fakeCapsWithPolicy(
     return jsonResponse(404, { error: { code: "not_found", message: url } });
   };
   const toolCall = async (input: { tool: string } & Record<string, unknown>) => {
-    if (input.tool.endsWith("create_session")) {
-      prompts.push(String(input.prompt ?? ""));
-      models.push(input.model as string | undefined);
-      return {
-        result: [{ type: "text", text: JSON.stringify({ ccr: { session_id: "sess-1" } }) }],
-      };
-    }
+    if (input.tool.endsWith("send_message")) prompts.push(String(input.message ?? ""));
     return { result: [{ type: "text", text: JSON.stringify({ ccr: {} }) }] };
   };
-  const processRun = async (argv: readonly string[]) => ({
-    exitCode: 0,
-    stdout:
+  const processRun = async (argv: readonly string[]) => {
+    const script = String(argv.at(-1));
+    const settings = script
+      .split("\n")
+      .find((line) => line.startsWith("python3 ") && line.includes("qt_settings.py"));
+    if (settings) models.push(settings.match(/"\$base" "([^"]*)"/)?.[1]);
+    const stdout =
       argv[2] === "printenv HOME"
         ? "/Users/user\n"
-        : String(argv.at(-1)).includes('printf %s "$HOME"')
+        : script.includes('printf %s "$HOME"')
           ? "/Users/user"
-          : (local?.stdout ?? ""),
-    stderr: "",
-  });
+          : (local?.stdout ??
+            (script.includes("QT_NO_SESSION_URL") ? "https://claude.ai/code/session_test\n" : ""));
+    return { exitCode: 0, stdout, stderr: "" };
+  };
   const caps = { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps;
   return { caps, patches, prompts, models };
 }
@@ -907,7 +898,7 @@ describe("qt_exec_send の deny (許可のカード)", () => {
 
   it("deny に対応しない kind ではエラーを返す", async () => {
     const { caps } = fakeCapsWithPolicy(PROJECT_CONFIG);
-    // claude-cloud アダプターには deny が無い
+    // claude-local アダプターには deny が無い
     const out = (await runExecTool(caps, "https://hub.example", "qt_exec_send", {
       lease_id: "lse_bbbbbbbbbbbbbbbb",
       deny: true,
