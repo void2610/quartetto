@@ -1,4 +1,8 @@
-import { QT_REPORT_STATUSES, validateQtReport } from "@quartetto/core/pure/report";
+import {
+  QT_REPORT_STATUSES,
+  WORKER_TEXT_ARTIFACT_KIND,
+  validateQtReport,
+} from "@quartetto/core/pure/report";
 import { EXEC_STATES } from "@quartetto/core/pure/worker";
 import { INSTRUCTION_MAX_CHARS } from "@quartetto/core/pure/worker-instruction";
 import { z } from "zod";
@@ -118,7 +122,37 @@ function finalSummary(run: OwnedRun) {
   };
 }
 
-function observation(key: string, run: OwnedRun, includeResultSummary = false) {
+async function ownedTextArtifact(db: D1Database, run: OwnedRun) {
+  if (run.status !== "finished") return null;
+  const report = validateQtReport(run.result);
+  if (
+    !report?.text_artifact ||
+    report.status !== "done" ||
+    report.task_id !== run.task_id ||
+    report.lease_id !== run.lease_id
+  )
+    return null;
+  const row = await db
+    .prepare(`SELECT id FROM artifacts
+    WHERE task_id=? AND lease_id=? AND kind=? AND ref=id AND json_extract(data, '$.text')=? LIMIT 1`)
+    .bind(run.task_id, run.lease_id, WORKER_TEXT_ARTIFACT_KIND, report.text_artifact)
+    .first<{ id: string }>();
+  return (
+    row && {
+      id: row.id,
+      content_type: "text/plain",
+      text: report.text_artifact,
+      source: "untrusted_worker_artifact",
+    }
+  );
+}
+
+function observation(
+  key: string,
+  run: OwnedRun,
+  includeResultSummary = false,
+  textArtifact?: Awaited<ReturnType<typeof ownedTextArtifact>>,
+) {
   const result = run.result as Record<string, unknown> | null;
   const state = EXEC_STATES.find((value) => value === result?.state) ?? null;
   const report = result?.status;
@@ -135,6 +169,7 @@ function observation(key: string, run: OwnedRun, includeResultSummary = false) {
       state,
       report_status: QT_REPORT_STATUSES.find((value) => value === report) ?? null,
       ...(includeResultSummary ? finalSummary(run) : {}),
+      ...(textArtifact ? { text_artifact: textArtifact } : {}),
     },
     pending_action:
       run.status === "held" && state === "needs_input"
@@ -162,7 +197,12 @@ export async function callRunTool(
         : { ...actionSchema.parse(payload), kind: "control" as const };
   const run = await ownedExternalRun(env, grant, principal.id, input.request_id, input.project_id);
   if (input.kind === "read")
-    return observation(input.request_id, run, input.include_result_summary);
+    return observation(
+      input.request_id,
+      run,
+      input.include_result_summary,
+      await ownedTextArtifact(env.DB, run),
+    );
   if (run.lease_id !== input.lease_id) throw notFound("start");
   if (input.kind === "instruction") {
     const key = `mcp_${await sha256Hex(JSON.stringify([principal.id, run.request_id, input.instruction_id]))}`;

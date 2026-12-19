@@ -8,6 +8,7 @@ import {
 } from "./pure/agents-hosts.js";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
 import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
+import { workerTextArtifact } from "./pure/report.js";
 
 import { USAGE_FAILURES } from "./pure/usage.js";
 
@@ -556,4 +557,8 @@ export const qtReportSchema = z.object({
   branch: z.string().nullable(),
   questions: z.array(z.string()).default([]),
   artifacts: z.array(z.object({ kind: z.string().min(1), ref: z.string().min(1) })).default([]),
+  text_artifact: z
+    .string()
+    .refine((value) => workerTextArtifact(value) !== null)
+    .optional(),
 });
