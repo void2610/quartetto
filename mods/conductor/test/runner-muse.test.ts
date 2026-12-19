@@ -21,6 +21,7 @@ it("Runner の SSH は設定した操作ホストで qt-muse だけを呼び、�
   const first = exec.mock.calls[0];
   if (!first) throw new Error("操作先がありません");
   const [argv, opts] = first;
+  expect(argv[0]).toBe("ssh"); // Runner の PATH を使い、NixOS に /usr/bin/ssh を要求しない。
   expect(argv).toContain("StrictHostKeyChecking=yes");
   expect(argv).toContain("BatchMode=yes");
   expect(argv.at(-2)).toBe("studio.local");
