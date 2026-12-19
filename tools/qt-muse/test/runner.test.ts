@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMuseThread } from "@quartetto/core/pure/muse-run";
 import { afterEach, expect, it, vi } from "vitest";
+import { LockTimeoutError, acquireLock } from "../src/lock.js";
 import {
   permissionDigest,
   permissionMismatch,
@@ -142,4 +143,46 @@ it("承認と拒否は Conductor からだけ受け付け、操作直前の内�
   expect(permissionMismatch(card, "別の操作")).toContain("変わって");
   expect(permissionMismatch(card, null)).toContain("変わって");
   expect(permissionMismatch(card, text)).toBeNull();
+});
+
+it("既存のブラウザ操作を止めず、Runner の照会だけを速く使用中にする", async () => {
+  const { dir, driver, run } = setup();
+  const path = join(dir, "profile.lock");
+  await run(["submit", "--goal", goal]);
+  const lock = await acquireLock(path);
+  const locked = (args: string[], override = {}) =>
+    runMuseRequest(driver, JSON.stringify({ ...owner, args, ...override }), dir, path);
+  const priorLock = readFileSync(path, "utf8");
+  const status = [
+    "status",
+    "--task",
+    url,
+    "--lease-id",
+    owner.lease_id,
+    "--task-id",
+    owner.task_id,
+  ];
+  try {
+    vi.useFakeTimers();
+    await expect(locked(["lookup"])).resolves.toEqual({ task_url: url });
+    await expect(locked(["lookup"], { task_id: "tsk_123456789abcdef0" })).rejects.toThrow("一致");
+    const blockedStatus = expect(locked(status)).rejects.toBeInstanceOf(LockTimeoutError);
+    await vi.advanceTimersByTimeAsync(500);
+    await blockedStatus;
+    const cancel = locked(["cancel", "--task", url]);
+    const invalid = expect(locked(["lookup", "--extra"])).rejects.toThrow("操作先");
+    const forbidden = expect(locked(["approve", "--task", url])).rejects.toThrow("依頼できない");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(driver.status).not.toHaveBeenCalled();
+    expect(driver.cancel).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toBe(priorLock);
+    lock.release();
+    // Only the actual owner released it; the waiting cancel retains its normal path.
+    for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(500);
+    await Promise.all([cancel, invalid, forbidden]);
+    expect(driver.cancel).toHaveBeenCalledExactlyOnceWith(url);
+  } finally {
+    vi.useRealTimers();
+    lock.release();
+  }
 });

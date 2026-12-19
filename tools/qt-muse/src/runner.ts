@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
 import { isValidId } from "@quartetto/core/pure/ids";
-import { isMuseThread, parseMuseRun } from "@quartetto/core/pure/muse-run";
+import { type MuseRun, isMuseThread, parseMuseRun } from "@quartetto/core/pure/muse-run";
 import type { DriverLike } from "./cli.js";
+import { acquireLock } from "./lock.js";
 
 type Driver = Pick<DriverLike, "submit" | "status" | "reply" | "history" | "cancel" | "archive">;
 
@@ -18,8 +19,34 @@ function load(path: string, { lease_id, task_id }: { lease_id: string; task_id: 
   return { task_url: record.task_url as string, digest: record.digest };
 }
 
-export async function runMuseRequest(driver: Driver, stdin: string, directory: string) {
-  const { lease_id, task_id, args } = parseMuseRun(stdin);
+export async function runMuseRequest(
+  driver: Driver,
+  stdin: string,
+  directory: string,
+  profileLock: string | null = null,
+) {
+  const request = parseMuseRun(stdin);
+  const { args } = request;
+  // Lookup only reads the receipt and validates its owner. The completed
+  // receipt is published by atomic rename; a pending receipt stays unusable.
+  if (!profileLock || (args.length === 1 && args[0] === "lookup"))
+    return runParsedMuseRequest(driver, request, directory);
+
+  // A routine browser observation should yield quickly to the current holder.
+  // Keep the full lock wait for all operations that can change the conversation.
+  const lock = await acquireLock(
+    profileLock,
+    args[0] === "status" ? { timeoutMs: 500, pollMs: 100 } : undefined,
+  );
+  try {
+    return await runParsedMuseRequest(driver, request, directory);
+  } finally {
+    lock.release();
+  }
+}
+
+async function runParsedMuseRequest(driver: Driver, request: MuseRun, directory: string) {
+  const { lease_id, task_id, args } = request;
   const [command, flag, value, ...rest] = args;
   const path = join(directory, `${lease_id}.json`);
   const owner = { lease_id, task_id };

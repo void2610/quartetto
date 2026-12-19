@@ -268,13 +268,16 @@ export async function main(
   let lock: LockHandle | null = null;
   try {
     const parsed = argv.length === 1 && argv[0] === "runner" ? null : parseArgs(argv);
-    const stdin = parsed ? "" : readFileSync(0, "utf8");
-    // FIX-24: プロファイルを使う前にロックを取る (使用中なら最大120秒待つ)。
-    // record は画面ごとにロックを取って放すので、ここでは取らない
-    if (lockPath && parsed?.command !== "record") lock = await acquireLock(lockPath);
+    // Runner は操作ごとにロックを取る。record は画面ごとに取って放す。
+    if (lockPath && parsed && parsed.command !== "record") lock = await acquireLock(lockPath);
     const out = parsed
       ? await runCommand(driver, parsed, lockPath)
-      : await runMuseRequest(driver, stdin, join(dirname(PROFILE_DIR), "runner"));
+      : await runMuseRequest(
+          driver,
+          readFileSync(0, "utf8"),
+          join(dirname(PROFILE_DIR), "runner"),
+          lockPath,
+        );
     process.stdout.write(`${JSON.stringify(out)}\n`);
     return EXIT.ok;
   } catch (err) {
