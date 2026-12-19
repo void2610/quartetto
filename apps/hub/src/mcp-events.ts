@@ -389,7 +389,11 @@ const startTool = {
         description: "Client idempotency key; reuse only for identical instructions.",
       },
       kind: { type: "string" },
-      goal: { type: "string" },
+      goal: {
+        type: "string",
+        description:
+          "Work to do in the selected project. A single GitHub repository-root URL declares the target repository. If Hub returns project_repo_mismatch, use its suggested_project_id when present; no task was started.",
+      },
       branch: {
         type: "string",
         maxLength: 240,
@@ -785,7 +789,13 @@ export async function mcpRpc(
         : caught instanceof z.ZodError
           ? new RpcError(-32602, "Invalid params")
           : caught instanceof ApiError && caught.status < 500
-            ? new RpcError(-32000, caught.message, { code: caught.code })
+            ? new RpcError(-32000, caught.message, {
+                code: caught.code,
+                ...(caught.code === "project_repo_mismatch" &&
+                typeof caught.details.suggested_project_id === "string"
+                  ? { suggested_project_id: caught.details.suggested_project_id }
+                  : {}),
+              })
             : new RpcError(-32603, "Internal error");
     return Response.json({
       jsonrpc: "2.0",

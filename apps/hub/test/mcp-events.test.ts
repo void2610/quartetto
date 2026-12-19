@@ -953,6 +953,33 @@ it("MCP writes require their own narrow start grant and share the existing exter
     expect((await control("submit_worker_start", { ...request, kind: "muse" })).error?.code).toBe(
       -32000,
     );
+    const savedOwners = env.MCP_EVENTS_CLIENTS;
+    await env.DB.prepare("UPDATE projects SET repo=? WHERE id='game'").bind("example/game").run();
+    try {
+      const mismatch = {
+        ...request,
+        request_id: "repo-mismatch",
+        goal: "Work on https://github.com/example/game",
+      };
+      const hidden = (await control("submit_worker_start", mismatch)).error;
+      expect(hidden).toMatchObject({ data: { code: "project_repo_mismatch" } });
+      expect(hidden?.data).not.toHaveProperty("suggested_project_id");
+      const entries = JSON.parse(savedOwners ?? "[]");
+      entries[0].projects.push("game");
+      env.MCP_EVENTS_CLIENTS = JSON.stringify(entries);
+      expect((await control("submit_worker_start", mismatch)).error).toMatchObject({
+        data: { code: "project_repo_mismatch", suggested_project_id: "game" },
+      });
+      const count = await env.DB.prepare(
+        "SELECT count(*) n FROM external_start_inbox WHERE request_id=?",
+      )
+        .bind(mismatch.request_id)
+        .first("n");
+      expect(count).toBe(0);
+    } finally {
+      env.MCP_EVENTS_CLIENTS = savedOwners;
+      await env.DB.prepare("UPDATE projects SET repo=NULL WHERE id='game'").run();
+    }
     expect((await control("submit_worker_start", request)).result.structuredContent.status).toBe(
       "pending",
     );

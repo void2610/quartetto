@@ -13,6 +13,7 @@ export type ErrorCode =
   | "pool_paused"
   | "project_busy"
   | "project_archived"
+  | "project_repo_mismatch"
   | "app_not_installed"
   | "not_a_candidate"
   | "primary_busy"
@@ -41,6 +42,7 @@ const STATUS: Record<ErrorCode, number> = {
   pool_paused: 409,
   project_busy: 409,
   project_archived: 409,
+  project_repo_mismatch: 409,
   app_not_installed: 422,
   not_a_candidate: 422,
   primary_busy: 409,
