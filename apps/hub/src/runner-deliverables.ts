@@ -1,5 +1,10 @@
 import { generateId } from "@quartetto/core";
 import { isServiceOnlyUrl } from "@quartetto/core/pure/deliverable";
+import {
+  WORKER_TEXT_ARTIFACT_EVENT,
+  WORKER_TEXT_ARTIFACT_KIND,
+  validateQtReport,
+} from "@quartetto/core/pure/report";
 import { z } from "zod";
 import { artifactInsert } from "./db/artifact-insert.js";
 
@@ -46,7 +51,6 @@ export function runnerDocumentStatements(
 ) {
   if (report?.status !== "done") return [];
   const candidates = documents.safeParse(report.artifacts);
-  if (!candidates.success) return [];
   const guard = {
     where: `${condition} AND EXISTS (
       SELECT 1 FROM leases l JOIN tasks t ON t.id=l.task_id
@@ -57,7 +61,42 @@ export function runnerDocumentStatements(
   };
   const written = new Set<string>();
   const statements: D1PreparedStatement[] = [];
-  for (const candidate of candidates.data) {
+  const validReport = validateQtReport(report);
+  if (
+    validReport?.text_artifact &&
+    validReport.task_id === taskId &&
+    validReport.lease_id === leaseId
+  ) {
+    const id = generateId("artifact");
+    statements.push(
+      artifactInsert(
+        db,
+        {
+          id,
+          taskId,
+          leaseId,
+          kind: WORKER_TEXT_ARTIFACT_KIND,
+          ref: id,
+          state: null,
+          data: JSON.stringify({ text: validReport.text_artifact }),
+          at,
+        },
+        guard,
+      ),
+      db
+        .prepare(`INSERT INTO events(task_id,lease_id,type,payload,created_at)
+        SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM artifacts WHERE id=?)`)
+        .bind(
+          taskId,
+          leaseId,
+          WORKER_TEXT_ARTIFACT_EVENT,
+          JSON.stringify({ artifact_id: id }),
+          at,
+          id,
+        ),
+    );
+  }
+  for (const candidate of candidates.success ? candidates.data : []) {
     // Code changes, check runs and PRs keep the dedicated artifact/deployment/review paths.
     const parsed = documentRef.safeParse(candidate);
     if (!parsed.success) continue;

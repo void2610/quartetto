@@ -79,6 +79,19 @@ ${JSON.stringify({ lease_id: run.lease_id, task_id: run.task_id, status: "done",
   expect((await run.artifacts()).results).toHaveLength(1);
 });
 
+it("validates a single private text artifact by UTF-8 size and plain-text content", async () => {
+  const lease_id = "lse_0000000000000001";
+  const task_id = "tsk_0000000000000001";
+  const report = (text_artifact: unknown) =>
+    parseQtReport(
+      `\`\`\`qt-report\n${JSON.stringify({ lease_id, task_id, status: "done", summary: "report", text_artifact })}\n\`\`\``,
+    );
+  expect(report("🍎".repeat(1024))?.text_artifact).toHaveLength(2048);
+  for (const invalid of ["🍎".repeat(1025), ["first", "second"], "   ", "\u0000", "\ud800"]) {
+    expect(report(invalid)?.text_artifact).toBeUndefined();
+  }
+});
+
 it("does not promote a baseline, unknown, invalid, or other task's reported URL", async () => {
   const commit =
     "https://github.com/example/quartetto/commit/f705ce5b9e0f30f0bae16130cc56dd80aee50bbd";

@@ -9,6 +9,26 @@ export interface QtReportArtifact {
   ref: string;
 }
 
+export const WORKER_TEXT_ARTIFACT_KIND = "worker_text";
+export const WORKER_TEXT_ARTIFACT_EVENT = "worker.text_artifact";
+export const MAX_WORKER_TEXT_ARTIFACT_BYTES = 4096;
+
+/** Intentionally supplied plain text, never a URL to fetch or an attachment reference. */
+export function workerTextArtifact(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > MAX_WORKER_TEXT_ARTIFACT_BYTES || !value.trim())
+    return null;
+  for (const c of value) {
+    const code = c.codePointAt(0) ?? 0;
+    if (
+      (code < 32 && !["\t", "\n", "\r"].includes(c)) ||
+      (code >= 127 && code <= 159) ||
+      (code >= 0xd800 && code <= 0xdfff)
+    )
+      return null;
+  }
+  return new TextEncoder().encode(value).length <= MAX_WORKER_TEXT_ARTIFACT_BYTES ? value : null;
+}
+
 export interface QtReport {
   lease_id: string;
   task_id: string;
@@ -18,6 +38,7 @@ export interface QtReport {
   branch: string | null;
   questions: string[];
   artifacts: QtReportArtifact[];
+  text_artifact?: string;
 }
 
 const LEASE_ID_RE = /^lse_[0-9a-f]{16}$/;
@@ -77,6 +98,7 @@ export function validateQtReport(value: unknown): QtReport | null {
     if (!isRecord(a) || typeof a.kind !== "string" || a.kind.length < 1) return null;
     if (typeof a.ref !== "string" || a.ref.length < 1) return null;
   }
+  const textArtifact = workerTextArtifact(value.text_artifact);
   return {
     lease_id,
     task_id,
@@ -86,6 +108,7 @@ export function validateQtReport(value: unknown): QtReport | null {
     branch: branchValue,
     questions: questionsValue as string[],
     artifacts: artifactsValue as QtReportArtifact[],
+    ...(textArtifact === null ? {} : { text_artifact: textArtifact }),
   };
 }
 

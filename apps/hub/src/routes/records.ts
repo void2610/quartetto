@@ -17,6 +17,7 @@ import {
   utterancePatchSchema,
   validateHumanQuestion,
 } from "@quartetto/core";
+import { WORKER_TEXT_ARTIFACT_EVENT, WORKER_TEXT_ARTIFACT_KIND } from "@quartetto/core/pure/report";
 import { Hono } from "hono";
 import { type AgendaStaleRef, staleRefsForAgenda } from "../agenda-stale.js";
 import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
@@ -281,7 +282,7 @@ const artifactOut = (r: ArtifactRow) => ({
   kind: r.kind,
   ref: r.ref,
   state: r.state,
-  data: parseJson(r.data, {}),
+  data: r.kind === WORKER_TEXT_ARTIFACT_KIND ? {} : parseJson(r.data, {}),
   created_at: r.created_at,
   updated_at: r.updated_at,
 });
@@ -652,6 +653,8 @@ export function recordRoutes() {
   // --- events (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
   app.post("/events", async (c) => {
     const input = eventCreateSchema.parse(await c.req.json());
+    if (input.type === WORKER_TEXT_ARTIFACT_EVENT)
+      throw new ApiError("forbidden", "This event requires a finished Worker report");
     const ref = { taskId: input.task_id ?? null, leaseId: input.lease_id ?? null };
     const payload = input.payload ?? {};
     // 付け替えと前の監視結果の到着が重なるため、担当の照合と書き込みを分けない。
@@ -706,6 +709,8 @@ export function recordRoutes() {
   app.put("/artifacts", async (c) => {
     const db = c.env.DB;
     const parsed = artifactPutSchema.parse(await c.req.json());
+    if (parsed.kind === WORKER_TEXT_ARTIFACT_KIND)
+      throw new ApiError("forbidden", "This artifact requires a finished Worker report");
     if (isServiceOnlyUrl(parsed.ref)) {
       throw new ApiError(
         "validation_failed",

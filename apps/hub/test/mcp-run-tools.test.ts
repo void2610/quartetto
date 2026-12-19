@@ -294,6 +294,114 @@ it("returns the exact finished Worker summary by default only to the owner", asy
   expect((await tool("get_worker_run", read)).result.structuredContent).toEqual(normal);
 });
 
+it("stores and returns one private plain-text artifact only for an exact owned terminal run", async () => {
+  const args = { ...target, request_id: "owned-text-deliverable" };
+  const marker = "Actual text deliverable 🍎\nNo attachment URL.";
+  expect(
+    (await tool("submit_worker_start", { ...input, ...args, kind: "codex" })).error,
+  ).toBeUndefined();
+  await call(`${runner}poll`, undefined, "relay");
+  const key = await externalStartId("client", args.request_id);
+  expect((await call(`${runner}${key}/claim`, {}, "relay")).body.start.status).toBe("starting");
+  const claimed = (await tool("get_worker_run", args)).result.structuredContent;
+  const report = {
+    lease_id: claimed.lease_id,
+    task_id: claimed.task_id,
+    status: "done",
+    summary: "Proof attached",
+    text_artifact: marker,
+    artifacts: [],
+  };
+  expect(
+    (
+      await call(
+        "artifacts",
+        {
+          kind: "worker_text",
+          ref: "art_0000000000000000",
+          task_id: claimed.task_id,
+          lease_id: claimed.lease_id,
+          data: { text: marker },
+        },
+        "hub",
+        "PUT",
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await call(
+        "events",
+        {
+          type: "worker.text_artifact",
+          task_id: claimed.task_id,
+          lease_id: claimed.lease_id,
+          payload: { artifact_id: "art_0000000000000000" },
+        },
+        "hub",
+      )
+    ).status,
+  ).toBe(403);
+  const finish = (version: number) =>
+    call(
+      `${runner}${key}/report`,
+      {
+        status: "finished",
+        lease_id: claimed.lease_id,
+        version,
+        result: report,
+      },
+      "relay",
+    );
+  expect((await finish(claimed.version + 1)).status).toBe(409);
+  expect((await tool("get_worker_run", args)).result.structuredContent.result).not.toHaveProperty(
+    "text_artifact",
+  );
+  expect((await finish(claimed.version)).status).toBe(200);
+  expect((await finish(claimed.version)).status).toBe(409);
+  const result = (await tool("get_worker_run", args)).result.structuredContent;
+  expect(result).toMatchObject({
+    task_status: "done",
+    status: "finished",
+    result: {
+      report_status: "done",
+      text_artifact: {
+        id: expect.stringMatching(/^art_/),
+        content_type: "text/plain",
+        text: marker,
+        source: "untrusted_worker_artifact",
+      },
+    },
+  });
+  expect((await tool("get_worker_run", args, foreign)).error?.data?.code).toBe("not_found");
+  expect((await tool("get_worker_run", { ...args, project_id: "game" })).error?.data?.code).toBe(
+    "not_found",
+  );
+  const metadata = (
+    await tool(
+      "list_task_artifacts",
+      {
+        project_id: "quartetto",
+        task_id: claimed.task_id,
+      },
+      observer,
+    )
+  ).result.structuredContent;
+  expect(JSON.stringify(metadata)).not.toContain(marker);
+  expect(metadata).toMatchObject({ artifacts: [{ kind: "worker_text" }] });
+  const artifacts = await call(`artifacts?task_id=${claimed.task_id}`);
+  expect(artifacts.body.items).toHaveLength(1);
+  expect(artifacts.body.items[0].data).toEqual({});
+
+  // The owned report does not make an unrelated artifact row readable.
+  await env.DB.prepare("UPDATE artifacts SET lease_id=NULL WHERE task_id=? AND kind='worker_text'")
+    .bind(claimed.task_id)
+    .run();
+  expect((await tool("get_worker_run", args)).result.structuredContent.result).not.toHaveProperty(
+    "text_artifact",
+  );
+});
+
 it("leaves a pre-existing REST submission unowned by lifecycle tools even after a matching retry", async () => {
   const args = { ...target, request_id: "rest-lifecycle" };
   const brief = { ...input, ...args, kind: "codex" };

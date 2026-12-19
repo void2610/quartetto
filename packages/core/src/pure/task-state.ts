@@ -2,6 +2,8 @@
 import { isHumanDoneArtifact } from "./deliverable.js";
 import { DEPLOY_SURFACE_NAMES, type DeploySurface, isDeploySurface } from "./deploy.js";
 
+import { WORKER_TEXT_ARTIFACT_EVENT } from "./report.js";
+
 export type TaskState =
   | "open"
   | "in_progress"
@@ -18,6 +20,7 @@ export const TASK_STATE_EVENT_TYPES = [
   "lease.released",
   "worker.status",
   "artifact",
+  WORKER_TEXT_ARTIFACT_EVENT,
   "task.human_request",
   "task.human_answered",
   "task.cancelled",
@@ -221,6 +224,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         state = after;
         break;
       }
+      case WORKER_TEXT_ARTIFACT_EVENT:
       case "artifact": {
         const deploy = ev.payload.deploy;
         const deploySha =
@@ -255,18 +259,17 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           }
           break;
         }
-        if (anyRef && /^https?:\/\//.test(anyRef)) {
+        const hasRef = anyRef !== null && /^https?:\/\//.test(anyRef);
+        const hasPrivateText =
+          ev.type === WORKER_TEXT_ARTIFACT_EVENT &&
+          ev.lease_id !== null &&
+          /^art_[0-9a-f]{16}$/.test(str(ev.payload.artifact_id) ?? "");
+        if (hasRef || hasPrivateText) {
           hasDeliverable = true;
           deliverableAt = index;
         }
         // 関門で中断したタスクに後から成果物の URL が付いたら、関門が無ければ移っていた先へ移す
-        if (
-          anyRef &&
-          /^https?:\/\//.test(anyRef) &&
-          gated &&
-          active.size === 0 &&
-          state !== "cancelled"
-        ) {
+        if ((hasRef || hasPrivateText) && gated && active.size === 0 && state !== "cancelled") {
           const after: TaskState = gateAcceptance(hasOpenPr() ? "review" : "done");
           if (state === "interrupted") {
             state = after;
