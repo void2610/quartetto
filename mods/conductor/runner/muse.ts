@@ -23,7 +23,7 @@ export function museControl(
     throw new Error("Muse の操作ホストと SSH の接続先を確認してください");
   const argv = alias
     ? [
-        "/usr/bin/ssh",
+        "ssh",
         "-T",
         "-o",
         "BatchMode=yes",
