@@ -314,7 +314,6 @@ describe("配り先の特性 (案A の段1)", () => {
       "conductor@mac-a",
       "claude@mac-a",
       "claude@mac-b",
-      "claude@cloud",
       "claude-api@mac-a",
       "claude-api-tokenharbor@mac-a",
       "claude-api-tokenharbor@mac-b",
