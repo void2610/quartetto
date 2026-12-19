@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { URL as NodeURL } from "node:url";
 
@@ -252,7 +252,8 @@ else:
       expect(await read()).toEqual(pending);
 
       // Reassign that same task while the old stall delivery is still waiting for retry.
-      await rm(join(home, "stop-requested"));
+      // The exact linked thread was already idle; no stop click was needed.
+      await expect(access(join(home, "stop-requested"))).rejects.toMatchObject({ code: "ENOENT" });
       await save("unattributed");
       const next = await conductor("start", {
         project_id: "quartetto",
