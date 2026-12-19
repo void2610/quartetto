@@ -42,19 +42,19 @@ beforeAll(async () => {
   await applyMigrations(db);
   env = { DB: db, HUB_TOKEN: TOKEN } as Env;
   await put("/v1/projects/demo", projectBody("demo", null));
-  await put("/v1/hosts/cloud", {
-    name: "cloud",
-    start: "container",
+  await put("/v1/hosts/local-runner", {
+    name: "Local runner",
+    start: "relay",
     max_concurrency: null,
     one_lease_per_project: false,
     access_policy: null,
-    config: { environment_id: "env_x" },
+    config: { ssh_host: "local-runner", platform: "linux", repo_root: "~/src" },
     enabled: true,
     sort_order: 10,
   });
   await db
-    .prepare("UPDATE hosts SET labels = ? WHERE id = 'cloud'")
-    .bind(JSON.stringify(["os:linux", "tool:claude"]))
+    .prepare("UPDATE hosts SET labels = ? WHERE id = 'local-runner'")
+    .bind(JSON.stringify(["os:linux", "tool:claude", "reach:ssh"]))
     .run();
   await put("/v1/agents/claude", {
     kind: "claude",
@@ -111,7 +111,7 @@ async function finishedTaskStatus(id: string): Promise<string> {
     project_id: "demo",
     task_id: id,
     agent_id: "claude",
-    host_id: "cloud",
+    host_id: "local-runner",
   });
   expect(lease.status).toBe(201);
   const res = await post("/v1/events", {
