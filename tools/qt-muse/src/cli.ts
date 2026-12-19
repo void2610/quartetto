@@ -17,7 +17,7 @@ import {
 } from "./driver.js";
 import { type LockHandle, LockTimeoutError, acquireLock } from "./lock.js";
 import type { PanelSnapshot } from "./panel.js";
-import { runMuseDecision, runMuseRequest } from "./runner.js";
+import { MissingMuseReceiptError, runMuseDecision, runMuseRequest } from "./runner.js";
 import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
 
@@ -285,6 +285,12 @@ export async function main(
     if (err instanceof UsageError) {
       process.stdout.write(`${JSON.stringify({ state: "failed", error: err.message })}\n`);
       return EXIT.usage;
+    }
+    if (err instanceof MissingMuseReceiptError) {
+      process.stdout.write(
+        `${JSON.stringify({ state: "missing_launch_receipt", error: err.message })}\n`,
+      );
+      return EXIT.failure;
     }
     if (err instanceof LockTimeoutError) {
       process.stdout.write(

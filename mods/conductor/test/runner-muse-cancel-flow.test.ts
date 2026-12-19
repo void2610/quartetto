@@ -101,6 +101,24 @@ it.each([
     false,
     false,
   ],
+  [
+    "依頼先の起動者だけが確実で、操作先に記録がなく Hub に URL も無い",
+    "cancel",
+    "missing-receipt",
+    ["lookup", "lookup"],
+    { state: "missing_launch_receipt", error: "Muse の起動記録がありません" },
+    false,
+    false,
+  ],
+  [
+    "Hub に URL が残るが 操作先に起動記録が無い",
+    "cancel",
+    "owned",
+    ["status", "status"],
+    { state: "missing_launch_receipt", error: "Muse の起動記録がありません" },
+    false,
+    false,
+  ],
 ] as const)(
   "%sの場合の Runner の操作",
   async (_, control, recorded, expected, observed, terminal, acknowledged) => {
@@ -110,7 +128,7 @@ it.each([
     const request_id = "req-cancel-test";
     const ids = { lease_id, task_id };
     const ref = {
-      task_url: target,
+      ...(recorded === "missing-receipt" ? {} : { task_url: target }),
       muse_control_host: "browser",
       runner_request_id: request_id,
       ...(acknowledged ? { cancel_requested: true } : {}),
@@ -128,7 +146,10 @@ it.each([
     };
     vi.mocked(inspect).mockImplementation(async () => ({
       source: "thread",
-      ref: { ...ref, task_url: `https://muse.ai/thread/${recorded}` },
+      ref:
+        recorded === "missing-receipt"
+          ? { ...ref }
+          : { ...ref, task_url: `https://muse.ai/thread/${recorded}` },
     }));
     const reports: Array<Record<string, unknown>> = [];
     // Hub doesn't retain the report: the local fence must still block a resend.
@@ -155,6 +176,8 @@ it.each([
     };
     const run = vi.fn(async (request: { args: string[] }) => {
       const [command] = request.args;
+      if (observed?.state === "missing_launch_receipt")
+        return { stdout: JSON.stringify(observed), stderr: "", exitCode: 1 };
       if (command === "status" && observed)
         return { stdout: JSON.stringify(observed), stderr: "", exitCode: 0 };
       if (command === "cancel" && observed)
@@ -194,6 +217,16 @@ it.each([
     }
     expect(reports).toHaveLength(2);
     expect(reports.every((report) => report.status === "held")).toBe(true);
+    if (observed?.state === "missing_launch_receipt") {
+      expect(reports.every((report) => String(report.reason).includes("起動記録"))).toBe(true);
+      expect(
+        reports.every(
+          (report) =>
+            !report.external_ref ||
+            !(report.external_ref as Record<string, unknown>).cancel_requested,
+        ),
+      ).toBe(true);
+    }
     if (control === "cancel" && recorded === "owned" && !observed) {
       expect(run.mock.calls[1]?.[0]).toEqual({ ...ids, args: ["cancel", "--task", target] });
       expect(

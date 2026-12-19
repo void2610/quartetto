@@ -330,6 +330,7 @@ export async function runQtMuse(
       QT_MUSE_TIMEOUT_MS,
     );
     const out = parseMuseOutput(result);
+    if (args[0] === "status" && out.state === "missing_launch_receipt") return out;
     if ((args[0] === "status" || args[0] === "cancel") && out.state === "busy") return out;
     // SSH の接続先によっては qt-muse が失敗しても終了コードが 0 になる。
     if (result.exitCode !== 0 || out.error != null || out.ok === false)
@@ -497,6 +498,12 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
         token,
       ]);
       const out = await qtMuse(lease, ["status", "--task", taskUrl(lease), ...owner, ...identity]);
+      if (out.state === "missing_launch_receipt")
+        return {
+          state: "working",
+          observation_blocker: "muse_launch_receipt_missing",
+          note: "操作先で Muse の起動記録を確認できません",
+        };
       // ほかの qt-muse がプロファイルを使っていて読めなかっただけなので、Muse の状態は前のまま次の見回りで取り直す
       if (out.state === "busy") {
         return {

@@ -6,6 +6,7 @@ import { errors } from "playwright-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { LockTimeoutError, acquireLock } from "../src/lock.js";
 import {
+  MissingMuseReceiptError,
   RUNNER_STATUS_BUDGET_MS,
   permissionDigest,
   permissionMismatch,
@@ -247,4 +248,13 @@ it("短い停止待ちでも同じ受領記録と対象 URL を要求し、ロ�
     vi.useRealTimers();
     holder.release();
   }
+});
+
+it("起動記録が無ければ URL を指定してもブラウザで停止しない", async () => {
+  const { driver, run } = setup();
+  for (const args of [["lookup"], ["cancel", "--task", url], ["archive", "--task", url]]) {
+    await expect(run(args)).rejects.toBeInstanceOf(MissingMuseReceiptError);
+  }
+  expect(driver.cancel).not.toHaveBeenCalled();
+  expect(driver.archive).not.toHaveBeenCalled();
 });
