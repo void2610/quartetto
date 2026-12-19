@@ -1098,7 +1098,13 @@ async function record(
       .bind(
         update.status,
         reason,
-        JSON.stringify(update.result ?? null),
+        JSON.stringify(
+          update.result
+            ? Object.fromEntries(
+                Object.entries(update.result).filter(([key]) => key !== "text_artifact"),
+              )
+            : null,
+        ),
         ts,
         update.status,
         ...params,

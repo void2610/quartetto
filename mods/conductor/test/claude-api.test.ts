@@ -347,6 +347,35 @@ describe("claude-api アダプター", () => {
     ).rejects.toThrow("未コミットの変更が 3 件");
   });
 
+  it("preserves an explicitly reported private text artifact through headless status", async () => {
+    const text_artifact = "private Claude API deliverable";
+    const result = `\`\`\`qt-report\n${ev({
+      lease_id: LEASE,
+      task_id: TASK,
+      status: "done",
+      summary: "ready",
+      text_artifact,
+    })}\n\`\`\``;
+    const snapshot = [
+      "QT_DEAD",
+      "QT_EXIT:0",
+      "QT_MTIME:0",
+      "QT_EVENTS_BEGIN",
+      ev({ type: "result", subtype: "success", result }),
+      "QT_EVENTS_END",
+      "QT_LAST_BEGIN",
+      "QT_LAST_END",
+      "QT_ERR_BEGIN",
+      "QT_ERR_END",
+    ].join("\n");
+    const adapter = createClaudeApiAdapter(fakeCaps(snapshot).caps);
+    const lease = ctx({ run_dir: `/Users/test/.local/share/quartetto/claude-api/${LEASE}` });
+    expect(await adapter.status(lease)).toMatchObject({
+      state: "finished",
+      report: { text_artifact },
+    });
+  });
+
   it("提供元が 429 で断って止まったら usage_limited にする", async () => {
     const snapshot = (events: string, err: string) =>
       [

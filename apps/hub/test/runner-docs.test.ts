@@ -10,14 +10,21 @@ async function start(requestId: string, goal = input.goal) {
   const claimed = await call(`${runner}${requestId}/claim`, {}, "relay");
   const { lease_id, version } = claimed.body.start;
   const task_id = queued.body.task_id;
-  const finish = (artifacts: unknown[], confirmedVersion = version) =>
+  const finish = (artifacts: unknown[], confirmedVersion = version, text_artifact?: string) =>
     call(
       `${runner}${requestId}/report`,
       {
         lease_id,
         version: confirmedVersion,
         status: "finished",
-        result: { lease_id, task_id, status: "done", artifacts },
+        result: {
+          lease_id,
+          task_id,
+          status: "done",
+          summary: "Report ready",
+          artifacts,
+          text_artifact,
+        },
       },
       "relay",
     );
@@ -156,5 +163,32 @@ it("still requires normal PR review even when a terminal report attaches a fresh
   expect((await call(`tasks/${run.task_id}`)).body.status).toBe("review");
   expect((await run.artifacts()).results).toEqual(
     expect.arrayContaining([{ ...doc, lease_id: run.lease_id }]),
+  );
+});
+
+it("does not let a private text artifact bypass an open PR review", async () => {
+  const run = await start("report-private-text-with-pr");
+  expect(
+    (
+      await call(
+        "artifacts",
+        {
+          task_id: run.task_id,
+          lease_id: run.lease_id,
+          kind: "pr",
+          ref: "https://github.com/example/quartetto/pull/29",
+          state: "open",
+        },
+        "hub",
+        "PUT",
+      )
+    ).status,
+  ).toBe(200);
+  expect((await run.finish([], run.version, "Private plain-text evidence")).status).toBe(200);
+  expect((await call(`tasks/${run.task_id}`)).body.status).toBe("review");
+  expect((await run.artifacts()).results).toEqual(
+    expect.arrayContaining([
+      { kind: "worker_text", ref: expect.stringMatching(/^art_/), lease_id: run.lease_id },
+    ]),
   );
 });
