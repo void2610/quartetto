@@ -72,6 +72,7 @@ interface QtMuseOutput {
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
   thread_open_items?: number | null;
   panel_active_last?: string | null;
+  observation_timed_out?: boolean;
 }
 
 /** 診断の保存先は、qt-muse が実際に書けたときだけ入れる。書けなかった理由は error の文に入っている */
@@ -493,7 +494,9 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       if (out.state === "busy") {
         return {
           state: "working",
-          note: "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
+          note: out.observation_timed_out
+            ? "qt-muse の照会が時間切れで、今回は状態を読めませんでした"
+            : "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
           stop_visible: null,
           busy: null,
           panel_status: null,

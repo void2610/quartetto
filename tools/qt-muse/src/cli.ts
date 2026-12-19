@@ -29,6 +29,7 @@ export interface DriverLike {
     taskUrl: string,
     owner?: QtReportOwner,
     identityTokens?: readonly string[],
+    budgetMs?: number,
   ): Promise<MuseStatus>;
   history(taskUrl: string, last?: number, dir?: string): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;

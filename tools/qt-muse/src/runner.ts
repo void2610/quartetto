@@ -4,10 +4,13 @@ import { join } from "node:path";
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
 import { isValidId } from "@quartetto/core/pure/ids";
 import { type MuseRun, isMuseThread, parseMuseRun } from "@quartetto/core/pure/muse-run";
+import { errors } from "playwright-core";
 import type { DriverLike } from "./cli.js";
 import { acquireLock } from "./lock.js";
 
 type Driver = Pick<DriverLike, "submit" | "status" | "reply" | "history" | "cancel" | "archive">;
+
+export const RUNNER_STATUS_BUDGET_MS = 25_000;
 
 function load(path: string, { lease_id, task_id }: { lease_id: string; task_id: string }) {
   if (!existsSync(path)) throw new Error("Muse の起動記録がありません");
@@ -93,11 +96,18 @@ async function runParsedMuseRequest(driver: Driver, request: MuseRun, directory:
     rest[3] === task_id &&
     rest.slice(4).every((v, i) => i % 2 === 1 || v === "--identity-token")
   ) {
-    const status = await driver.status(
-      task_url,
-      owner,
-      rest.slice(4).filter((_, i) => i % 2 === 1),
-    );
+    const status = await driver
+      .status(
+        task_url,
+        owner,
+        rest.slice(4).filter((_, i) => i % 2 === 1),
+        RUNNER_STATUS_BUDGET_MS,
+      )
+      .catch((error: unknown) => {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        return { state: "busy" as const, observation_timed_out: true as const };
+      });
+    if (status.state === "busy") return status;
     return status.state === "needs_approval" && status.permission_request
       ? {
           ...status,

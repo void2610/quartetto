@@ -99,3 +99,17 @@ it("停止の受付は明示的な成功応答で確認する", async () => {
     createMuseAdapter(controlReply({ ok: true, clicked: true })).cancel(ctx),
   ).resolves.toBeUndefined();
 });
+
+it("照会の時間切れを停止・アイドルの証拠に数えない", async () => {
+  const caps = controlReply({ state: "busy", observation_timed_out: true });
+  const status = await createMuseAdapter(caps).status(ctx);
+  expect(status).toMatchObject({
+    state: "working",
+    note: expect.stringContaining("時間切れ"),
+    busy: null,
+    stop_visible: null,
+    thread_open_items: null,
+  });
+  expect(status).not.toHaveProperty("progress_observation");
+  expect(museThreadControl(caps)?.stopped(status)).toBe(false);
+});
