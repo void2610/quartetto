@@ -102,7 +102,7 @@ it.each([
     false,
   ],
   [
-    "W1 の起動者だけが確実で、M1 に記録がなく Hub に URL も無い",
+    "Runner の所有が確実で、操作先の記録も Hub の URL も無い",
     "cancel",
     "missing-receipt",
     ["lookup", "lookup"],
@@ -111,7 +111,7 @@ it.each([
     false,
   ],
   [
-    "Hub に URL が残るが M1 に起動記録が無い",
+    "Hub に URL が残るが操作先に起動記録が無い",
     "cancel",
     "owned",
     ["status", "status"],
