@@ -16,9 +16,9 @@ vi.mock("../runner/outbox.js", () => ({
 }));
 
 it.each([
-  ["明示した停止", "cancel", "owned", ["status", "cancel", "status"], undefined, false],
-  ["停止指定なし", null, "owned", ["status", "status"], undefined, false],
-  ["会話の照合に失敗", "cancel", "other", [], undefined, false],
+  ["明示した停止", "cancel", "owned", ["status", "cancel", "status"], undefined, false, false],
+  ["停止指定なし", null, "owned", ["status", "status"], undefined, false, false],
+  ["会話の照合に失敗", "cancel", "other", [], undefined, false, false],
   [
     "一致する会話のパネルで停止確認済み",
     "cancel",
@@ -32,6 +32,7 @@ it.each([
       panel_status: "リンク済み",
     },
     true,
+    false,
   ],
   [
     "停止ボタンは無いがパネルの帰属が不明",
@@ -47,6 +48,7 @@ it.each([
       panel_state: "unknown",
     },
     false,
+    false,
   ],
   [
     "停止ボタンは無いがパネルを読めない",
@@ -54,6 +56,7 @@ it.each([
     "owned",
     ["status", "cancel", "status", "cancel"],
     { state: "needs_input", stop_visible: false, busy: false, thread_open_items: 0 },
+    false,
     false,
   ],
   [
@@ -63,16 +66,46 @@ it.each([
     ["status", "cancel", "status", "cancel"],
     { state: "busy" },
     false,
+    false,
+  ],
+  [
+    "送信済みの停止はパネル表示名を返さない従来の照会でも確認できる",
+    "cancel",
+    "owned",
+    ["status", "archive"],
+    { state: "running", stop_visible: false, busy: false, thread_open_items: 0 },
+    true,
+    true,
+  ],
+  [
+    "送信済みでも帰属不明のパネルでは停止扱いにせず再送しない",
+    "cancel",
+    "owned",
+    ["status", "status"],
+    {
+      state: "running",
+      stop_visible: false,
+      busy: false,
+      thread_open_items: 0,
+      panel_state: "unknown",
+    },
+    false,
+    true,
   ],
 ] as const)(
   "%sの場合の Runner の操作",
-  async (_, control, recorded, expected, observed, terminal) => {
+  async (_, control, recorded, expected, observed, terminal, acknowledged) => {
     const task_id = "tsk_aaaaaaaaaaaaaaaa";
     const lease_id = "lse_aaaaaaaaaaaaaaaa";
     const target = "https://muse.ai/thread/owned";
     const request_id = "req-cancel-test";
     const ids = { lease_id, task_id };
-    const ref = { task_url: target, muse_control_host: "browser", runner_request_id: request_id };
+    const ref = {
+      task_url: target,
+      muse_control_host: "browser",
+      runner_request_id: request_id,
+      ...(acknowledged ? { cancel_requested: true } : {}),
+    };
     const row = {
       ...ids,
       kind: "muse",
