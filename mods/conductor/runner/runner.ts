@@ -53,13 +53,24 @@ export function createRunner(caps: Caps, hubUrl: string, host: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
   const warnSlowPoll = createPollTiming();
   const cancelAttempts = new Set<string>();
+  const contendedStops = new Map<string, number>();
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
     if (signal?.aborted) return;
     const beganAt = performance.now();
     const timing = { museReads: 0, museStatus: 0 };
     const outbox = openOutbox(hubUrl, host);
     try {
-      await runPass(caps, hubUrl, host, outbox, acceptNew, timing, cancelAttempts, signal);
+      await runPass(
+        caps,
+        hubUrl,
+        host,
+        outbox,
+        acceptNew,
+        timing,
+        cancelAttempts,
+        contendedStops,
+        signal,
+      );
     } finally {
       outbox.close();
       const now = performance.now();
@@ -76,9 +87,11 @@ async function runPass(
   acceptNew: () => boolean,
   timing: { museReads: number; museStatus: number },
   cancelAttempts: Set<string>,
+  contendedStops: Map<string, number>,
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
+  let contentionRetryUsed = false;
   const bindings = new Map(
     RUNNER_KINDS.flatMap((kind) => {
       const binding = runnerBinding(caps, kind);
@@ -280,14 +293,19 @@ async function runPass(
             },
           }
         : adapter;
-    async function requestCancel(label: string) {
-      const outcome = await requestThreadCancel(() => adapter.cancel(ctx), label);
+    async function requestCancel(label: string, shortProfileLock = false) {
+      contendedStops.delete(row.lease_id);
+      const outcome = await requestThreadCancel(
+        () => adapter.cancel(ctx, shortProfileLock ? { shortProfileLock } : undefined),
+        label,
+      );
       // A lost response may have followed the click. Do not resend once an
       // attempt may have clicked; keep the lease until observed stopped.
       if (outcome.requested) {
         cancelAttempts.add(row.lease_id);
         ref.cancel_requested = true;
       }
+      if (shortProfileLock && !outcome.requested) return;
       await report(row, "held", { external_ref: ref, reason: outcome.reason });
     }
     const locallyRequested = cancelAttempts.has(row.lease_id);
@@ -358,7 +376,22 @@ async function runPass(
         typeof status.panel_status === "string" &&
         status.panel_status !== "unknown" &&
         status.panel_status.trim().length > 0;
-      if (!ref.cancel_requested && !linkedMuseStop) return requestCancel(thread.label);
+      if (!ref.cancel_requested && !linkedMuseStop) {
+        if (
+          explicitMuse &&
+          status.state === "working" &&
+          status.observation_blocker === "muse_profile_lock"
+        ) {
+          const misses = Math.min(3, (contendedStops.get(row.lease_id) ?? 0) + 1);
+          contendedStops.set(row.lease_id, misses);
+          if (misses < 3 || contentionRetryUsed) return;
+          // At most one contended stop enters a bounded writer wait this pass.
+          // Its counter resets, so later pending stops get a turn on following passes.
+          contentionRetryUsed = true;
+          return requestCancel(thread.label, true);
+        }
+        return requestCancel(thread.label);
+      }
       // For a previously attempted stop, preserve the established confirmation
       // rule. Linked panel evidence is needed to omit the initial click only.
       if (!observedStop)
@@ -482,6 +515,7 @@ async function runPass(
     outbox.reconcile(owned);
     const active = new Set(owned.map((row) => row.lease_id));
     for (const id of cancelAttempts) if (!active.has(id)) cancelAttempts.delete(id);
+    for (const id of contendedStops.keys()) if (!active.has(id)) contendedStops.delete(id);
   }
   async function observe(row: Start) {
     try {

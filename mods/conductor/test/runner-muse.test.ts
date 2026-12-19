@@ -113,3 +113,14 @@ it("照会の時間切れを停止・アイドルの証拠に数えない", asyn
   expect(status).not.toHaveProperty("progress_observation");
   expect(museThreadControl(caps)?.stopped(status)).toBe(false);
 });
+
+it("明示したプロファイル競合だけを短い停止の未クリックとみなす", async () => {
+  const caps = controlReply({ state: "busy", busy_reason: "profile_lock" }, 1);
+  const adapter = createMuseAdapter(caps);
+  await expect(adapter.status(ctx)).resolves.toMatchObject({
+    observation_blocker: "muse_profile_lock",
+  });
+  await expect(adapter.cancel(ctx, { shortProfileLock: true })).resolves.toBe("not_clicked");
+  const unclassified = createMuseAdapter(controlReply({ state: "busy" }, 1));
+  await expect(unclassified.cancel(ctx, { shortProfileLock: true })).resolves.toBe("unconfirmed");
+});
