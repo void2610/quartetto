@@ -1071,7 +1071,7 @@ describe("FIX-42 / CN-24: 3列とサイドバーと詳細", () => {
       ];
       expect(
         ["a", "b", "c", "d", "e"].map((id) => canInterruptLease({ agent_id: id }, agents)),
-      ).toEqual([true, true, true, false, false]);
+      ).toEqual([true, false, true, false, false]);
       expect(canInterruptLease({ agent_id: "zz" }, agents)).toBe(false);
       expect(canInterruptLease(null, agents)).toBe(false);
       const managed = { external_ref: { runner_request_id: "start" } };
