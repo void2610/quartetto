@@ -346,8 +346,20 @@ async function runPass(
     }
     if (interrupt && !stopping && !instruction && status.state !== "finished") return;
     if (thread && cancelled && status.state !== "finished") {
-      if (!ref.cancel_requested) return requestCancel(thread.label);
-      if (!thread.control.stopped(status))
+      const explicitMuse = row.control === "cancel" && adapter.kind === "muse";
+      const observedStop = thread.control.stopped(status);
+      // Absence of a Stop button is not proof that Muse is idle. Its exact,
+      // matched thread must also have a readable, positively idle panel.
+      const linkedMuseStop =
+        explicitMuse &&
+        observedStop &&
+        status.state === "working" &&
+        status.panel_state !== "unknown" &&
+        typeof status.panel_status === "string" &&
+        status.panel_status !== "unknown" &&
+        status.panel_status.trim().length > 0;
+      if (!ref.cancel_requested && !linkedMuseStop) return requestCancel(thread.label);
+      if (explicitMuse ? !linkedMuseStop : !observedStop)
         return report(row, "held", {
           external_ref: ref,
           reason: `${thread.label} の停止を確認しています`,
