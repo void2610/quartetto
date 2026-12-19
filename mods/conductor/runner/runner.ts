@@ -359,7 +359,9 @@ async function runPass(
         status.panel_status !== "unknown" &&
         status.panel_status.trim().length > 0;
       if (!ref.cancel_requested && !linkedMuseStop) return requestCancel(thread.label);
-      if (explicitMuse ? !linkedMuseStop : !observedStop)
+      // For a previously attempted stop, preserve the established confirmation
+      // rule. Linked panel evidence is needed to omit the initial click only.
+      if (!observedStop)
         return report(row, "held", {
           external_ref: ref,
           reason: `${thread.label} の停止を確認しています`,
