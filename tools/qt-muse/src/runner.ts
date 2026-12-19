@@ -12,9 +12,17 @@ type Driver = Pick<DriverLike, "submit" | "status" | "reply" | "history" | "canc
 
 export const RUNNER_STATUS_BUDGET_MS = 25_000;
 
+export class MissingMuseReceiptError extends Error {}
+
 function load(path: string, { lease_id, task_id }: { lease_id: string; task_id: string }) {
-  if (!existsSync(path)) throw new Error("Muse の起動記録がありません");
-  const record = JSON.parse(readFileSync(path, "utf8"));
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    throw new MissingMuseReceiptError("Muse の起動記録がありません");
+  }
+  const record = JSON.parse(text);
   if (record?.lease_id !== lease_id || record.task_id !== task_id)
     throw new Error("Muse の起動記録と担当が一致しません");
   if (!isMuseThread(record.task_url))

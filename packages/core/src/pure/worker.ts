@@ -27,7 +27,7 @@ export type ExecStatus =
       last_activity_at?: string;
       /** The adapter positively verified an idle worker panel without an active command. */
       progress_observation?: "confirmed_idle";
-      observation_blocker?: "muse_profile_lock";
+      observation_blocker?: "muse_profile_lock" | "muse_launch_receipt_missing";
       published_artifacts?: PublishedArtifact[];
       /** Muse の停止ボタンが見えるか。読めなければ null (急かしの判断と記録に使う) */
       stop_visible?: boolean | null;

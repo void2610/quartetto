@@ -28,7 +28,11 @@ export async function observeRun(
   const raw = await adapter.status(ctx);
   const stale = () => options.stale?.(raw) === true;
   if (stale()) return null;
-  if (ctx.lease.status === "released" || options.cancelled)
+  if (
+    ctx.lease.status === "released" ||
+    options.cancelled ||
+    (raw.state === "working" && raw.observation_blocker === "muse_launch_receipt_missing")
+  )
     return { status: raw, stale, instruction: null, waiting: false };
   // 終了記録とプロセスの消滅には時差がある。前のプロセスが生きている間は再開も片付けもしない。
   const settling = options.running && raw.state !== "working";

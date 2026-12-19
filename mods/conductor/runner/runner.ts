@@ -332,6 +332,16 @@ async function runPass(
     );
     if (!run) return;
     const { status: observed, instruction } = run;
+    if (
+      observed.state === "working" &&
+      observed.observation_blocker === "muse_launch_receipt_missing"
+    )
+      // Owning a lease on this Runner is not proof that the controller ever
+      // recorded a thread. Do not dispatch a stop or release the lease.
+      return report(row, "held", {
+        external_ref: ref,
+        reason: "操作先で Muse の起動記録を確認できません",
+      });
     // A finished turn can be a request for input, not the end of the work.
     // Keep the same lease and session so a later instruction can resume it.
     const status =
