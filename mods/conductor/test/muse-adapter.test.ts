@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { parseQtReport } from "@quartetto/core/pure/report";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it } from "vitest";
 import { InstructionRejected } from "../src/adapters/instruction-error.js";
@@ -54,6 +55,24 @@ function fakeCaps(stdout: string | (() => string), seen?: string[][]): Caps {
 describe("muse アダプター (9.4, MU-04)", () => {
   beforeEach(() => {
     state.museDoneNoReport = {};
+  });
+
+  it("preserves an explicitly reported private text artifact through the qt-muse wire", async () => {
+    const text_artifact = "private Muse deliverable";
+    const report = {
+      lease_id: ctx.lease.id,
+      task_id: ctx.lease.task_id,
+      status: "done",
+      summary: "ready",
+      text_artifact,
+    };
+    const modelText = `\`\`\`qt-report\n${JSON.stringify(report)}\n\`\`\``;
+    // qt-muse's status wire uses the shared parser on the last model message.
+    const caps = fakeCaps(JSON.stringify({ state: "done", report: parseQtReport(modelText) }));
+    expect(await createMuseAdapter(caps).status(ctx)).toMatchObject({
+      state: "finished",
+      report: { text_artifact },
+    });
   });
 
   it("qt-muse は既定の30秒ではなく、操作の結果まで待てる時間で呼ぶ", async () => {

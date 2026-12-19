@@ -389,6 +389,21 @@ it("stores and returns one private plain-text artifact only for an exact owned t
   ).result.structuredContent;
   expect(JSON.stringify(metadata)).not.toContain(marker);
   expect(metadata).toMatchObject({ artifacts: [{ kind: "worker_text" }] });
+  const metadataOnly = (await tool("get_worker_run", { ...args, include_result_summary: false }))
+    .result.structuredContent;
+  expect(metadataOnly.result).not.toHaveProperty("summary");
+  expect(metadataOnly.result).not.toHaveProperty("text_artifact");
+  const persistedResult = await env.DB.prepare(
+    "SELECT result FROM worker_starts WHERE request_id=?",
+  )
+    .bind(key)
+    .first<string>("result");
+  expect(persistedResult).not.toContain("text_artifact");
+  expect(persistedResult).not.toContain("Actual text deliverable");
+  const eventRows = await env.DB.prepare("SELECT payload FROM events WHERE task_id=?")
+    .bind(claimed.task_id)
+    .all();
+  expect(JSON.stringify(eventRows)).not.toContain("Actual text deliverable");
   const artifacts = await call(`artifacts?task_id=${claimed.task_id}`);
   expect(artifacts.body.items).toHaveLength(1);
   expect(artifacts.body.items[0].data).toEqual({});
