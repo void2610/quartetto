@@ -883,12 +883,11 @@ async function claim(
   if (!project || project.status === "archived") return wait("project_archived");
   const requires = projectDefaultRequires(row.project_id, project.config);
   const hosts = await readyRunners(env, row.project_id);
-  const candidates = (await computeCandidates(db, requires, row.project_id, hosts)).filter(
-    (c) =>
-      c.kind === kind &&
-      runnerHostFor(hosts, c) === host &&
-      (!input.provider_id || c.provider_id === input.provider_id),
-  );
+  const candidates = await computeCandidates(db, requires, row.project_id, hosts, {
+    host,
+    kind,
+    providerId: input.provider_id,
+  });
   const candidate =
     candidates.find(
       (c) => c.available && (!sharesConductorPool(c) || !!input.claude_reason?.trim()),

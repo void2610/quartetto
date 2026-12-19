@@ -266,6 +266,7 @@ export async function computeCandidates(
   requires: string[],
   projectId: string,
   runners?: RunnerSelection,
+  claim?: { host: string; kind: string; providerId?: string },
 ): Promise<Candidate[]> {
   const tables = await loadPlacementTables(db);
   const candidates: Candidate[] = [];
@@ -282,7 +283,18 @@ export async function computeCandidates(
     placement: Placement,
     fixedReason: string | null,
   ) => {
-    if (runners && !runnerHostFor(runners, { host_id: placement.hostId, kind: agent.kind })) return;
+    const runner = runners
+      ? runnerHostFor(runners, { host_id: placement.hostId, kind: agent.kind })
+      : null;
+    if (runners && !runner) return;
+    // Compute lease capacity only for placements the requesting runner could claim.
+    if (
+      claim &&
+      (runner !== claim.host ||
+        agent.kind !== claim.kind ||
+        (claim.providerId && provider?.id !== claim.providerId))
+    )
+      return;
     options.push({ agent, provider, placement, fixedReason });
   };
   const build = (

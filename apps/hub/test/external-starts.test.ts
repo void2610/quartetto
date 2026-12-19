@@ -3,9 +3,11 @@ import { afterEach, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
 import { externalStartId } from "../src/external-clients.js";
+import { computeCandidates } from "../src/routes/leases.js";
 import { admitExternalStarts } from "../src/routes/starts.js";
+import { runnerHostFor } from "../src/runner-hosts.js";
 import { scheduled } from "../src/scheduled.js";
-import { applyMigrations } from "./read-cost.js";
+import { applyMigrations, recordReads } from "./read-cost.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
 const endpoint = "external/starts";
@@ -41,6 +43,36 @@ const inbox = (client: string, id: string) =>
 afterEach(() => {
   env.EXTERNAL_START_CLIENTS = undefined;
   env.EXTERNAL_START_CLIENTS_EPHEMERAL = undefined;
+});
+
+it("runner claims inspect only their own matching placements without changing candidate decisions", async () => {
+  const { db, records, reset } = recordReads(env.DB);
+  const runners = ["mac-a"];
+  const all = await computeCandidates(db, [], "game", runners);
+  const capacity = () => records.find((r) => r.sql.startsWith("WITH requested AS"));
+  const old = capacity();
+  expect(old).toBeDefined();
+  const expected = all.filter(
+    (c) =>
+      c.kind === "claude-api" &&
+      c.provider_id === "provider-a" &&
+      runnerHostFor(runners, c) === "mac-a",
+  );
+  expect(expected).toHaveLength(1);
+
+  reset();
+  const target = { host: "mac-a", kind: "claude-api", providerId: "provider-a" };
+  expect(await computeCandidates(db, [], "game", runners, target)).toEqual(expected);
+  const current = capacity();
+  expect(current).toBeDefined();
+  expect(JSON.parse(String(current?.binds[2]))).toHaveLength(1);
+  expect(current?.rowsRead ?? Number.POSITIVE_INFINITY).toBeLessThan(old?.rowsRead ?? 0);
+
+  reset();
+  expect(await computeCandidates(db, [], "game", runners, { ...target, host: "other" })).toEqual(
+    [],
+  );
+  expect(capacity()).toBeUndefined();
 });
 
 it("外部専用の鍵とプロジェクト・Worker・期限のみを認める。通常の受付は引き続き人間の発言を求める", async () => {
