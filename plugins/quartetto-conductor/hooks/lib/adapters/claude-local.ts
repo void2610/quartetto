@@ -31,7 +31,6 @@ import type { Caps } from "../caps.js";
 import { REMOTE_CONTROL_PIDS_SHELL, runShellOnHost } from "../host-shell.js";
 import { HubRequestError } from "../hub-client.js";
 import { unwrapToolResult } from "../tool-result.js";
-import { normalizeBucket } from "./claude-cloud.js";
 import { workerPluginDirArg, workerPluginDirOf, workerSettingsShell } from "./claude-settings.js";
 import {
   hostPlatformOf,
@@ -47,6 +46,7 @@ import {
   isSessionUnreachable,
   isWaitingOnPermission,
   lastResponseText,
+  normalizeBucket,
   pendingPermissionQuestion,
   publishedArtifacts,
   readEventPage,

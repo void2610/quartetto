@@ -8,7 +8,7 @@ Worker のもとになるものは「誰が考えて手を動かすか（エー�
 
 `packages/core/src/pure/agent-catalog.ts` の `AGENT_CATALOG` が設定の鍵、表示名、ロゴ、操作能力、使用量の測定先を定義する。上限時の引き継ぎ先は各環境の `operations.limit_handoffs` が決める。Hub の入力検査、Conductor が候補に付ける `operations`、Console が示す操作はこの定義を参照する。ホストとの組み合わせには登録ごとの `needs` と `abilities` を使う。提供元の URL とモデルだけが異なる API は同じ働き方の別の登録で表せる。
 
-起動や通信の実装は Conductor のアダプターに置く。新しい起動方式では定義とアダプターを登録する。Claude はホストの起動方式で local と cloud を選ぶため、両者の設定と操作の差を同じカタログに置く。
+起動や通信の実装は Conductor のアダプターに置く。新しい起動方式では定義とアダプターを登録する。旧Claudeクラウドは新規起動の対象外。過去のホスト・lease は履歴として保持する。現行のローカルClaude／Claude CLI は対象のまま。
 
 ## 表
 

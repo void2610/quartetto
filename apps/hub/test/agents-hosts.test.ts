@@ -334,6 +334,55 @@ describe("エージェントと台の登録と lease", () => {
     expect(fits.body.host_id).toBe("box");
   });
 
+  it("旧Claudeクラウドは候補と明示指定から外し、ローカルの台は使える", async () => {
+    expect(
+      await put("/v1/agents/test-legacy-claude", {
+        kind: "claude",
+        name: "Claude",
+        pool_id: null,
+        needs: ["tool:claude"],
+        abilities: ["test:legacy-claude"],
+        max_concurrency: null,
+        config: {},
+        enabled: true,
+        sort_order: 1000,
+      }),
+    ).toMatchObject({ status: 200 });
+    expect(
+      await put("/v1/hosts/test-legacy-container", {
+        name: "Old container",
+        start: "container",
+        max_concurrency: null,
+        one_lease_per_project: false,
+        access_policy: null,
+        config: { environment_id: "env_test" },
+        enabled: true,
+        sort_order: 1000,
+      }),
+    ).toMatchObject({ status: 200 });
+    try {
+      await env.DB.prepare("UPDATE hosts SET labels = ? WHERE id = ?")
+        .bind(JSON.stringify(["tool:claude"]), "test-legacy-container")
+        .run();
+      const sel = await req("/v1/candidates?project_id=game&requires=test:legacy-claude");
+      expect(sel.status).toBe(200);
+      expect(sel.body.candidates.map((c: Body) => c.host_id)).toContain("mac-a");
+      expect(sel.body.candidates.map((c: Body) => c.host_id)).not.toContain(
+        "test-legacy-container",
+      );
+      const acq = await post("/v1/leases", {
+        project_id: "game",
+        agent_id: "test-legacy-claude",
+        host_id: "test-legacy-container",
+        requires: [],
+      });
+      expect(acq).toMatchObject({ status: 409, body: { error: { code: "requirements_unmet" } } });
+    } finally {
+      await env.DB.prepare("DELETE FROM hosts WHERE id = 'test-legacy-container'").run();
+      await env.DB.prepare("DELETE FROM agents WHERE id = 'test-legacy-claude'").run();
+    }
+  });
+
   it("host_id だけを渡したら断る", async () => {
     const res = await post("/v1/leases", { project_id: "game", host_id: "mac-a", requires: [] });
     expect(res.status).toBe(400);

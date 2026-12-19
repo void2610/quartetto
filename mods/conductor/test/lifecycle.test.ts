@@ -211,12 +211,7 @@ describe("組み込みの段", () => {
       "recording",
     ]);
     expect(names("antigravity")).not.toContain("worker-plugin");
-    expect(names("claude-cloud")).toEqual([
-      "symptom-acceptance",
-      "claude-session",
-      "progress-artifact",
-      "recording",
-    ]);
+    expect(names("claude-cloud")).toEqual(["symptom-acceptance", "progress-artifact", "recording"]);
   });
 });
 
@@ -225,7 +220,7 @@ it("同じ Claude エージェントでもコンテナでは台の作業フォ�
   ctx.agent = { id: "agent-a", kind: "claude" };
   ctx.host = { id: "host-a", start: "container", access_policy: null };
   const names = () => LIFECYCLE_STEPS.filter((s) => s.appliesTo(ctx)).map((s) => s.name);
-  expect(names()).toContain("claude-session");
+  expect(names()).not.toContain("claude-session");
   expect(names()).not.toContain("served-folder");
   ctx.host.start = "relay";
   ctx.host.config = { platform: "darwin" };

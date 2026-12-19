@@ -192,7 +192,12 @@ function fitHosts(
     return hosts.filter((h) => ids.has(h.id));
   }
   const needs = provider ? [...agent.needs, providerKeyLabel(provider.api_key_file)] : agent.needs;
-  return enabled.filter((h) => agentFitsHost({ needs }, h));
+  // 旧Claudeクラウドは終了済み。履歴の読み取りは残すが、新規候補・明示指定は通さない。
+  return enabled.filter(
+    (h) =>
+      resolveAdapterKind(agent.kind, agent.kind, h.start) !== "claude-cloud" &&
+      agentFitsHost({ needs }, h),
+  );
 }
 
 interface Placement {

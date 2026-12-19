@@ -232,7 +232,7 @@ Conductor のセッションは変えず、同じセッションのまま会話�
 
 Conductor は呼び出しのたびに、道具の説明・スキルの一覧・接続の一覧を含む文脈の全部を読み直します。使用量は「文脈の大きさ × 呼び出しの回数」で決まるので、使わないものは quartetto の `.claude/settings.json` で外します。同じリポジトリで動く quartetto の Worker にも効き、Conductor の稼働ホストと Windows ホストのどちらの Conductor にも効きます。
 
-- `permissions.deny` で、Conductor も Worker も使わない道具を道具の一覧から外す。Workflow・ScheduleWakeup・AskUserQuestion・SendUserFile・ReportFindings・ListAgents と、claude-code-remote の環境・リポジトリ・予定のタスク作成など18個。mod の claude-cloud アダプターと organizer が `$.tool.call` で使う create_session・get_session・list_events・interrupt_session・send_message・archive_session と、Conductor が使う send_later・予定のタスクの一覧と更新は外さない。
+- `permissions.deny` で、Conductor も Worker も使わない道具を道具の一覧から外す。Workflow・ScheduleWakeup・AskUserQuestion・SendUserFile・ReportFindings・ListAgents と、claude-code-remote の環境・リポジトリ・予定のタスク作成など18個。現行のローカル連携と organizer が `$.tool.call` で使う create_session・get_session・list_events・interrupt_session・send_message・archive_session と、Conductor が使う send_later・予定のタスクの一覧と更新は外さない。
 - `disableClaudeAiConnectors` で claude.ai の接続（Gmail・Google Drive・Notion など）を読み込まない。
 - `enabledPlugins` で learning-output-style・akaridou・statusline・warp・LSP のプラグインを止める。learning-output-style は Insight の囲みも書かせるため、出力も増やす。
 - `skillOverrides` で、commit・push・artifact の作り方・plugin-authoring など Quartetto の作業に要るもの以外のスキルを一覧から外す。
@@ -307,7 +307,7 @@ Quartetto 自身の改善だけは自律的に始められる。他のプロジ�
 
 ## Worker のモデル
 
-- `qt_exec_start` の `work_kind` が code（既定）なら Sonnet、research・docs なら Opus で Worker が動き、`model`（別名 sonnet / opus）を渡せばそれが優先される。claude-cloud は `create_session` の model、claude-local は lease ごとの settings の `model` で渡り、選んだモデルは lease の `external_ref.model` に残る。
+- `qt_exec_start` の `work_kind` が code（既定）なら Sonnet、research・docs なら Opus で Worker が動き、`model`（別名 sonnet / opus）を渡せばそれが優先される。claude-local は lease ごとの settings の `model` で渡り、選んだモデルは lease の `external_ref.model` に残る。
 
 ## Worker の起動のやり直し
 
