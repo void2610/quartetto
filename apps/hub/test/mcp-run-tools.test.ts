@@ -217,6 +217,74 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
   ).toBe("stale_base");
 });
 
+it("returns only the opted-in exact finished Worker summary to the owning client", async () => {
+  const args = { ...target, request_id: "report-summary" };
+  const read = { ...args, include_result_summary: true };
+  expect(
+    (await tool("submit_worker_start", { ...input, ...args, kind: "codex" })).error,
+  ).toBeUndefined();
+  await call(`${runner}poll`, undefined, "relay");
+  const key = await externalStartId("client", args.request_id);
+  expect((await call(`${runner}${key}/claim`, {}, "relay")).body.start.status).toBe("starting");
+  const claimed = (await tool("get_worker_run", read)).result.structuredContent;
+  expect(claimed.result).not.toHaveProperty("summary");
+
+  const summary = `RESULT-SMOKE ${"🍎".repeat(1100)}`;
+  const report = {
+    lease_id: claimed.lease_id,
+    task_id: claimed.task_id,
+    status: "done",
+    summary,
+    questions: ["private question"],
+    artifacts: [{ kind: "doc", ref: "/private/report" }],
+    pr: "private PR",
+    branch: "private branch",
+    internal: "private internal",
+  };
+  expect(
+    (
+      await call(
+        `${runner}${key}/report`,
+        {
+          lease_id: claimed.lease_id,
+          version: claimed.version,
+          status: "finished",
+          result: report,
+        },
+        "relay",
+      )
+    ).status,
+  ).toBe(200);
+  const normal = (await tool("get_worker_run", args)).result.structuredContent;
+  expect(normal).toMatchObject({ status: "finished", result: { report_status: "done" } });
+  expect(normal.result).not.toHaveProperty("summary");
+  const withSummary = (await tool("get_worker_run", read)).result.structuredContent;
+  expect(withSummary).toEqual({
+    ...normal,
+    result: {
+      ...(normal.result as object),
+      summary: Array.from(summary).slice(0, 1000).join(""),
+      summary_source: "untrusted_worker_report",
+      summary_truncated: true,
+    },
+  });
+  expect((await tool("get_worker_run", read, foreign)).error?.data?.code).toBe("not_found");
+  expect((await tool("get_worker_run", read, observer)).error?.data?.code).toBe("forbidden");
+  expect((await tool("get_worker_run", { ...read, project_id: "game" })).error?.data?.code).toBe(
+    "not_found",
+  );
+
+  // Even an invalid historical report in an owned worker row cannot expose text.
+  await env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
+    .bind(JSON.stringify({ ...report, task_id: "tsk_0000000000000001" }), key)
+    .run();
+  expect((await tool("get_worker_run", read)).result.structuredContent).toEqual(normal);
+  await env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
+    .bind(JSON.stringify({ ...report, artifacts: 123 }), key)
+    .run();
+  expect((await tool("get_worker_run", read)).result.structuredContent).toEqual(normal);
+});
+
 it("leaves a pre-existing REST submission unowned by lifecycle tools even after a matching retry", async () => {
   const args = { ...target, request_id: "rest-lifecycle" };
   const brief = { ...input, ...args, kind: "codex" };
