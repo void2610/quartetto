@@ -2,9 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMuseThread } from "@quartetto/core/pure/muse-run";
+import { errors } from "playwright-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { LockTimeoutError, acquireLock } from "../src/lock.js";
 import {
+  RUNNER_STATUS_BUDGET_MS,
   permissionDigest,
   permissionMismatch,
   runMuseDecision,
@@ -54,7 +56,7 @@ it("起動応答を取り直しても同じサイドチャットを返し本文�
     "--identity-token",
     "repo",
   ]);
-  expect(driver.status).toHaveBeenCalledWith(url, owner, ["repo"]);
+  expect(driver.status).toHaveBeenCalledWith(url, owner, ["repo"], RUNNER_STATUS_BUDGET_MS);
   await run(["reply", "--task", url, "--text", "別の条件"]);
   expect(driver.reply).toHaveBeenCalledWith(url, "別の条件");
   for (const action of ["history", "cancel", "archive"] as const) {
@@ -185,4 +187,35 @@ it("既存のブラウザ操作を止めず、Runner の照会だけを速く使
     vi.useRealTimers();
     lock.release();
   }
+});
+
+it("状態の時間切れが停止済みを意味せず、ブラウザ処理が戻るまでロックを離さない", async () => {
+  const { dir, driver, run } = setup();
+  await run(["submit", "--goal", goal]);
+  const path = join(dir, "profile.lock");
+  let finish!: () => void;
+  const closing = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  driver.status.mockImplementationOnce(async () => {
+    entered();
+    await closing;
+    throw new errors.TimeoutError("navigation timed out");
+  });
+  const args = ["status", "--task", url, "--lease-id", owner.lease_id, "--task-id", owner.task_id];
+  const running = runMuseRequest(driver, JSON.stringify({ ...owner, args }), dir, path);
+  try {
+    await started;
+    await expect(acquireLock(path, { timeoutMs: 0 })).rejects.toBeInstanceOf(LockTimeoutError);
+    expect(driver.cancel).not.toHaveBeenCalled();
+  } finally {
+    finish();
+  }
+  await expect(running).resolves.toEqual({ state: "busy", observation_timed_out: true });
+  const next = await acquireLock(path, { timeoutMs: 0 });
+  next.release();
 });

@@ -10,7 +10,7 @@ import {
   pressedPermissionApproval,
 } from "@quartetto/core/pure/permission-approval";
 import { type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
-import { type BrowserContext, type Locator, type Page, chromium } from "playwright-core";
+import { type BrowserContext, type Locator, type Page, chromium, errors } from "playwright-core";
 import { type ApiResult, callMuseApi } from "./api.js";
 import { type ApproveButtonCandidate, manualApproveCandidates } from "./approve-choice.js";
 import {
@@ -349,26 +349,35 @@ async function readPanelItemDetails(
   parsed: { index: number; item: PanelItem | null }[],
   activeLimit: number,
   includeDone = false,
+  remaining?: () => number,
 ): Promise<{ index: number; title: string; lines: string[] }[]> {
   const active: { index: number; title: string; lines: string[] }[] = [];
   for (const { index, item } of parsed) {
     if (!item || (!includeDone && item.done) || active.length >= activeLimit) continue;
+    if (remaining && remaining() < 3_000) break;
     const button = page
       .locator(SELECTORS.statusPanelCss)
       .first()
       .locator(SELECTORS.activityItemCss)
       .nth(index);
-    await button.click();
+    await button.click(remaining ? { timeout: Math.min(3_000, remaining()) } : undefined);
+    const timeout = () => (remaining ? Math.max(1, Math.min(5_000, remaining())) : 5_000);
     const dialog = page.locator(SELECTORS.dialogCss).first();
     const opened = await dialog
-      .waitFor({ timeout: 5_000 })
+      .waitFor({ timeout: timeout() })
       .then(() => true)
       .catch(() => false);
-    let text = opened ? await dialog.innerText() : "";
+    let text = opened ? await dialog.innerText(remaining ? { timeout: timeout() } : undefined) : "";
     // 詳細は開いてから読み込まれる (実測で 1〜3 秒)
-    for (let i = 0; i < 20 && SELECTORS.loadingTextParts.some((p) => text.includes(p)); i++) {
+    for (
+      let i = 0;
+      i < 20 &&
+      (!remaining || remaining() >= 500) &&
+      SELECTORS.loadingTextParts.some((p) => text.includes(p));
+      i++
+    ) {
       await page.waitForTimeout(500);
-      text = await dialog.innerText();
+      text = await dialog.innerText(remaining ? { timeout: timeout() } : undefined);
     }
     const all = text
       .split("\n")
@@ -378,7 +387,7 @@ async function readPanelItemDetails(
     const lines = all.length > 63 ? [...all.slice(0, 3), "…", ...all.slice(-60)] : all;
     active.push({ index, title: item.title, lines });
     await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
+    await dialog.waitFor({ state: "hidden", timeout: timeout() }).catch(() => {});
   }
   return active;
 }
@@ -388,11 +397,14 @@ async function readActiveItems(
   page: Page,
   parsed: { index: number; item: PanelItem | null }[],
   activeLimit: number,
+  remaining?: () => number,
 ): Promise<PanelActive[]> {
-  return (await readPanelItemDetails(page, parsed, activeLimit)).map(({ title, lines }) => ({
-    title,
-    lines,
-  }));
+  return (await readPanelItemDetails(page, parsed, activeLimit, false, remaining)).map(
+    ({ title, lines }) => ({
+      title,
+      lines,
+    }),
+  );
 }
 
 async function buttonByNames(page: Page, names: readonly string[]): Promise<Locator | null> {
@@ -845,15 +857,20 @@ async function collectUi(page: Page, scopeCss?: string): Promise<CollectedUi> {
 export class MuseDriver {
   private context: BrowserContext | null = null;
 
-  async open(): Promise<Page> {
+  async open(timeout?: number): Promise<Page> {
     // MU-01: launchPersistentContext でプロファイルを保持。FIX-31: 既定は headless
     this.context = await chromium.launchPersistentContext(PROFILE_DIR, {
       ...resolveBrowser(),
       headless: resolveHeadless(),
       acceptDownloads: true,
+      ...(timeout === undefined ? {} : { timeout }),
     });
-    const page = this.context.pages()[0] ?? (await this.context.newPage());
-    return page;
+    try {
+      return this.context.pages()[0] ?? (await this.context.newPage());
+    } catch (error) {
+      await this.close();
+      throw error;
+    }
   }
 
   async close(): Promise<void> {
@@ -991,10 +1008,19 @@ export class MuseDriver {
     taskUrl: string,
     owner?: QtReportOwner,
     identityTokens: readonly string[] = [],
+    budgetMs?: number,
   ): Promise<MuseStatus> {
-    const page = await this.open();
+    const started = Date.now();
+    const remaining = () =>
+      Math.max(0, (budgetMs ?? Number.POSITIVE_INFINITY) - (Date.now() - started));
+    const limited = budgetMs !== undefined;
+    const page = await this.open(limited ? Math.max(1, Math.min(12_000, remaining())) : undefined);
     try {
-      await page.goto(taskUrl, { waitUntil: "domcontentloaded" });
+      if (limited) page.setDefaultTimeout(3_000);
+      await page.goto(taskUrl, {
+        waitUntil: "domcontentloaded",
+        ...(limited ? { timeout: Math.max(1, Math.min(12_000, remaining())) } : {}),
+      });
       await page.waitForTimeout(3_000);
       // 発言の読み取りは history と同じ読み手を通す。吹き出しの innerText を直接取ると、
       // 画面の外へ出たコードの枠 (qt-report の JSON) が抜ける (readRawWindow の注記)
@@ -1030,7 +1056,17 @@ export class MuseDriver {
       // 確定できない項目を押して他のスレッドのコマンドを返す事故 (2026-11-30) を防ぐ
       let panelRaw = await readPanelRaw(page).catch(() => null);
       // 活動の一覧は VM への接続のあとに読み込まれる (panel と同じ)。報告が出ていなければ待って読む
-      for (let i = 0; i < 10 && !hasReport && panelRaw && panelRaw.items.length === 0; i++) {
+      const normalPanelWaits = 10;
+      let panelWaits = 0;
+      for (
+        ;
+        panelWaits < (limited && stop !== null ? 2 : normalPanelWaits) &&
+        remaining() >= 2_000 &&
+        !hasReport &&
+        panelRaw &&
+        panelRaw.items.length === 0;
+        panelWaits++
+      ) {
         await page.waitForTimeout(2_000);
         panelRaw = await readPanelRaw(page).catch(() => null);
       }
@@ -1059,7 +1095,13 @@ export class MuseDriver {
           const index = panelItems.indexOf(item);
           return index >= 0 ? [{ index, item: parsePanelItem(item) }] : [];
         });
-        const details = await readPanelItemDetails(page, candidates, 3, true).catch(() => []);
+        const details = await readPanelItemDetails(
+          page,
+          candidates,
+          3,
+          true,
+          limited ? remaining : undefined,
+        ).catch(() => []);
         for (const detail of details) {
           detailLinesByIndex.set(detail.index, detail.lines);
           const raw = panelItems[detail.index];
@@ -1126,7 +1168,8 @@ export class MuseDriver {
         isPanelBusy(effectivePanelStatus);
       for (
         let i = 0;
-        i < PERMISSION_CARD_APPEAR_ATTEMPTS &&
+        i < (limited ? 3 : PERMISSION_CARD_APPEAR_ATTEMPTS) &&
+        remaining() >= PERMISSION_CARD_GONE_INTERVAL_MS &&
         !classified.ownCardText &&
         approvalSignal &&
         !hasReport;
@@ -1169,7 +1212,9 @@ export class MuseDriver {
         firstOpen && !hasReport ? detailLinesByIndex.get(firstOpen.index) : undefined;
       const active =
         firstOpen && !hasReport && knownDetail === undefined
-          ? await readActiveItems(page, parsedPanel, 1).catch(() => [] as PanelActive[])
+          ? await readActiveItems(page, parsedPanel, 1, limited ? remaining : undefined).catch(
+              () => [] as PanelActive[],
+            )
           : [];
       const rawActiveLines = knownDetail ?? active.flatMap((a) => a.lines);
       // 詳細で初めて別タスクの印が出ることがあるため、経過として返す前にも確かめる
@@ -1177,16 +1222,16 @@ export class MuseDriver {
         ? []
         : rawActiveLines;
       const matchedItems = parsedPanel.filter((p) => p.item);
+      const panelStillLoading =
+        limited && !hasReport && panelRaw?.items.length === 0 && panelWaits < normalPanelWaits;
       const threadOpenItems =
-        !panelRaw || (panelRaw.items.length > 0 && matchedItems.length === 0)
+        !panelRaw || panelStillLoading || (panelRaw.items.length > 0 && matchedItems.length === 0)
           ? null
           : matchedItems.filter((p) => !p.item?.done).length;
-      // 照合できた未完了項目がある間は、送った文がまだ会話に入らなくても消えたとみなさない
-      const queuedLost = settleQueuedReplies(
-        taskUrl,
-        window,
-        stop !== null || (threadOpenItems ?? 0) >= 1,
-      );
+      // 照合できた未完了項目がある間や描画待ちの打ち切りでは、文が消えたとみなさない
+      const queuedLost = panelStillLoading
+        ? []
+        : settleQueuedReplies(taskUrl, window, stop !== null || (threadOpenItems ?? 0) >= 1);
       // 別のサイドチャットの走査は、状態の取り出しのたびにはしない。
       // 作業中の信号があるのにカードが見えず、最後の発言と表示が5分以上
       // 変わっていないときだけ、30秒を上限に走査する。同じ lease で一度
@@ -1257,9 +1302,12 @@ export class MuseDriver {
           };
         }
       };
-      if (scanDecision.cached) {
+      // Reserve the scanner's navigation-back allowance; if there isn't
+      // enough time to look, do not record a completed scan or reuse a card.
+      const scanBudget = Math.min(SIDE_CHAT_SCAN_TIMEOUT_MS, remaining() - 5_000);
+      if (scanDecision.cached && scanBudget >= 3_000) {
         // 指紋にサイドチャットの中身が入らないため、控えの本文とボタンをそのチャットだけで確かめ直す
-        const deadline = Date.now() + SIDE_CHAT_SCAN_TIMEOUT_MS;
+        const deadline = Date.now() + scanBudget;
         const rechecked = await this.recheckCachedThread(
           page,
           taskUrl,
@@ -1286,9 +1334,9 @@ export class MuseDriver {
             found: null,
           });
         }
-      } else if (scanDecision.scan) {
-        await runSideChatScan(SIDE_CHAT_SCAN_TIMEOUT_MS);
-      } else {
+      } else if (scanDecision.scan && scanBudget >= 3_000) {
+        await runSideChatScan(scanBudget);
+      } else if (!scanDecision.cached && !scanDecision.scan) {
         writeSideChatScanRecord(scanKey, scanDecision.record);
       }
       const obs: RawObservation = {
@@ -1311,7 +1359,7 @@ export class MuseDriver {
       };
       return toMuseStatus(obs);
     } catch (err) {
-      if (err instanceof DriverError) throw err;
+      if (err instanceof DriverError || (limited && err instanceof errors.TimeoutError)) throw err;
       const diagnostics = await saveDiagnostics(page, "status");
       throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
     } finally {
