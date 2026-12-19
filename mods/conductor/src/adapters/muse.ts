@@ -511,9 +511,10 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           note: out.observation_timed_out
             ? "qt-muse の照会が時間切れで、今回は状態を読めませんでした"
             : "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
-          ...(out.busy_reason === "profile_lock"
-            ? { observation_blocker: "muse_profile_lock" as const }
-            : {}),
+          observation_blocker:
+            out.busy_reason === "profile_lock"
+              ? "muse_profile_lock"
+              : "muse_observation_unconfirmed",
           stop_visible: null,
           busy: null,
           panel_status: null,

@@ -430,6 +430,21 @@ async function runPass(
       });
     if (!cancelled && !row.control && row.result?.instruction && row.external_ref?.pid === ref.pid)
       return;
+    // An unread sample is not evidence that a positively observed input
+    // request was cleared. There is no active idle series while input-held.
+    // Actual instruction outcomes and control have already been handled above.
+    if (
+      thread &&
+      adapter.kind === "muse" &&
+      !cancelled &&
+      !row.control &&
+      row.status === "held" &&
+      row.result?.state === "needs_input" &&
+      status.state === "working" &&
+      (status.observation_blocker === "muse_profile_lock" ||
+        status.observation_blocker === "muse_observation_unconfirmed")
+    )
+      return;
     if (exit === null || (thread && !cancelled && status.state === "working")) {
       const activity = leaseActivityFor(
         status,
