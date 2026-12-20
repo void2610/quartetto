@@ -51,6 +51,10 @@ import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
 const CLAIM_LIMIT = 8;
+const queueTimestamp = z.string().datetime({ precision: 3 });
+const queueCursor = z
+  .tuple([queueTimestamp, queueTimestamp, id])
+  .refine(([through, after]) => after <= through);
 const claimBatch = z.object({ keys: z.array(id).min(1).max(CLAIM_LIMIT) }).strict();
 const request = workerBriefSchema
   .pick({ goal: true, acceptance: true, claude_reason: true })
@@ -1279,18 +1283,49 @@ export function startRoutes() {
       )
       .bind(c.req.param("host"), Number(assigned), DEFAULT_RUNNER_KIND, kinds)
       .all<Row>();
+    const paged = c.req.query("queue_page") === "1";
+    const rawCursor = paged ? c.req.query("queue_cursor") : undefined;
+    let cursor: z.infer<typeof queueCursor> | undefined;
+    if (rawCursor !== undefined) {
+      const parsed = queueCursor.safeParse(rawCursor.length <= 146 ? rawCursor.split(",") : null);
+      if (!parsed.success)
+        throw new ApiError("validation_failed", "Runner queue cursor is invalid");
+      cursor = parsed.data;
+    }
+    // Bound each sweep to the original snapshot time so later arrivals cannot prevent wrapping.
+    const through = cursor?.[0] ?? now();
+    const window = paged ? " AND updated_at<=? " : "";
+    const after = cursor ? " AND (updated_at,request_id)>(?,?) " : "";
     const queued = await db
       .prepare(
-        `SELECT request_id FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?)
-          AND ((?=1 AND host_id IS NOT NULL) OR ${supportedSql}) ORDER BY updated_at,request_id LIMIT ${CLAIM_LIMIT}`,
+        `SELECT request_id,updated_at FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?)
+          AND ((?=1 AND host_id IS NOT NULL) OR ${supportedSql}) ${window} ${after}
+          ORDER BY updated_at,request_id LIMIT ${paged ? CLAIM_LIMIT + 1 : CLAIM_LIMIT}`,
       )
-      .bind(c.req.param("host"), Number(assigned), DEFAULT_RUNNER_KIND, kinds)
-      .all<{ request_id: string }>();
+      .bind(
+        c.req.param("host"),
+        Number(assigned),
+        DEFAULT_RUNNER_KIND,
+        kinds,
+        ...(paged ? [through] : []),
+        ...(cursor ? [cursor[1], cursor[2]] : []),
+      )
+      .all<{ request_id: string; updated_at: string }>();
+    const page = queued.results.slice(0, CLAIM_LIMIT);
+    const last = page.at(-1);
     return c.json({
       ...(assigned ? { all_assigned: true } : {}),
       owned: owned.results.map(view),
-      queued: queued.results.map((r) => r.request_id),
+      queued: page.map((r) => r.request_id),
       claim_batch: true,
+      ...(paged
+        ? {
+            queue_cursor_next:
+              last && queued.results.length > CLAIM_LIMIT
+                ? [through, last.updated_at, last.request_id].join(",")
+                : null,
+          }
+        : {}),
     });
   });
   app.post(

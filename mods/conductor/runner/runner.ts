@@ -54,6 +54,7 @@ export function createRunner(caps: Caps, hubUrl: string, host: string) {
   const warnSlowPoll = createPollTiming();
   const cancelAttempts = new Set<string>();
   const contendedStops = new Map<string, number>();
+  const queue: { cursor?: string } = {};
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
     if (signal?.aborted) return;
     const beganAt = performance.now();
@@ -69,6 +70,7 @@ export function createRunner(caps: Caps, hubUrl: string, host: string) {
         timing,
         cancelAttempts,
         contendedStops,
+        queue,
         signal,
       );
     } finally {
@@ -88,6 +90,7 @@ async function runPass(
   timing: { museReads: number; museStatus: number },
   cancelAttempts: Set<string>,
   contendedStops: Map<string, number>,
+  queue: { cursor?: string },
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
@@ -528,19 +531,25 @@ async function runPass(
             : status.state;
     return report(row, "failed", { ...details, reason: reason || `exit ${exit}` });
   }
-  const { owned, queued, all_assigned, claim_batch } = (await hubGet(
+  const cursor = queue.cursor;
+  // A lost poll or uncertain claim cannot advance past this page.
+  queue.cursor = undefined;
+  const { owned, queued, all_assigned, claim_batch, queue_cursor_next } = (await hubGet(
     caps.fetch,
     hubUrl,
     `${path}/poll`,
     {
       kinds,
       assigned: "all",
+      queue_page: "1",
+      ...(cursor ? { queue_cursor: cursor } : {}),
     },
   )) as {
     owned: Start[];
     queued: string[];
     all_assigned?: boolean;
     claim_batch?: boolean;
+    queue_cursor_next?: string | null;
   };
   if (all_assigned) {
     outbox.reconcile(owned);
@@ -579,6 +588,7 @@ async function runPass(
   const uniqueQueue = [...new Set(queued)];
   let examinedThrough = 0;
   let batchOutcomeUnknown = false;
+  let claimGranted = false;
   async function claim(key: string) {
     try {
       if (claim_batch === true) {
@@ -600,7 +610,10 @@ async function runPass(
           throw new Error("Runner claim batch returned an invalid result");
         }
         examinedThrough = at + examined;
-        if (row) await start(row);
+        if (row) {
+          claimGranted = true;
+          await start(row);
+        }
         return;
       }
       const { start: row } = (await hubPost(
@@ -628,4 +641,14 @@ async function runPass(
     canClaim: acceptNew,
     signal,
   });
+  if (
+    claim_batch === true &&
+    !signal?.aborted &&
+    !claimGranted &&
+    !batchOutcomeUnknown &&
+    uniqueQueue.length > 0 &&
+    examinedThrough === uniqueQueue.length &&
+    typeof queue_cursor_next === "string"
+  )
+    queue.cursor = queue_cursor_next;
 }
