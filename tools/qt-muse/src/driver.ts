@@ -79,6 +79,7 @@ import {
 } from "./sent-at.js";
 import {
   type ApprovalSurface,
+  DENY_BUTTON_PARTS,
   type MuseStatus,
   type PermissionNameSets,
   type RawObservation,
@@ -1949,7 +1950,7 @@ export class MuseDriver {
   /** 要素として読めない画面のための迂回路: 許可しないボタンの祖先のうち対を含む最小の要素の文 */
   private async permissionCardFallbackText(page: Page): Promise<string | null> {
     let denyButton: Locator | null = null;
-    for (const part of SELECTORS.denyNameParts) {
+    for (const part of DENY_BUTTON_PARTS) {
       denyButton = await findButtonInConversation(page, part);
       if (denyButton) break;
     }
@@ -2018,6 +2019,7 @@ export class MuseDriver {
     page: Page,
     names: PermissionNameSets,
     candidatesForCard: (cardText: string) => readonly ApproveButtonCandidate[],
+    restrictToCard = false,
   ): Promise<PermissionPressTarget> {
     const entries = await this.approvalSurfaceEntries(page);
     let surfaces = entries.map((entry) => entry.surface);
@@ -2035,7 +2037,7 @@ export class MuseDriver {
     const entry = entries[decision.surfaceIndex];
     let button = entry ? await this.findPermissionButtonInCard(entry.card, candidates) : null;
     // ほかのカードがあるときは会話全体から拾うとそちらのボタンを押しかねないため、自分のカードの中だけに限る
-    if (!button && !classified.otherCardText) {
+    if (!button && !classified.otherCardText && !(restrictToCard && entry)) {
       for (const { part, exact } of candidates) {
         button = await findButtonInConversation(page, part, exact);
         if (button) break;
@@ -2055,13 +2057,15 @@ export class MuseDriver {
   ): Promise<boolean> {
     if (remaining() < 3000) return false;
     try {
-      const target = await this.permissionPressTarget(page, names, () => bypassCandidates);
+      const url = page.url();
+      const target = await this.permissionPressTarget(page, names, () => bypassCandidates, true);
       if (target.kind !== "press" || target.cardText !== expected) return false;
       // Locator の再解決で差し替わった別のボタンを押さない。
       const button = await target.button.elementHandle({ timeout: 1000 });
       if (
         !button ||
         (await this.ownPermissionCardText(page, names)) !== expected ||
+        page.url() !== url ||
         remaining() < 2000
       )
         return false;

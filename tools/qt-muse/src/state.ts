@@ -63,6 +63,8 @@ export const DENY_BUTTON_PARTS: readonly string[] = [
   "拒否する",
   "Don't allow",
   "Don’t allow",
+  "Don’t Allow",
+  "Don't Allow",
   "Deny",
   "Reject",
 ];

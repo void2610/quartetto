@@ -11,11 +11,19 @@ export interface ApproveButtonCandidate {
 export const bypassCandidates: readonly ApproveButtonCandidate[] = [
   ...SELECTORS.approvalSiteExactNames,
   "常に許可",
+  "常に許可する",
+  "このサイトで常に許可する",
   "Always allow on this site",
   "Always allow",
+  "Always Allow",
+  "Allow always",
   "Allow for this task",
+  "Allow this task",
+  "このタスクに許可する",
   ...SELECTORS.approvalNameParts,
   ...SELECTORS.approvalExactNames,
+  "今回のみ許可",
+  "Allow Once",
   "Approve",
 ].map((part) => ({ part, exact: true }));
 
