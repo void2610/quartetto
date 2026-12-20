@@ -10,6 +10,7 @@ import {
   museHostOf,
   museOrganizerRedeemBrief,
   musePanelIdentityTokens,
+  runQtMuse,
   sshHost,
 } from "../src/adapters/muse.js";
 import { workDirShell } from "../src/adapters/workspace.js";
@@ -848,4 +849,36 @@ describe("Muse の ssh_host に既定 (mac-a) を補わない", () => {
     );
     expect(museHostOf({ items: [] }, { items: [] })).toBeNull();
   });
+});
+
+it("古い操作先が追加フラグを拒むと元の読み取りだけを使う", async () => {
+  const seen: string[][] = [];
+  const owner = {
+    ...ctx,
+    lease: { ...ctx.lease, external_ref: { runner_request_id: "example" } },
+    agent: { id: "muse", kind: "muse", config: { control_host: "controller" } },
+  } as LeaseWithContext;
+  const caps = {
+    museControl: {
+      host: "controller",
+      run: async ({ args }: { args: string[] }) => {
+        seen.push(args);
+        const oldReject = args.at(-1) === "--short-profile-lock";
+        return {
+          stdout: JSON.stringify(
+            oldReject
+              ? { state: "failed", error: "Runner が依頼できない Muse 操作です" }
+              : { state: "running" },
+          ),
+          stderr: "",
+          exitCode: oldReject ? 1 : 0,
+        };
+      },
+    },
+  } as unknown as Caps;
+  const status = ["status", "--task", "https://muse.ai/thread/example"];
+  await expect(runQtMuse(caps, owner, [...status, "--short-profile-lock"])).resolves.toMatchObject({
+    state: "running",
+  });
+  expect(seen).toEqual([[...status, "--short-profile-lock"], status]);
 });

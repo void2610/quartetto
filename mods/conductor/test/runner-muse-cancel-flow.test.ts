@@ -197,6 +197,9 @@ it.each([
     );
     await runner();
     if (!terminal) await runner();
+    const firstStatus = run.mock.calls.find(([request]) => request.args[0] === "status");
+    if (firstStatus)
+      expect(firstStatus[0].args.includes("--short-profile-lock")).toBe(acknowledged);
     if (observed && "busy_reason" in observed) {
       expect(reports).toHaveLength(0);
       await runner();

@@ -258,3 +258,31 @@ it("起動記録が無ければ URL を指定してもブラウザで停止し�
   expect(driver.cancel).not.toHaveBeenCalled();
   expect(driver.archive).not.toHaveBeenCalled();
 });
+
+it("停止試行後の状態照会だけが普通の確認より長くロックを待つ", async () => {
+  const { dir, driver, run } = setup();
+  await run(["submit", "--goal", goal]);
+  const path = join(dir, "profile.lock");
+  const holder = await acquireLock(path);
+  const args = ["status", "--task", url, "--lease-id", owner.lease_id, "--task-id", owner.task_id];
+  const status = (extra: string[]) =>
+    runMuseRequest(driver, JSON.stringify({ ...owner, args: [...args, ...extra] }), dir, path);
+  try {
+    vi.useFakeTimers();
+    const ordinary = expect(status([])).rejects.toBeInstanceOf(LockTimeoutError);
+    const stopRecheck = status(["--short-profile-lock"]);
+    await vi.advanceTimersByTimeAsync(700);
+    await ordinary;
+    expect(driver.status).not.toHaveBeenCalled();
+    expect(driver.cancel).not.toHaveBeenCalled();
+    expect(readFileSync(path, "utf8")).toContain(`"pid":${process.pid}`);
+    holder.release();
+    await vi.advanceTimersByTimeAsync(100);
+    await stopRecheck;
+    expect(driver.status).toHaveBeenCalledExactlyOnceWith(url, owner, [], RUNNER_STATUS_BUDGET_MS);
+    expect(driver.cancel).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+    holder.release();
+  }
+});

@@ -38,6 +38,8 @@ export async function runMuseRequest(
 ) {
   const request = parseMuseRun(stdin);
   const { args } = request;
+  const stopRecheck = args[0] === "status" && args.at(-1) === "--short-profile-lock";
+  if (stopRecheck) request.args = args.slice(0, -1);
   // Lookup only reads the receipt and validates its owner. The completed
   // receipt is published by atomic rename; a pending receipt stays unusable.
   if (!profileLock || (args.length === 1 && args[0] === "lookup"))
@@ -53,7 +55,7 @@ export async function runMuseRequest(
   const lock = await acquireLock(
     profileLock,
     args[0] === "status"
-      ? { timeoutMs: 500, pollMs: 100 }
+      ? { timeoutMs: stopRecheck ? 2_000 : 500, pollMs: 100 }
       : shortCancel
         ? { timeoutMs: 2_000, pollMs: 100 }
         : undefined,
