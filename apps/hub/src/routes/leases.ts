@@ -37,7 +37,7 @@ import { assertWorkerAdmission } from "../worker-admission.js";
 import { assertStartAllowed, checkBrief } from "../worker-guard.js";
 import { retimeInstructions } from "../worker-instructions.js";
 import type { ProviderRow } from "./agents-hosts.js";
-import { getTask, openSymptoms, taskOut } from "./tasks.js";
+import { type TaskRow, getTask, openSymptoms, taskOut } from "./tasks.js";
 
 export interface LeaseRow {
   id: string;
@@ -789,9 +789,32 @@ export function leaseRoutes() {
     return c.json(pageResult(results.map(leaseOut), limit, offset));
   });
 
-  app.get("/leases/:id", async (c) =>
-    c.json(leaseOut(await getLease(c.env.DB, c.req.param("id")))),
-  );
+  app.get("/leases/:id", async (c) => {
+    const db = c.env.DB;
+    const lease = await getLease(db, c.req.param("id"));
+    const principal = c.get("principal");
+    const host =
+      principal.kind === "connection_key" && principal.role === "runner"
+        ? principal.device
+        : principal.kind === "relay_token"
+          ? principal.host
+          : null;
+    if (host && c.req.query("runner_task") === "1" && lease.task_id) {
+      // Only the runner currently holding this exact lease sees the task row.
+      // Histories, other leases, artifacts and admission data remain in /tasks/:id.
+      const task = await db
+        .prepare(
+          `SELECT t.* FROM tasks t JOIN leases l ON l.task_id=t.id
+           JOIN worker_starts s ON s.lease_id=l.id AND s.task_id=t.id
+           WHERE l.id=? AND t.id=? AND l.status='active' AND s.host_id=?
+           AND s.status IN ('starting','running','held')`,
+        )
+        .bind(lease.id, lease.task_id, host)
+        .first<TaskRow>();
+      if (task) return c.json({ ...leaseOut(lease), runner_task: taskOut(task) });
+    }
+    return c.json(leaseOut(lease));
+  });
 
   // external_ref は浅いマージ。返した lease は 409 (6.8)
   app.patch("/leases/:id", async (c) => {

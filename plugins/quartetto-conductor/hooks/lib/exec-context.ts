@@ -17,7 +17,15 @@ export async function fetchLeaseContext(
   reader?: string | { requestId: string; digest: string },
   knownLease?: Obj,
 ): Promise<LeaseWithContext> {
-  const lease = knownLease ?? ((await hubGet(fetch, hubUrl, `/v1/leases/${leaseId}`)) as Obj);
+  const lease =
+    knownLease ??
+    ((await hubGet(
+      fetch,
+      hubUrl,
+      `/v1/leases/${leaseId}`,
+      typeof reader === "string" ? { runner_task: "1" } : undefined,
+    )) as Obj);
+  const { runner_task: runnerTask, ...leaseView } = lease;
   if (knownLease && knownLease.id !== leaseId)
     throw new HubRequestError(409, "stale_base", "照会した作業が一致しません");
   const runnerRequestId = typeof reader === "string" ? reader : reader?.requestId;
@@ -26,7 +34,7 @@ export async function fetchLeaseContext(
     throw new HubRequestError(409, "lease_owner", "この lease は別の起動元が管理しています");
   const project = (await hubGet(fetch, hubUrl, `/v1/projects/${String(lease.project_id)}`)) as Obj;
   const ctx: LeaseWithContext = {
-    lease: lease as LeaseWithContext["lease"],
+    lease: leaseView as LeaseWithContext["lease"],
     // 値はエージェント・台・提供先の行から組み立てる
     worker: {
       id: String(lease.agent_id),
@@ -37,11 +45,12 @@ export async function fetchLeaseContext(
     project: project as LeaseWithContext["project"],
   };
   if (typeof lease.task_id === "string") {
-    ctx.task = (await hubGet(
-      fetch,
-      hubUrl,
-      `/v1/tasks/${lease.task_id}`,
-    )) as LeaseWithContext["task"];
+    const inline = typeof reader === "string" ? (runnerTask as Obj | undefined) : undefined;
+    ctx.task = (
+      inline?.id === lease.task_id
+        ? inline
+        : await hubGet(fetch, hubUrl, `/v1/tasks/${lease.task_id}`)
+    ) as LeaseWithContext["task"];
   }
   // 起動時と許可操作の直前は、キャッシュの期限内でも変更済みの操作先を使わない。
   const refreshConfig =

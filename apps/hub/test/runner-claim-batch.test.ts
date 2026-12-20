@@ -52,6 +52,17 @@ it("examines stale entries in order, grants once under concurrent claims, and le
     expect(successes).toHaveLength(1);
     expect(successes[0]?.body).toMatchObject({ examined: 2, start: { status: "starting" } });
     expect(successes[0]?.body.start.request_id).toBe(first);
+    const grant = successes[0]?.body.start;
+    const own = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "relay");
+    expect(own.status).toBe(200);
+    expect(own.body.runner_task).toMatchObject({ id: grant.task_id, project_id: "game" });
+    for (const field of ["artifacts", "leases", "recent_events", "worker_start", "symptoms"]) {
+      expect(own.body.runner_task).not.toHaveProperty(field);
+    }
+    const normal = await call(`leases/${grant.lease_id}`, undefined, "relay");
+    expect(normal.body).not.toHaveProperty("runner_task");
+    const outsider = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "other");
+    expect(outsider.body).not.toHaveProperty("runner_task");
     expect((await call(`starts/${later}`)).body.status).toBe("queued");
   } finally {
     env.EXTERNAL_START_CLIENTS = undefined;
