@@ -193,6 +193,29 @@ it("reads actual GitHub webhook state only for the current observed full head, w
   expect(JSON.stringify(list)).not.toContain("example/game");
 });
 
+it("reports the latest attempt on retry even when both starts share a timestamp", async () => {
+  const first = "review-retry-first";
+  const created = await call("starts", { ...input, request_id: first }, "dot");
+  expect(created.status).toBe(200);
+  const args = { project_id: "quartetto", task_id: created.body.task_id };
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE worker_starts SET status='failed',result=?,created_at=?,updated_at=? WHERE request_id=?",
+    ).bind(JSON.stringify({ status: "blocked", summary: noLeak }), stamp, stamp, first),
+    env.DB.prepare(
+      `INSERT INTO worker_starts(request_id,task_id,input,status,created_at,updated_at)
+       SELECT 'review-retry-next',task_id,input,'queued',created_at,created_at
+       FROM worker_starts WHERE request_id=?`,
+    ).bind(first),
+  ]);
+  const metadata = await invoke("get_task_result_metadata", args);
+  expect(metadata.result?.structuredContent).toMatchObject({
+    worker_result: { worker_status: "queued", report_status: null },
+    artifacts: [],
+  });
+  expect(JSON.stringify(metadata)).not.toContain(noLeak);
+});
+
 it("exposes only task-local deliverable evidence and bounded permitted activity types", async () => {
   const request_id = "review-fixture-start";
   const created = await call("starts", { ...input, request_id }, "dot");
@@ -244,6 +267,21 @@ it("exposes only task-local deliverable evidence and bounded permitted activity 
       stamp,
       stamp,
     ),
+    env.DB.prepare(`INSERT INTO artifacts (id,task_id,lease_id,kind,ref,data,created_at,updated_at)
+      VALUES ('private-report',?,?,'worker_text','private-report',?,?,?)`).bind(
+      task,
+      lease,
+      JSON.stringify({ text: noLeak }),
+      stamp,
+      stamp,
+    ),
+    env.DB.prepare(`INSERT INTO artifacts (id,task_id,kind,ref,state,data,created_at,updated_at)
+      VALUES ('custom-artifact',?,?,'custom-ref','done','{}',?,?)`).bind(
+      task,
+      `https://file.example/${noLeak}`,
+      stamp,
+      stamp,
+    ),
     env.DB.prepare(
       `INSERT INTO events(task_id,lease_id,type,payload,created_at) VALUES (?,?,'other.private',?,?)`,
     ).bind(task, lease, JSON.stringify({ secret: noLeak }), stamp),
@@ -267,6 +305,17 @@ it("exposes only task-local deliverable evidence and bounded permitted activity 
     ],
   });
   expect(JSON.stringify(metadata)).not.toContain(noLeak);
+  const listed = await invoke("list_task_artifacts", { project_id: "quartetto", task_id: task });
+  expect(listed.result?.structuredContent?.artifacts).toContainEqual(
+    expect.objectContaining({ kind: "worker_text" }),
+  );
+  expect(listed.result?.structuredContent?.artifacts).toContainEqual(
+    expect.objectContaining({ id: "current-artifact", kind: "doc", state: null }),
+  );
+  expect(listed.result?.structuredContent?.artifacts).toContainEqual(
+    expect.objectContaining({ id: "custom-artifact", kind: "other", state: "done" }),
+  );
+  expect(JSON.stringify(listed)).not.toContain(noLeak);
   expect(JSON.stringify(history)).not.toContain(noLeak);
   expect(
     await invoke("get_task_result_metadata", { project_id: "game", task_id: task }, foreign),

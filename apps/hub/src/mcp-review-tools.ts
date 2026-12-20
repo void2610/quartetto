@@ -1,5 +1,6 @@
 import { HUMAN_ARTIFACT_KINDS } from "@quartetto/core/pure/artifact-view";
-import { QT_REPORT_STATUSES } from "@quartetto/core/pure/report";
+import { HUMAN_DONE_KIND } from "@quartetto/core/pure/deliverable";
+import { QT_REPORT_STATUSES, WORKER_TEXT_ARTIFACT_KIND } from "@quartetto/core/pure/report";
 import { z } from "zod";
 import { parseJson } from "./db/helpers.js";
 import type { Env } from "./env.js";
@@ -43,7 +44,7 @@ const definitions = {
   },
   get_task_result_metadata: {
     description:
-      "Read authoritative task/last worker outcomes and registered deliverable metadata. No contents, paths or URLs.",
+      "Read the task outcome, latest Worker attempt and user-facing deliverable metadata. For worker_text metadata use list_task_artifacts. No contents, paths or URLs.",
     inputSchema: schema({ project_id: projectId, task_id: { type: "string" }, limit }, [
       "project_id",
       "task_id",
@@ -121,6 +122,14 @@ const activityTypes = [
   "pr.ci",
   "pr.reconciled",
 ] as const;
+const artifactKinds = new Set([
+  ...HUMAN_ARTIFACT_KINDS,
+  WORKER_TEXT_ARTIFACT_KIND,
+  HUMAN_DONE_KIND,
+  "verify_check",
+  "organizer_run",
+  "deployment",
+]);
 const artifactStates = new Set([
   "open",
   "ci_failing",
@@ -132,7 +141,17 @@ const artifactStates = new Set([
   "pending",
   "passed",
   "failed",
+  "superseded",
 ]);
+
+// 登録 API の kind と state は自由記述。メタデータ経由で本文や URL を返さない。
+export function mcpArtifactFields({ kind, state }: { kind: string; state: string | null }) {
+  return {
+    kind: artifactKinds.has(kind) ? kind : "other",
+    state: state && artifactStates.has(state) ? state : null,
+  };
+}
+
 const leaseStatuses = ["queued", "starting", "running", "held", "failed", "finished"] as const;
 
 export async function readReviewMetadata(
@@ -297,11 +316,12 @@ export async function readReviewMetadata(
     };
   }
 
+  // Console と同じく、同じミリ秒に再試行した場合は後から登録された起動依頼を採用する。
   const current =
     await env.DB.prepare(`SELECT s.status,s.updated_at,s.lease_id,l.acquired_at AS lease_created,
     json_extract(s.result,'$.status') AS report_status FROM worker_starts s
     LEFT JOIN leases l ON l.id=s.lease_id AND l.task_id=s.task_id AND l.project_id=?
-    WHERE s.task_id=?`)
+    WHERE s.task_id=? ORDER BY s.created_at DESC,s.rowid DESC LIMIT 1`)
       .bind(project, input.task_id)
       .first<{
         status: string;
@@ -338,7 +358,7 @@ export async function readReviewMetadata(
         : null,
       artifacts: results.map(({ lease_id, ...artifact }) => ({
         ...artifact,
-        state: artifact.state && artifactStates.has(artifact.state) ? artifact.state : null,
+        ...mcpArtifactFields(artifact),
         association:
           lease_id &&
           current?.lease_id === lease_id &&

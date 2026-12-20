@@ -171,6 +171,10 @@ Give a read credential only the explicit `review_read_projects` subset of its no
 - `get_task_result_metadata` separates task outcome, reported worker outcome, and registered artifact evidence. `current_lease` only means that the artifact is associated with the current worker lease and was registered during it, not that an independent verifier has approved the output. Other artifacts remain `task_history`.
 - `list_task_activity` reads an allowlisted task event timeline with bounded cursor pagination. Outputs contain no raw event payloads, work prompts/results, URLs, review text, or CI log/annotation content.
 
+同じタスクを再実行した場合、`get_task_result_metadata` は Console と同じく最新の起動依頼を選ぶ。同じミリ秒なら後から登録した依頼を選ぶ。再実行の待機中は、前回の報告を今回の結果として表示しない。
+
+`/mcp` の `list_task_artifacts` は Worker の非公開テキスト報告（`worker_text`）も種類と登録情報だけ返す。自由記述の流出を防ぐため、未知の種類は `other`、未知の状態は `null` に置き換える。`get_task_result_metadata` の `artifacts` は文書、URL、ファイル、動画、画像、PR、コミットに限る。テキスト報告しかないタスクでは前者が 1 件、後者が 0 件になる。報告の本文は起動依頼の所有者だけが `get_worker_run` で取得できる。
+
 ### 定期起動: `loop`
 
 MCP の `events/subscribe` で `name: "loop"`、`arguments: {"interval_minutes":5}`

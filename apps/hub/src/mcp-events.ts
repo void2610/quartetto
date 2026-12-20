@@ -21,7 +21,12 @@ import {
   mcpOwners,
   mcpStartGrants,
 } from "./mcp-oauth.js";
-import { isReviewReadTool, readReviewMetadata, reviewReadTools } from "./mcp-review-tools.js";
+import {
+  isReviewReadTool,
+  mcpArtifactFields,
+  readReviewMetadata,
+  reviewReadTools,
+} from "./mcp-review-tools.js";
 import { callRunTool, runToolDefinitions, runToolNames } from "./mcp-run-tools.js";
 import { isTaskMetadataTool, readTaskMetadata, taskMetadataTools } from "./mcp-task-tools.js";
 import { verifyTaskCreationReceipt } from "./mcp-task-write-tools.js";
@@ -419,7 +424,7 @@ const startStatusTool = {
 const artifactTool = {
   name: "list_task_artifacts",
   description:
-    "Read result metadata for a task in an authorized Quartetto project. Local paths and signed URLs are not returned.",
+    "List artifact metadata for a task, including worker_text records. Does not return their contents, local paths or signed URLs.",
   inputSchema: taskStatusTool.inputSchema,
   annotations: { readOnlyHint: true },
 };
@@ -740,8 +745,12 @@ async function callTool(
       "SELECT id,kind,state,updated_at FROM artifacts WHERE task_id=? ORDER BY updated_at DESC,id LIMIT 50",
     )
       .bind(task)
-      .all();
-    return toolResult({ task_id: task, project_id, artifacts: results });
+      .all<{ id: string; kind: string; state: string | null; updated_at: string }>();
+    return toolResult({
+      task_id: task,
+      project_id,
+      artifacts: results.map((row) => ({ ...row, ...mcpArtifactFields(row) })),
+    });
   }
   return toolResult(result);
 }
