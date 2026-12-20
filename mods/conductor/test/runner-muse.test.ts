@@ -91,13 +91,15 @@ it("停止の受付は明示的な成功応答で確認する", async () => {
   await expect(createMuseAdapter(controlReply({ ok: true }, 1)).cancel(ctx)).resolves.toBe(
     "unconfirmed",
   );
-  await expect(createMuseAdapter(controlReply({ ok: true })).cancel(ctx)).resolves.toBeUndefined();
+  await expect(createMuseAdapter(controlReply({ ok: true })).cancel(ctx)).resolves.toBe(
+    "unconfirmed",
+  );
   await expect(
     createMuseAdapter(controlReply({ ok: true, clicked: false })).cancel(ctx),
   ).resolves.toBe("not_clicked");
   await expect(
     createMuseAdapter(controlReply({ ok: true, clicked: true })).cancel(ctx),
-  ).resolves.toBeUndefined();
+  ).resolves.toBe("clicked");
 });
 
 it("照会の時間切れを停止・アイドルの証拠に数えない", async () => {

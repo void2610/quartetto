@@ -174,6 +174,10 @@ function observation(
           cancellation: {
             // This is also set when the stop response is lost, not proof of a click.
             stop_attempt_recorded: run.external_ref?.cancel_requested === true,
+            ...(run.external_ref?.cancel_requested === true &&
+            run.external_ref?.cancel_click_acknowledged === true
+              ? { stop_click_acknowledged: true }
+              : {}),
           },
         }
       : {}),

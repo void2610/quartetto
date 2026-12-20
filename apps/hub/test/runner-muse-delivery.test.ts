@@ -135,6 +135,7 @@ ${stoppedMarker}`,
       const pending = (await call(path)).body;
       expect(pending.result?.interrupt_requested).not.toBe(true);
       expect(pending.external_ref?.cancel_requested).not.toBe(true);
+      expect(pending.external_ref?.cancel_click_acknowledged).not.toBe(true);
       await writeFile(join(home, "button-ready"), "");
       await poll();
       expect(await readFile(join(home, "button-clicked"), "utf8")).toBe("clicked\n");
@@ -146,6 +147,10 @@ ${stoppedMarker}`,
         await poll();
         const waiting = (await call(path)).body;
         expect(waiting.result?.interrupted).not.toBe(true);
+        if (action === "cancel") {
+          expect(waiting.status).toBe("held");
+          expect(waiting.external_ref?.cancel_click_acknowledged).toBe(true);
+        }
         expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
         const waitingOps = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
         expect(waitingOps.filter((op) => op === "cancel")).toHaveLength(2);
@@ -162,6 +167,7 @@ ${stoppedMarker}`,
         await poll();
       } else {
         expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
+        expect((await call(path)).body.external_ref?.cancel_click_acknowledged).toBe(true);
         const finalOps = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
         expect(finalOps.filter((op) => op === "cancel")).toHaveLength(2);
         expect(finalOps.filter((op) => op === "archive")).toHaveLength(1);

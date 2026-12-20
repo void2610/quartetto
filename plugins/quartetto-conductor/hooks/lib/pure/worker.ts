@@ -390,7 +390,7 @@ export interface AgentAdapter {
   cancel(
     lease: LeaseWithContext,
     options?: { shortProfileLock?: boolean },
-  ): Promise<void> | Promise<"not_clicked" | "unconfirmed" | undefined>;
+  ): Promise<void> | Promise<"clicked" | "not_clicked" | "unconfirmed" | undefined>;
   close(lease: LeaseWithContext): Promise<void>;
 }
 

@@ -31,6 +31,16 @@ it("停止ボタンを押していない明示応答は次回照会の再試行�
   const result = await requestThreadCancel(async () => "not_clicked", "Muse");
   expect(result).toEqual({
     requested: false,
+    clickAcknowledged: false,
     reason: "対象の停止ボタンを確認できず、押さずに再確認しています",
   });
+});
+
+it.each([
+  ["clicked", true],
+  ["unconfirmed", false],
+  [undefined, false],
+] as const)("停止の肯定証拠を応答から混同せず分類する (%s)", async (stop, acknowledged) => {
+  const result = await requestThreadCancel(async () => stop, "Muse");
+  expect(result).toMatchObject({ requested: true, clickAcknowledged: acknowledged });
 });

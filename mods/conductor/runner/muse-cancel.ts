@@ -5,9 +5,14 @@ type CancelResult = Awaited<ReturnType<AgentAdapter["cancel"]>>;
 export async function requestThreadCancel(cancel: () => Promise<CancelResult>, label: string) {
   const stop = await cancel();
   if (stop === "not_clicked")
-    return { requested: false, reason: "対象の停止ボタンを確認できず、押さずに再確認しています" };
+    return {
+      requested: false,
+      clickAcknowledged: false,
+      reason: "対象の停止ボタンを確認できず、押さずに再確認しています",
+    };
   return {
     requested: true,
+    clickAcknowledged: stop === "clicked",
     reason:
       stop === "unconfirmed"
         ? `${label} の停止結果を再送せず確認しています`

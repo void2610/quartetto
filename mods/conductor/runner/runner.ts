@@ -52,7 +52,7 @@ interface Start {
 export function createRunner(caps: Caps, hubUrl: string, host: string) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
   const warnSlowPoll = createPollTiming();
-  const cancelAttempts = new Set<string>();
+  const cancelAttempts = new Map<string, boolean>();
   const contendedStops = new Map<string, number>();
   const queue: { cursor?: string } = {};
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
@@ -88,7 +88,7 @@ async function runPass(
   outbox: ReturnType<typeof openOutbox>,
   acceptNew: () => boolean,
   timing: { museReads: number; museStatus: number },
-  cancelAttempts: Set<string>,
+  cancelAttempts: Map<string, boolean>,
   contendedStops: Map<string, number>,
   queue: { cursor?: string },
   signal?: AbortSignal,
@@ -121,7 +121,8 @@ async function runPass(
       (!ref ||
         (ref.pid === row.external_ref?.pid &&
           (!thread || threadUrl(thread, ref) === threadUrl(thread, row.external_ref)) &&
-          ref.cancel_requested === row.external_ref?.cancel_requested))
+          ref.cancel_requested === row.external_ref?.cancel_requested &&
+          ref.cancel_click_acknowledged === row.external_ref?.cancel_click_acknowledged))
     )
       return {};
     const terminal = status === "finished" || status === "failed";
@@ -305,14 +306,22 @@ async function runPass(
       // A lost response may have followed the click. Do not resend once an
       // attempt may have clicked; keep the lease until observed stopped.
       if (outcome.requested) {
-        cancelAttempts.add(row.lease_id);
+        cancelAttempts.set(row.lease_id, outcome.clickAcknowledged);
         ref.cancel_requested = true;
+        if (adapter.kind === "muse" && outcome.clickAcknowledged)
+          ref.cancel_click_acknowledged = true;
       }
       if (shortProfileLock && !outcome.requested) return;
       await report(row, "held", { external_ref: ref, reason: outcome.reason });
     }
-    const locallyRequested = cancelAttempts.has(row.lease_id);
-    if (locallyRequested) ref.cancel_requested = true;
+    const locallyAcknowledged = cancelAttempts.get(row.lease_id);
+    if (locallyAcknowledged !== undefined) ref.cancel_requested = true;
+    if (adapter.kind === "muse" && locallyAcknowledged === true)
+      ref.cancel_click_acknowledged = true;
+    const retryCancelReport =
+      locallyAcknowledged !== undefined &&
+      (!row.external_ref?.cancel_requested ||
+        (locallyAcknowledged && row.external_ref?.cancel_click_acknowledged !== true));
     const run = await observeOwnedThread(
       () =>
         observeRun(caps, hubUrl, ctx, measuredAdapter, {
@@ -322,10 +331,10 @@ async function runPass(
       thread &&
         adapter.kind === "muse" &&
         row.control === "cancel" &&
-        (!ref.cancel_requested || (locallyRequested && !row.external_ref?.cancel_requested))
+        (!ref.cancel_requested || retryCancelReport)
         ? async () => {
             if (!ref.cancel_requested) return requestCancel(thread.label);
-            if (locallyRequested && !row.external_ref?.cancel_requested)
+            if (retryCancelReport)
               await report(row, "held", {
                 external_ref: ref,
                 reason: `${thread.label} の停止結果を再送せず確認しています`,
@@ -554,7 +563,7 @@ async function runPass(
   if (all_assigned) {
     outbox.reconcile(owned);
     const active = new Set(owned.map((row) => row.lease_id));
-    for (const id of cancelAttempts) if (!active.has(id)) cancelAttempts.delete(id);
+    for (const id of cancelAttempts.keys()) if (!active.has(id)) cancelAttempts.delete(id);
     for (const id of contendedStops.keys()) if (!active.has(id)) contendedStops.delete(id);
   }
   async function observe(row: Start) {

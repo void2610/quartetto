@@ -40,5 +40,8 @@ export async function restoreThread(
   )
     throw new Error(`${label} の起動先を確認できません`);
   recorded[target.urlKey] = url;
-  if (remote?.cancel_requested === true) recorded.cancel_requested = true;
+  if (remote?.cancel_requested === true) {
+    recorded.cancel_requested = true;
+    if (remote.cancel_click_acknowledged === true) recorded.cancel_click_acknowledged = true;
+  }
 }

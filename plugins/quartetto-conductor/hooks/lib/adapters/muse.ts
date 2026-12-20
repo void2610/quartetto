@@ -461,7 +461,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
   const stop = async (
     lease: LeaseWithContext,
     options?: { shortProfileLock?: boolean },
-  ): Promise<"not_clicked" | "unconfirmed" | undefined> => {
+  ): Promise<"clicked" | "not_clicked" | "unconfirmed"> => {
     try {
       const args = ["cancel", "--task", taskUrl(lease)];
       if (options?.shortProfileLock) args.push("--short-profile-lock");
@@ -472,6 +472,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           : "unconfirmed"; // ロック待ちではまだブラウザを操作していない。
       if (out.ok !== true) return "unconfirmed";
       if (out.clicked === false) return "not_clicked";
+      return out.clicked === true ? "clicked" : "unconfirmed";
     } catch {
       // 操作後に接続が切れた可能性がある。クリックなしの明示応答とは分ける。
       return "unconfirmed";
@@ -729,7 +730,10 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
 
     // lease を閉じずに今の動きだけを止める。qt-muse の cancel は会話の停止ボタンを押すだけで、
     // スレッドは閉じないので、同じスレッドへ send で続きを送れる
-    interrupt: stop,
+    async interrupt(lease) {
+      const result = await stop(lease);
+      return result === "clicked" ? undefined : result;
+    },
     cancel: stop,
 
     async close() {
