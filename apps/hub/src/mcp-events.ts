@@ -901,25 +901,30 @@ export async function deliverMcpEvents(
   // deadline can be older than that stamp when the write crosses a second.
   const dispatchAt = immediate === "loop" ? Date.now() : at;
   const claim = crypto.randomUUID();
-  await db
-    .prepare(
-      `UPDATE mcp_event_deliveries SET claim_id=?,due_at=?,attempts=attempts+1
-      WHERE (event_id,subscription_id) IN (
-        SELECT event_id,subscription_id FROM mcp_event_deliveries
+  const scoped = immediate && immediate !== "loop" ? immediate : undefined;
+  // A task callback is narrow: visit the indexed event occurrence first, then its
+  // delivery primary keys. Walking all due deliveries multiplies work on a backlog.
+  const candidates = scoped
+    ? `SELECT d.event_id,d.subscription_id FROM mcp_task_events e
+        CROSS JOIN mcp_event_deliveries d INDEXED BY sqlite_autoindex_mcp_event_deliveries_1
+          ON d.event_id=e.id
+        WHERE e.task_id=? AND e.occurred_at=? AND d.status='pending' AND d.due_at<=?
+        ORDER BY d.due_at LIMIT 16`
+    : `SELECT event_id,subscription_id FROM mcp_event_deliveries
         WHERE status='pending' AND due_at<=? ${
           immediate === "loop"
             ? "AND EXISTS (SELECT 1 FROM mcp_task_events e WHERE e.id=mcp_event_deliveries.event_id AND e.event_name='loop.tick')"
-            : immediate
-              ? "AND event_id IN (SELECT id FROM mcp_task_events WHERE task_id=? AND occurred_at=?)"
-              : ""
-        } ORDER BY due_at LIMIT 16
-      )`,
+            : ""
+        } ORDER BY due_at LIMIT 16`;
+  await db
+    .prepare(
+      `UPDATE mcp_event_deliveries SET claim_id=?,due_at=?,attempts=attempts+1
+      WHERE (event_id,subscription_id) IN (${candidates})`,
     )
     .bind(
       claim,
       dispatchAt + 60_000,
-      dispatchAt,
-      ...(immediate && immediate !== "loop" ? [immediate.taskId, immediate.occurredAt] : []),
+      ...(scoped ? [scoped.taskId, scoped.occurredAt, dispatchAt] : [dispatchAt]),
     )
     .run();
   const jobs = await db

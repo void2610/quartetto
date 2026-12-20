@@ -8,6 +8,7 @@ import { fetchHub } from "../src/http.js";
 import { createTaskEventScheduler, deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { scheduled } from "../src/scheduled.js";
 import { writeTask } from "../src/task-write.js";
+import { recordReads } from "./read-cost.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
 const token = "a".repeat(43);
@@ -479,6 +480,47 @@ it("delivers only authoritative completion; persists stable ID and retries exact
   );
   await deliverMcpEvents(env, mock.fetch);
   expect(mock.bodies).toHaveLength(2);
+});
+
+it("claims an exact task occurrence without walking the unrelated pending backlog", async () => {
+  const mock = transport();
+  await rpc("events/subscribe", subscribe("task.completed"), mock.fetch);
+  const created = await call("tasks", { project_id: "quartetto", title: "scoped-read-cost" });
+  const taskId = created.body.id;
+  const at = new Date().toISOString();
+  const earlier = new Date(Date.now() - 60_000).toISOString();
+  const target = "scoped-read-target";
+  try {
+    await env.DB.prepare(`WITH RECURSIVE n(i) AS (
+      SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<192
+    ) INSERT INTO mcp_task_events(id,event_name,project_id,task_id,occurred_at)
+      SELECT 'scoped-read-noise-'||i,'task.completed','quartetto',?,? FROM n`)
+      .bind(taskId, earlier)
+      .run();
+    await env.DB.prepare(`INSERT INTO mcp_task_events(id,event_name,project_id,task_id,occurred_at)
+      VALUES (?,'task.completed','quartetto',?,?)`)
+      .bind(target, taskId, at)
+      .run();
+    await env.DB.prepare(
+      "UPDATE mcp_event_deliveries SET due_at=0 WHERE event_id LIKE 'scoped-read-noise-%'",
+    ).run();
+
+    const measured = recordReads(env.DB);
+    await deliverMcpEvents({ ...env, DB: measured.db }, mock.fetch, { taskId, occurredAt: at });
+    expect(mock.bodies.map((body) => body.eventId)).toEqual([target]);
+    const claim = measured.records.find(({ sql }) =>
+      sql.startsWith("UPDATE mcp_event_deliveries SET claim_id"),
+    );
+    expect(claim?.rowsRead ?? Number.POSITIVE_INFINITY).toBeGreaterThan(0);
+    expect(claim?.rowsRead ?? Number.POSITIVE_INFINITY).toBeLessThan(32);
+    expect(
+      await env.DB.prepare(
+        "SELECT sum(attempts) AS count FROM mcp_event_deliveries WHERE event_id LIKE 'scoped-read-noise-%'",
+      ).first("count"),
+    ).toBe(0);
+  } finally {
+    await env.DB.prepare("DELETE FROM mcp_task_events WHERE id LIKE 'scoped-read-%'").run();
+  }
 });
 
 it("the Worker schedules callback work after a real task transition, not an unrelated request", async () => {
