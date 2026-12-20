@@ -325,11 +325,20 @@ export async function runQtMuse(
     const task_id = lease.lease.task_id;
     if (!control || control.host !== lease.agent?.config?.control_host || !task_id)
       throw new Error("Muse の操作ホストまたは担当タスクが一致しません");
-    const result = await control.run(
-      { lease_id: lease.lease.id, task_id, args },
-      QT_MUSE_TIMEOUT_MS,
-    );
-    const out = parseMuseOutput(result);
+    const request = { lease_id: lease.lease.id, task_id, args };
+    let result = await control.run(request, QT_MUSE_TIMEOUT_MS);
+    let out = parseMuseOutput(result);
+    // Old controllers reject the flag before any browser operation. Only that
+    // explicit answer falls back to the original read-only status request.
+    if (
+      args[0] === "status" &&
+      args.at(-1) === "--short-profile-lock" &&
+      out.state === "failed" &&
+      out.error === "Runner が依頼できない Muse 操作です"
+    ) {
+      result = await control.run({ ...request, args: args.slice(0, -1) }, QT_MUSE_TIMEOUT_MS);
+      out = parseMuseOutput(result);
+    }
     if (args[0] === "status" && out.state === "missing_launch_receipt") return out;
     if ((args[0] === "status" || args[0] === "cancel") && out.state === "busy") return out;
     // SSH の接続先によっては qt-muse が失敗しても終了コードが 0 になる。
@@ -497,7 +506,18 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
         "--identity-token",
         token,
       ]);
-      const out = await qtMuse(lease, ["status", "--task", taskUrl(lease), ...owner, ...identity]);
+      const stopRecheck =
+        caps.museControl &&
+        lease.lease.external_ref?.runner_request_id &&
+        lease.lease.external_ref?.cancel_requested === true;
+      const out = await qtMuse(lease, [
+        "status",
+        "--task",
+        taskUrl(lease),
+        ...owner,
+        ...identity,
+        ...(stopRecheck ? ["--short-profile-lock"] : []),
+      ]);
       if (out.state === "missing_launch_receipt")
         return {
           state: "working",
