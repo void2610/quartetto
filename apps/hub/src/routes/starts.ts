@@ -120,6 +120,7 @@ interface Row {
   previous_lease_id: string | null;
   branch_override: string | null;
   requester: string | null;
+  updated_at: string;
 }
 
 /** 依頼用の鍵ごとの区別。管理用トークンと Conductor は区別せず、すべての依頼を見られる */
@@ -993,13 +994,37 @@ async function record(
     ...previous.branch_override,
     runner_request_id: key,
   });
-  const ts = now();
-  const guard = `request_id=? AND version=? AND lease_id=? AND host_id=? AND status=?${
+  const nextResult = JSON.stringify(
+    update.result
+      ? Object.fromEntries(Object.entries(update.result).filter(([key]) => key !== "text_artifact"))
+      : null,
+  );
+  // A Muse polling sample that changes no control-visible state must not
+  // invalidate a client's exact run/lease version. Keep database writes
+  // fenced by the observed row timestamp to reject overlapping reports.
+  const observationOnly =
+    previous.kind === "muse" &&
+    row.status === "running" &&
+    update.status === "running" &&
+    row.task_status === "in_progress" &&
+    row.control === null &&
+    row.branch_override === null &&
+    update.progress_observation !== undefined &&
+    update.result === undefined &&
+    (row.result === null || row.result === "null") &&
+    row.reason === (update.reason ?? null) &&
+    row.external_ref === ref;
+  const currentTime = now();
+  const ts =
+    observationOnly && Date.parse(row.updated_at) >= Date.parse(currentTime)
+      ? new Date(Date.parse(row.updated_at) + 1).toISOString()
+      : currentTime;
+  const guard = `request_id=? AND version=? AND lease_id=? AND host_id=? AND status=? AND updated_at=?${
     update.status === "finished"
       ? " AND EXISTS (SELECT 1 FROM leases AS owner WHERE owner.id=worker_starts.lease_id AND owner.instruction_pending=0)"
       : ""
   }`;
-  const params = [key, row.version, update.lease_id, host, row.status];
+  const params = [key, row.version, update.lease_id, host, row.status, row.updated_at];
   const condition = `EXISTS (SELECT 1 FROM worker_starts WHERE ${guard})`;
   const event = (type: string, payload: unknown) =>
     db
@@ -1100,20 +1125,15 @@ async function record(
       : []),
     db
       .prepare(
-        `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+1,updated_at=?,
+        `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+?,updated_at=?,
         control=CASE WHEN control='interrupt' AND ?='running' THEN NULL ELSE control END,
         previous_lease_id=CASE WHEN status='queued' THEN NULL ELSE previous_lease_id END WHERE ${guard}`,
       )
       .bind(
         update.status,
         reason,
-        JSON.stringify(
-          update.result
-            ? Object.fromEntries(
-                Object.entries(update.result).filter(([key]) => key !== "text_artifact"),
-              )
-            : null,
-        ),
+        nextResult,
+        observationOnly ? 0 : 1,
         ts,
         update.status,
         ...params,
