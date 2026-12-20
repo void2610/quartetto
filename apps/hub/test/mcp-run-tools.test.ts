@@ -288,6 +288,94 @@ it.each([
   },
 );
 
+it("requires an explicit opt-in for owned provisional reports and hides Runner diagnostics", async () => {
+  const args = { ...target, request_id: "held-summary" };
+  const read = { ...args, include_held_summary: true };
+  const tools = (await rpc("tools/list", {})).result.tools;
+  expect(tools.find((t) => t.name === "get_worker_run")).toMatchObject({
+    inputSchema: { properties: { include_held_summary: { type: "boolean" } } },
+  });
+  expect(
+    (await tool("submit_worker_start", { ...input, ...args, kind: "codex" })).error,
+  ).toBeUndefined();
+  await call(`${runner}poll`, undefined, "relay");
+  const key = await externalStartId("client", args.request_id);
+  expect((await call(`${runner}${key}/claim`, {}, "relay")).body.start.status).toBe("starting");
+  const current = async (params: object = read) =>
+    (await tool("get_worker_run", params)).result.structuredContent;
+  const claimed = await current();
+  const report = {
+    lease_id: claimed.lease_id,
+    task_id: claimed.task_id,
+    status: "blocked",
+    summary: "🍎".repeat(1001),
+    questions: ["private question"],
+    text_artifact: "private file",
+    artifacts: [{ kind: "doc", ref: "private URL" }],
+  };
+  const send = async (version: number, status: string) =>
+    call(
+      `${runner}${key}/report`,
+      {
+        lease_id: claimed.lease_id,
+        version,
+        status,
+        ...(status === "held" ? { reason: "未 push の変更があるため、private path" } : {}),
+        result: report,
+      },
+      "relay",
+    );
+  expect((await send(claimed.version, "held")).status).toBe(200);
+  const held = await current();
+  expect(held).toMatchObject({
+    status: "held",
+    result: {
+      report_status: "blocked",
+      summary: "🍎".repeat(1000),
+      summary_provisional: true,
+      summary_source: "untrusted_worker_report",
+      summary_truncated: true,
+      hold_category: "unpublished_work",
+    },
+  });
+  expect(JSON.stringify(held)).not.toMatch(/private|text_artifact|未 push/);
+  for (const opt of [args, { ...read, include_result_summary: false }]) {
+    const metadata = await current(opt);
+    expect(metadata.result).not.toHaveProperty("summary");
+    expect(metadata.result).not.toHaveProperty("hold_category");
+  }
+  expect((await tool("get_worker_run", read, foreign)).error?.data?.code).toBe("not_found");
+  expect((await tool("get_worker_run", read, observer)).error?.data?.code).toBe("forbidden");
+  for (const patch of [
+    { task_id: "tsk_0000000000000001" },
+    { lease_id: "lse_0000000000000001" },
+    { status: "needs_input" },
+    { state: "needs_input" },
+    { approval_waiting: true },
+    { permission_request: "private request" },
+    { artifacts: 123 },
+  ]) {
+    await env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
+      .bind(JSON.stringify({ ...report, ...patch }), key)
+      .run();
+    expect((await current()).result).not.toHaveProperty("summary");
+  }
+  await env.DB.prepare("UPDATE worker_starts SET result=?,reason=? WHERE request_id=?")
+    .bind(JSON.stringify({ ...report, status: "done" }), "private cause", key)
+    .run();
+  const done = await current();
+  expect(done.result).toMatchObject({
+    summary_provisional: true,
+    hold_category: "other",
+    report_status: "done",
+  });
+  expect(JSON.stringify(done)).not.toContain("private");
+  expect((await send(held.version, "finished")).status).toBe(200);
+  const finished = await current();
+  expect(finished.result).toHaveProperty("summary");
+  expect(finished.result).not.toHaveProperty("summary_provisional");
+});
+
 it("returns the exact finished Worker summary by default only to the owner", async () => {
   const args = { ...target, request_id: "report-summary" };
   const read = args;
