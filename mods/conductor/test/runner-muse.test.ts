@@ -91,9 +91,7 @@ it("停止の受付は明示的な成功応答で確認する", async () => {
   await expect(createMuseAdapter(controlReply({ ok: true }, 1)).cancel(ctx)).resolves.toBe(
     "unconfirmed",
   );
-  await expect(createMuseAdapter(controlReply({ ok: true })).cancel(ctx)).resolves.toBe(
-    "unconfirmed",
-  );
+  await expect(createMuseAdapter(controlReply({ ok: true })).cancel(ctx)).resolves.toBeUndefined();
   await expect(
     createMuseAdapter(controlReply({ ok: true, clicked: false })).cancel(ctx),
   ).resolves.toBe("not_clicked");

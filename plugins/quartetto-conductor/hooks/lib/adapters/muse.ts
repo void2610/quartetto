@@ -461,7 +461,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
   const stop = async (
     lease: LeaseWithContext,
     options?: { shortProfileLock?: boolean },
-  ): Promise<"clicked" | "not_clicked" | "unconfirmed"> => {
+  ): Promise<"clicked" | "not_clicked" | "unconfirmed" | undefined> => {
     try {
       const args = ["cancel", "--task", taskUrl(lease)];
       if (options?.shortProfileLock) args.push("--short-profile-lock");
@@ -472,7 +472,8 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
           : "unconfirmed"; // ロック待ちではまだブラウザを操作していない。
       if (out.ok !== true) return "unconfirmed";
       if (out.clicked === false) return "not_clicked";
-      return out.clicked === true ? "clicked" : "unconfirmed";
+      // Older controllers confirmed receipt without reporting whether they clicked.
+      return out.clicked === true ? "clicked" : undefined;
     } catch {
       // 操作後に接続が切れた可能性がある。クリックなしの明示応答とは分ける。
       return "unconfirmed";
