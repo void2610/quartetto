@@ -872,11 +872,11 @@ async function claim(
   const wait = async (reason: string) => {
     const updated = await db
       .prepare(
-        "UPDATE worker_starts SET reason=?,updated_at=? WHERE request_id=? AND status='queued'",
+        "UPDATE worker_starts SET reason=?,updated_at=? WHERE request_id=? AND status='queued' AND reason IS NOT ?",
       )
-      .bind(reason, now(), key)
+      .bind(reason, now(), key, reason)
       .run();
-    if (updated.meta.changes && row.reason !== reason) await notifyConsoleView(env);
+    if (updated.meta.changes) await notifyConsoleView(env);
     return null;
   };
   if (row.task_status === "cancelled") return reject("task_cancelled");
