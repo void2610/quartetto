@@ -128,6 +128,8 @@ it("advertises only granted operations and does not infer ownership from a share
     result: { state: "needs_input" },
   });
   expect(JSON.stringify(observed)).not.toMatch(/secret|do not disclose|external-|mac-a/);
+  const approval = await tool("get_worker_run", { ...target, include_input_questions: true });
+  expect(approval.result.structuredContent).toEqual(observed);
 });
 
 it("queues once, fences control with lease/version, and leaves cleanup to the assigned Runner", async () => {
@@ -287,6 +289,95 @@ it.each([
     expect((await tool("get_worker_run", args, foreign)).error?.data?.code).toBe("not_found");
   },
 );
+
+it("shows bounded ordinary input only to the owner with read and instruct and an explicit request", async () => {
+  const args = { ...target, request_id: "input-questions" };
+  const read = { ...args, include_input_questions: true };
+  const tools = (await rpc("tools/list", {})).result.tools;
+  expect(tools.find((t) => t.name === "get_worker_run")).toMatchObject({
+    inputSchema: { properties: { include_input_questions: { type: "boolean" } } },
+  });
+  expect(
+    (await tool("submit_worker_start", { ...input, ...args, kind: "codex" })).error,
+  ).toBeUndefined();
+  await call(`${runner}poll`, undefined, "relay");
+  const key = await externalStartId("client", args.request_id);
+  const claimed = await call(`${runner}${key}/claim`, {}, "relay");
+  const { lease_id, version } = claimed.body.start;
+  const current = async (params: object = read) =>
+    (await tool("get_worker_run", params)).result.structuredContent;
+  const result = { state: "needs_input", questions: ["確認先は？", "🍎".repeat(997)] };
+  const sent = await call(
+    `${runner}${key}/report`,
+    { lease_id, version, status: "held", reason: "private reason", result },
+    "relay",
+  );
+  expect(sent.status).toBe(200);
+  const held = await current();
+  expect(held).toMatchObject({
+    pending_action: "input",
+    result: {
+      input_questions: ["確認先は？", "🍎".repeat(995)],
+      questions_source: "untrusted_worker_input",
+      questions_truncated: true,
+    },
+  });
+  expect(JSON.stringify(held)).not.toContain("private");
+  for (const opts of [
+    args,
+    { ...read, include_result_summary: false },
+    { ...args, include_held_summary: true },
+  ])
+    expect((await current(opts)).result).not.toHaveProperty("input_questions");
+  expect((await tool("get_worker_run", read, foreign)).error?.data?.code).toBe("not_found");
+  expect((await tool("get_worker_run", read, observer)).error?.data?.code).toBe("forbidden");
+  const clients = env.MCP_EVENTS_CLIENTS;
+  try {
+    const entries = JSON.parse(clients ?? "[]");
+    entries[0].run_permissions = ["read"];
+    env.MCP_EVENTS_CLIENTS = JSON.stringify(entries);
+    expect((await current(args)).pending_action).toBe("input");
+    expect((await tool("get_worker_run", read)).error?.data?.code).toBe("forbidden");
+  } finally {
+    env.MCP_EVENTS_CLIENTS = clients;
+  }
+  const patch = async (data: object) =>
+    env.DB.prepare("UPDATE worker_starts SET result=? WHERE request_id=?")
+      .bind(JSON.stringify({ ...result, ...data }), key)
+      .run();
+  for (const data of [
+    { permission_request: "test" },
+    { permission_chat_title: "test" },
+    { approval_evidence: "text_only" },
+    { approval_waiting: true },
+    { permission_digest: "test" },
+    { questions: [1] },
+    { questions: [] },
+    { status: "needs_input" },
+    { state: "usage_limited" },
+  ]) {
+    await patch(data);
+    expect((await current()).result).not.toHaveProperty("input_questions");
+  }
+  const five = ["a", "b", "c", "d", "e"];
+  await patch({ questions: [...five, "f"] });
+  expect((await current()).result).toMatchObject({
+    input_questions: five,
+    questions_truncated: true,
+  });
+  await patch({ questions: five, approval_waiting: false });
+  expect((await current()).result).toMatchObject({
+    input_questions: five,
+    questions_truncated: false,
+  });
+  const stopped = await call(
+    `${runner}${key}/report`,
+    { lease_id, version: held.version, status: "failed", reason: "fixture", result },
+    "relay",
+  );
+  expect(stopped.status).toBe(200);
+  expect((await current()).result).not.toHaveProperty("input_questions");
+});
 
 it("requires an explicit opt-in for owned provisional reports and hides Runner diagnostics", async () => {
   const args = { ...target, request_id: "held-summary" };
