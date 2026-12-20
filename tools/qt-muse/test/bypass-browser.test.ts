@@ -29,11 +29,15 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
       );
       expect(await page.title()).toBe("");
       for (const [choices, chosen] of [
-        [["一度だけ許可", "このサイトで常に許可", "許可しない"], "このサイトで常に許可"],
-        [["このタスクに許可", "常に許可", "許可しない"], "常に許可"],
+        // 同じ要求が再度届いても、以後のタスクに許可を残さずに両方を通す。
+        [["このサイトで常に許可", "一度だけ許可", "許可しない"], "一度だけ許可"],
+        [["このサイトで常に許可", "一度だけ許可", "許可しない"], "一度だけ許可"],
+        [["このタスクに許可", "常に許可", "許可しない"], "このタスクに許可"],
         [["一度だけ許可", "許可しない"], "一度だけ許可"],
         [["Allow once", "Deny"], "Allow once"],
-        [["Allow Once", "Always Allow", "Don't Allow"], "Always Allow"],
+        [["Always Allow", "Allow Once", "Don't Allow"], "Allow Once"],
+        [["常に許可", "許可しない"], "常に許可"],
+        [["Always Allow", "Don't Allow"], "Always Allow"],
       ] as const) {
         labels = [...choices];
         const status = await driver.status(url, owner, [], 10000);

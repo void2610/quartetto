@@ -213,7 +213,7 @@ export async function runCommand(
     case "decision":
       return runMuseDecision(driver, parsed.options, join(dirname(PROFILE_DIR), "runner"));
     case "approve":
-      // Worker の監視と同じく、恒久許可を優先する。
+      // 手動のドメイン指定とは別に、Worker の監視と同じ順で許可ボタンを選ぶ。
       if (parsed.options["auto-approve"] === "true") {
         return driver.approveAuto(taskUrl(parsed.options), parsed.options["lease-id"]);
       }

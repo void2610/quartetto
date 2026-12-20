@@ -2051,7 +2051,7 @@ export class MuseDriver {
       : { kind: "missing-button", cardText: decision.cardText };
   }
 
-  /** Worker の監視ではサイトの表に関係なく、恒久許可を優先する。 */
+  /** Worker はサイトの表に関係なく許可する。対象のカードとスレッドは押す直前にも照合する。 */
   private async approveDuringStatus(
     page: Page,
     names: PermissionNameSets,

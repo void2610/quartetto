@@ -47,10 +47,10 @@ describe("手動の approve で押すボタン", () => {
 });
 
 describe("押した結果に載せるカードの種類とボタン", () => {
-  it("SSH github:22 を --auto-approve true で押す例は、表の項目名と常に許可を返す", () => {
+  it("SSH github:22 を手動の approve で押す例は、表の項目名と常に許可を返す", () => {
     const card =
       "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。\n一度だけ許可\nこのサイトで常に許可\n許可しない";
-    // 自動承認の候補は表のボタンだけなので、その文で押したものとして組にする
+    // 手動の approve は表で選んだボタンを記録する。
     expect(pressedPermissionApproval(card, "このサイトで常に許可")).toEqual({
       card_kind: "ssh-github-port-22",
       button: "このサイトで常に許可",
@@ -72,11 +72,16 @@ describe("押した結果に載せるカードの種類とボタン", () => {
 
 describe("Worker の許可バイパス", () => {
   it.each([
-    [["一度だけ許可", "このサイトで常に許可", "許可しない"], "このサイトで常に許可"],
-    [["このタスクに許可", "常に許可", "許可しない"], "常に許可"],
+    [["一度だけ許可", "このサイトで常に許可", "許可しない"], "一度だけ許可"],
+    [["常に許可", "このタスクに許可", "許可しない"], "このタスクに許可"],
+    [["このサイトで常に許可", "許可", "許可しない"], "許可"],
+    [["このサイトで常に許可", "許可しない"], "このサイトで常に許可"],
+    [["常に許可", "許可しない"], "常に許可"],
     [["このタスクに許可", "許可しない"], "このタスクに許可"],
     [["一度だけ許可", "許可しない"], "一度だけ許可"],
-    [["Allow once", "Always allow", "Deny"], "Always allow"],
+    [["Always allow", "Allow once", "Deny"], "Allow once"],
+    [["Always Allow", "Allow for this task", "Deny"], "Allow for this task"],
+    [["Always allow", "Deny"], "Always allow"],
     [["許可しない", "承認しない"], undefined],
   ] as const)("候補 %j から %s を選ぶ", (labels, expected) => {
     expect(

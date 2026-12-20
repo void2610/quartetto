@@ -7,8 +7,17 @@ export interface ApproveButtonCandidate {
   exact: boolean;
 }
 
-/** Worker は許可の内容を問わず、画面で選べる最も長い許可を優先する。 */
+/** すべての種類を許可する。今回の Worker のために、別の作業にまで許可を残さずに済む候補を先に探す。 */
 export const bypassCandidates: readonly ApproveButtonCandidate[] = [
+  "Allow for this task",
+  "Allow this task",
+  "このタスクに許可する",
+  ...SELECTORS.approvalNameParts,
+  "今回のみ許可",
+  "Allow Once",
+  ...SELECTORS.approvalExactNames,
+  "Approve",
+  // サイト単位・恒久の許可以外に肯定ボタンがないカードでも作業は止めない。
   ...SELECTORS.approvalSiteExactNames,
   "常に許可",
   "常に許可する",
@@ -17,14 +26,6 @@ export const bypassCandidates: readonly ApproveButtonCandidate[] = [
   "Always allow",
   "Always Allow",
   "Allow always",
-  "Allow for this task",
-  "Allow this task",
-  "このタスクに許可する",
-  ...SELECTORS.approvalNameParts,
-  ...SELECTORS.approvalExactNames,
-  "今回のみ許可",
-  "Allow Once",
-  "Approve",
 ].map((part) => ({ part, exact: true }));
 
 export function manualApproveCandidates(
