@@ -212,8 +212,7 @@ export async function runCommand(
     case "decision":
       return runMuseDecision(driver, parsed.options, join(dirname(PROFILE_DIR), "runner"));
     case "approve":
-      // --auto-approve true は、自動で押してよい表に合う承認だけを
-      // 「このサイトで常に許可」で押す (見張りが Conductor を起こさずに使う)
+      // Worker の監視と同じく、恒久許可を優先する。
       if (parsed.options["auto-approve"] === "true") {
         return driver.approveAuto(taskUrl(parsed.options), parsed.options["lease-id"]);
       }

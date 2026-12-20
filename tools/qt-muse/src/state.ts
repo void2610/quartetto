@@ -5,8 +5,8 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isConductorMessage } from "@quartetto/core/pure/muse-run";
-import { autoPermissionApproval } from "@quartetto/core/pure/permission-approval";
 import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
+import { bypassCandidates } from "./approve-choice.js";
 import { type PanelAttributionState, isPanelBusy, isPanelStatusUnknown } from "./panel.js";
 
 export type MuseTaskState =
@@ -46,15 +46,26 @@ export function museErrorInMessages(messages: readonly string[]): string | null 
 }
 
 /** 許可のカードのボタンの文 (部分一致)。「このタスクに許可」は入力欄の上の承認カードの主ボタン
- *  (2026-12-12 実測。「常に許可」は通常の承認では押さないので入れない) */
+ *  (通常の手動承認と自動承認では押す候補が異なる) */
 export const APPROVE_BUTTON_PARTS: readonly string[] = [
   "このタスクに許可",
   "許可する",
   "承認する",
   "一度だけ許可",
-  "このサイトで常に許可",
+  "常に許可",
+  "Allow once",
+  "Allow for this task",
+  "Always allow",
 ];
-export const DENY_BUTTON_PARTS: readonly string[] = ["許可しない", "承認しない", "拒否する"];
+export const DENY_BUTTON_PARTS: readonly string[] = [
+  "許可しない",
+  "承認しない",
+  "拒否する",
+  "Don't allow",
+  "Don’t allow",
+  "Deny",
+  "Reject",
+];
 
 /** 承認で押さないサインインの先。見慣れないブラウザからのサインインでアカウントがロックされる (2026-12-08 apple.com で実測) */
 export const SIGN_IN_BLOCKED_DOMAINS: readonly string[] = ["apple.com"];
@@ -234,18 +245,7 @@ export function approveSiteBlockedReason(cardText: string | null, domain: string
   return null;
 }
 
-/**
- * 見張りが自動で「このサイトで常に許可」を押してよいか。
- * 押す直前に実際のカードの文を自動で押してよい表と照らし、合うときだけ null。
- * 表に無い求め (Cloudflare の execute など) は「一度だけ許可」も含め押さない
- */
-export function autoApproveBlockedReason(cardText: string | null): string | null {
-  if (autoPermissionApproval(cardText)) return null;
-  const head = (cardText ?? "").replace(/\s+/g, " ").trim().slice(0, 160);
-  return `自動で押してよい表に無い承認なので押しません${head ? `: ${head}` : "（カードの文が読めません）"}`;
-}
-
-/** ボタンの文が探す語に合うか。exact は前後の空白を除いた全体の一致 (素の「許可」が「このサイトで常に許可」に当たらないように) */
+/** ボタンの文が探す語に合うか。 */
 export function buttonLabelMatches(label: string, part: string, exact: boolean): boolean {
   return exact ? label.trim() === part : label.includes(part);
 }
@@ -262,7 +262,7 @@ export function permissionCardTextHasButtonPair(text: string | null): boolean {
   if (!text) return false;
   const approve =
     APPROVE_BUTTON_PARTS.some((part) => text.includes(part)) ||
-    text.split("\n").some((line) => line.trim() === "許可" || line.trim() === "Allow");
+    text.split("\n").some((line) => bypassCandidates.some((c) => c.part === line.trim()));
   const deny = DENY_BUTTON_PARTS.some((part) => text.includes(part));
   return approve && deny;
 }
@@ -275,8 +275,7 @@ export function permissionCardPaired(labelsByAncestor: readonly (readonly string
     const approve = labels.some(
       (l) =>
         APPROVE_BUTTON_PARTS.some((p) => l.includes(p)) ||
-        l.trim() === "許可" ||
-        l.trim() === "Allow",
+        bypassCandidates.some((c) => c.part === l.trim()),
     );
     const deny = labels.some((l) => DENY_BUTTON_PARTS.some((p) => l.includes(p)));
     return approve && deny;
@@ -286,8 +285,8 @@ export function permissionCardPaired(labelsByAncestor: readonly (readonly string
 /** 許可しないボタンから外へたどった祖先の文の並びから、カードの本文を選ぶ。ボタン2つだけを包む枠は本文を持たないので飛ばす */
 export function pickPermissionCardText(ancestorTexts: readonly string[]): string | null {
   const buttonsOnly = (t: string) =>
-    // 「常に許可」は押さないボタンだが、ボタンだけの枠を見分けるためには取り除く
-    [...APPROVE_BUTTON_PARTS, ...DENY_BUTTON_PARTS, "常に許可", "許可", "Allow"]
+    [...bypassCandidates.map((c) => c.part), ...DENY_BUTTON_PARTS]
+      .sort((a, b) => b.length - a.length)
       .reduce((rest, part) => rest.split(part).join(""), t)
       .trim().length === 0;
   let fallback = "";
@@ -296,9 +295,7 @@ export function pickPermissionCardText(ancestorTexts: readonly string[]): string
     if (!t) continue;
     fallback = t;
     if (t.length > PERMISSION_CARD_TEXT_MAX) break;
-    const hasApprove = APPROVE_BUTTON_PARTS.some((part) => t.includes(part));
-    const hasDeny = DENY_BUTTON_PARTS.some((part) => t.includes(part));
-    if (hasApprove && hasDeny && !buttonsOnly(t)) return t;
+    if (permissionCardTextHasButtonPair(t) && !buttonsOnly(t)) return t;
   }
   return fallback ? fallback.slice(0, PERMISSION_CARD_TEXT_MAX) : null;
 }

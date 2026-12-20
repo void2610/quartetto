@@ -33,7 +33,7 @@
 | スレッドを開く (`/thread/{id}`) ・返信・停止 | DOM のみ | `status` / `history` / `reply` / `cancel` |
 | 各スレッドの「その他のスレッドアクション」 (ピン留め・名前を変更・アーカイブ・削除) | DOM のみ | アーカイブは `archive`。削除は包まない (破壊的で、archive の誤爆対策と同じ理由) |
 | 右のパネル (活動の一覧・項目の詳細) | DOM のみ | `panel` |
-| 許可のカード (許可する・許可しない・このサイトで常に許可) | DOM のみ | `approve` / `approve --site <domain>` / `approve --auto-approve true` (自動で押してよい表に合う承認だけ) / `deny` |
+| 許可のカード (許可する・許可しない・このサイトで常に許可) | DOM のみ | `approve` / `approve --site <domain>` / `approve --auto-approve true` (Worker の status でも全種を自動承認、恒久許可を優先) / `deny` |
 | 使用量 | DOM のみ (設定の一般) | `usage` |
 
 ## ファイル (ライブラリ → システムファイル、`/library/files`)

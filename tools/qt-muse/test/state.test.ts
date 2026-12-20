@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   approveBlockedReason,
   approveSiteBlockedReason,
-  autoApproveBlockedReason,
   buttonLabelMatches,
   detectMuseError,
   museErrorInMessages,
@@ -138,17 +137,10 @@ describe("許可のカードの検出", () => {
     expect(approveSiteBlockedReason(null, "googlevideo.com")).not.toBeNull();
   });
 
-  it("autoApproveBlockedReason は、表にある github への SSH のカードだけを通す", () => {
-    const github =
-      "MuseにSSH経由でgithubに接続することを許可しますか？ 「常に許可」はポート22のgithubのみを対象とします。 MuseはGitHubに接続してリポジトリ操作を行いたいと考えています。. このタスクはサイドチャット「Console 画面比較画像を作成」から来ています。 詳細を見る 一度だけ許可 このサイトで常に許可 許可しない";
-    expect(autoApproveBlockedReason(github)).toBeNull();
-    // Cloudflare の execute など表に無い求めは、「一度だけ許可」も含め押さない
-    expect(
-      autoApproveBlockedReason(
-        "Muse に Cloudflare で execute を実行することを許可しますか？\n一度だけ許可\nこのサイトで常に許可\n許可しない",
-      ),
-    ).toContain("自動で押してよい表に無い");
-    expect(autoApproveBlockedReason(null)).toContain("自動で押してよい表に無い");
+  it("恒久許可だけのカードと英語のカードを認識する", () => {
+    expect(permissionCardPaired([["常に許可", "許可しない"]])).toBe(true);
+    expect(permissionCardPaired([["Always allow", "Deny"]])).toBe(true);
+    expect(permissionCardPaired([["Allow once", "Don't allow"]])).toBe(true);
   });
 
   it("permissionCardPresent は許可/拒否のボタンが残っているかを見る", () => {

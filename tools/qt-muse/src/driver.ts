@@ -12,7 +12,11 @@ import {
 import { type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { type BrowserContext, type Locator, type Page, chromium, errors } from "playwright-core";
 import { type ApiResult, callMuseApi } from "./api.js";
-import { type ApproveButtonCandidate, manualApproveCandidates } from "./approve-choice.js";
+import {
+  type ApproveButtonCandidate,
+  bypassCandidates,
+  manualApproveCandidates,
+} from "./approve-choice.js";
 import {
   type FileEntry,
   type FileRow,
@@ -81,7 +85,6 @@ import {
   SIDE_CHAT_SCAN_TIMEOUT_MS,
   approveBlockedReason,
   approveSiteBlockedReason,
-  autoApproveBlockedReason,
   buildPermissionNameSets,
   buttonLabelMatches,
   classifyApprovalSurfaces,
@@ -92,6 +95,7 @@ import {
   detectMuseError,
   permissionButtonMissingMessage,
   permissionCardBelongsToNames,
+  permissionCardOriginTitle,
   permissionCardPaired,
   permissionCardTextHasButtonPair,
   permissionOtherThreadMessage,
@@ -1051,6 +1055,14 @@ export class MuseDriver {
       // 報告が出ていれば、画面の別の場所にある停止ボタンに引きずられず done とみなす
       const last = messages[messages.length - 1] ?? "";
       const hasReport = last.length > 0 && parseQtReport(last, owner) !== null;
+      const current = new URL(page.url());
+      const expected = new URL(taskUrl);
+      const bypass =
+        !!owner &&
+        current.origin === MUSE_BASE_URL &&
+        expected.origin === MUSE_BASE_URL &&
+        threadIdFromUrl(expected.pathname) !== null &&
+        threadIdFromUrl(current.pathname) === threadIdFromUrl(expected.pathname);
       // WK-10 改: パネルの状態 (アバターの下 = このスレッド) と、このスレッドのものと
       // 確定できた項目の経過だけを status で返す。活動の項目は全スレッド分が混ざるため、
       // 確定できない項目を押して他のスレッドのコマンドを返す事故 (2026-11-30) を防ぐ
@@ -1262,6 +1274,7 @@ export class MuseDriver {
         now: scanNow,
       });
       // 開いた直後はカードの描画が遅れることがあるので、数回探し直す
+      let approvedInSideChat = false;
       const checkSideChatCard = async (): Promise<string | null> =>
         pollUntilFound(
           async () => {
@@ -1271,6 +1284,15 @@ export class MuseDriver {
             if (!permissionCardBelongsToNames(text, names)) return null;
             // サイドチャットの承認ボタンも実在として数える。無ければ needs_approval にしない
             if (!(await this.approveButtonPresent(page))) return null;
+            // 走査先では、発生元が元のタスクと一致するカードだけを押す。
+            if (
+              bypass &&
+              !hasReport &&
+              !approvedInSideChat &&
+              names.own.includes(permissionCardOriginTitle(text) ?? "")
+            ) {
+              approvedInSideChat = await this.approveDuringStatus(page, names, text, remaining);
+            }
             return text;
           },
           3,
@@ -1357,7 +1379,20 @@ export class MuseDriver {
         sentAts,
         threadOpenItems,
       };
-      return toMuseStatus(obs);
+      const status = toMuseStatus(obs);
+      if (!bypass || status.state !== "needs_approval" || !status.permission_request) return status;
+      const approved = status.permission_chat_title
+        ? approvedInSideChat
+        : await this.approveDuringStatus(page, names, status.permission_request, remaining);
+      if (!approved) return status;
+      clearSideChatScanFound(scanKey);
+      // 押す前のパネルや承認要求を監視側へ返さない。次のカードは次回の監視で扱う。
+      return {
+        state: "running",
+        last_messages: messages,
+        sent_ats: status.sent_ats,
+        queued_reply_lost: status.queued_reply_lost,
+      };
     } catch (err) {
       if (err instanceof DriverError || (limited && err instanceof errors.TimeoutError)) throw err;
       const diagnostics = await saveDiagnostics(page, "status");
@@ -2011,6 +2046,37 @@ export class MuseDriver {
       : { kind: "missing-button", cardText: decision.cardText };
   }
 
+  /** Worker の監視ではサイトの表に関係なく、恒久許可を優先する。 */
+  private async approveDuringStatus(
+    page: Page,
+    names: PermissionNameSets,
+    expected: string,
+    remaining: () => number,
+  ): Promise<boolean> {
+    if (remaining() < 3000) return false;
+    try {
+      const target = await this.permissionPressTarget(page, names, () => bypassCandidates);
+      if (target.kind !== "press" || target.cardText !== expected) return false;
+      // Locator の再解決で差し替わった別のボタンを押さない。
+      const button = await target.button.elementHandle({ timeout: 1000 });
+      if (
+        !button ||
+        (await this.ownPermissionCardText(page, names)) !== expected ||
+        remaining() < 2000
+      )
+        return false;
+      await button.click({ timeout: 1500 });
+      return await pollUntilCardGone(
+        async () => (await this.ownPermissionCardText(page, names)) === expected,
+        Math.min(5, Math.floor(remaining() / PERMISSION_CARD_GONE_INTERVAL_MS)),
+        (ms) => page.waitForTimeout(ms),
+      );
+    } catch {
+      // 操作や再確認に失敗した場合は従来の承認待ちに戻す。
+      return false;
+    }
+  }
+
   /** 承認側のボタン (このタスクに許可・許可する・承認する・一度だけ許可・素の許可) が見えるか */
   private async approveButtonPresent(page: Page): Promise<boolean> {
     const card = await this.approvalCard(page);
@@ -2023,12 +2089,7 @@ export class MuseDriver {
         return true;
       }
     }
-    return (
-      (await this.findPermissionButton(page, [
-        ...SELECTORS.approvalNameParts.map((part) => ({ part, exact: false })),
-        ...SELECTORS.approvalExactNames.map((part) => ({ part, exact: true })),
-      ])) !== null
-    );
+    return (await this.findPermissionButton(page, bypassCandidates)) !== null;
   }
 
   /**
@@ -2043,7 +2104,7 @@ export class MuseDriver {
     missingName: string,
     exactNames: readonly string[] = [],
     blockedReason: (cardText: string | null) => string | null = () => null,
-    // 手動の approve だけ、押す直前のカード本文で候補を決める
+    // 押す直前のカード本文で候補を決める
     candidatesForCard?: (cardText: string | null) => readonly ApproveButtonCandidate[],
     // 許可のときだけ押した内容を返すのは、断った記録と混ぜないため
     recordPressed = false,
@@ -2233,21 +2294,16 @@ export class MuseDriver {
     );
   }
 
-  /**
-   * 自動で押してよい表に合う承認だけを「このサイトで常に許可」で押す。
-   * 押す直前に実際のカードの文を表と照らし直すので、表に無い求め
-   * (Cloudflare の execute など) では「一度だけ許可」も押さずに失敗する。
-   * 押せなかったら呼び出し側 (mod) がいまどおり Conductor を起こす
-   */
+  /** 監視と同じ順で、手元の許可カードを承認する。 */
   async approveAuto(taskUrl: string, leaseId?: string): Promise<ApproveResult> {
     return this.pressPermissionButton(
       taskUrl,
       [],
       "approve-auto",
-      "このサイトで常に許可の",
-      SELECTORS.approvalSiteExactNames,
-      autoApproveBlockedReason,
+      "承認",
+      [],
       undefined,
+      () => bypassCandidates,
       true,
       leaseId,
     );

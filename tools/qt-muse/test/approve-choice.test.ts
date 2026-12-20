@@ -1,6 +1,6 @@
 import { pressedPermissionApproval } from "@quartetto/core/pure/permission-approval";
 import { describe, expect, it } from "vitest";
-import { manualApproveCandidates } from "../src/approve-choice.js";
+import { bypassCandidates, manualApproveCandidates } from "../src/approve-choice.js";
 import { buttonLabelMatches } from "../src/state.js";
 
 /** カードのボタンの並びから、候補の順に最初に合うものを押すものとして選ぶ */
@@ -67,5 +67,21 @@ describe("押した結果に載せるカードの種類とボタン", () => {
         "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可 このサイトで常に許可 許可しない",
       button: "一度だけ許可",
     });
+  });
+});
+
+describe("Worker の許可バイパス", () => {
+  it.each([
+    [["一度だけ許可", "このサイトで常に許可", "許可しない"], "このサイトで常に許可"],
+    [["このタスクに許可", "常に許可", "許可しない"], "常に許可"],
+    [["このタスクに許可", "許可しない"], "このタスクに許可"],
+    [["一度だけ許可", "許可しない"], "一度だけ許可"],
+    [["Allow once", "Always allow", "Deny"], "Always allow"],
+    [["許可しない", "承認しない"], undefined],
+  ] as const)("候補 %j から %s を選ぶ", (labels, expected) => {
+    expect(
+      bypassCandidates.find((c) => labels.some((l) => buttonLabelMatches(l, c.part, c.exact)))
+        ?.part,
+    ).toBe(expected);
   });
 });
