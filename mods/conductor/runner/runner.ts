@@ -528,13 +528,19 @@ async function runPass(
             : status.state;
     return report(row, "failed", { ...details, reason: reason || `exit ${exit}` });
   }
-  const { owned, queued, all_assigned } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`, {
-    kinds,
-    assigned: "all",
-  })) as {
+  const { owned, queued, all_assigned, claim_batch } = (await hubGet(
+    caps.fetch,
+    hubUrl,
+    `${path}/poll`,
+    {
+      kinds,
+      assigned: "all",
+    },
+  )) as {
     owned: Start[];
     queued: string[];
     all_assigned?: boolean;
+    claim_batch?: boolean;
   };
   if (all_assigned) {
     outbox.reconcile(owned);
@@ -570,8 +576,33 @@ async function runPass(
       );
     }
   }
+  const uniqueQueue = [...new Set(queued)];
+  let examinedThrough = 0;
+  let batchOutcomeUnknown = false;
   async function claim(key: string) {
     try {
+      if (claim_batch === true) {
+        const at = uniqueQueue.indexOf(key);
+        if (batchOutcomeUnknown || at < examinedThrough) return;
+        const keys = uniqueQueue.slice(at, at + 8);
+        const { start: row, examined } = (await hubPost(
+          caps.fetch,
+          hubUrl,
+          `${path}/claim-batch?kinds=${encodeURIComponent(kinds)}&assigned=all`,
+          { keys },
+        )) as { start: Start | null; examined: number };
+        if (
+          !Number.isInteger(examined) ||
+          examined < 1 ||
+          examined > keys.length ||
+          (row === null ? examined !== keys.length : row?.request_id !== keys[examined - 1])
+        ) {
+          throw new Error("Runner claim batch returned an invalid result");
+        }
+        examinedThrough = at + examined;
+        if (row) await start(row);
+        return;
+      }
       const { start: row } = (await hubPost(
         caps.fetch,
         hubUrl,
@@ -582,6 +613,8 @@ async function runPass(
       };
       if (row) await start(row);
     } catch (err) {
+      // A lost response might already own a lease; the next poll reconciles it.
+      if (claim_batch === true) batchOutcomeUnknown = true;
       console.error(String(err));
     }
   }

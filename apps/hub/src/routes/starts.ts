@@ -50,6 +50,8 @@ import { retimeInstructions } from "../worker-instructions.js";
 import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
+const CLAIM_LIMIT = 8;
+const claimBatch = z.object({ keys: z.array(id).min(1).max(CLAIM_LIMIT) }).strict();
 const request = workerBriefSchema
   .pick({ goal: true, acceptance: true, claude_reason: true })
   .extend({
@@ -765,10 +767,14 @@ async function claim(
   key: string,
   kinds: readonly string[],
   assigned: boolean,
+  missingOk = false,
 ) {
   const db = env.DB;
   const row = await find(db, key);
-  if (!row) throw notFound("start");
+  if (!row) {
+    if (missingOk) return null;
+    throw notFound("start");
+  }
   if (row.status !== "queued") return null;
   const { input, kind } = view(row);
   if (!isRunnerKind(kind) || (row.host_id && row.host_id !== host)) return null;
@@ -1276,7 +1282,7 @@ export function startRoutes() {
     const queued = await db
       .prepare(
         `SELECT request_id FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?)
-          AND ((?=1 AND host_id IS NOT NULL) OR ${supportedSql}) ORDER BY updated_at,request_id LIMIT 8`,
+          AND ((?=1 AND host_id IS NOT NULL) OR ${supportedSql}) ORDER BY updated_at,request_id LIMIT ${CLAIM_LIMIT}`,
       )
       .bind(c.req.param("host"), Number(assigned), DEFAULT_RUNNER_KIND, kinds)
       .all<{ request_id: string }>();
@@ -1284,8 +1290,33 @@ export function startRoutes() {
       ...(assigned ? { all_assigned: true } : {}),
       owned: owned.results.map(view),
       queued: queued.results.map((r) => r.request_id),
+      claim_batch: true,
     });
   });
+  app.post(
+    "/runner/:host/claim-batch",
+    bodyLimit({
+      maxSize: 2048,
+      onError: () => {
+        throw new ApiError("payload_too_large", "Runner claim batch exceeds 2 KiB");
+      },
+    }),
+    async (c) => {
+      const body = await c.req.json().catch(() => {
+        throw new ApiError("validation_failed", "Runner claim batch must be JSON");
+      });
+      const { keys } = claimBatch.parse(body);
+      const host = c.req.param("host");
+      const kinds = supported(c.req.query("kinds"));
+      const assigned = c.req.query("assigned") === "all" && c.req.query("kinds") !== undefined;
+      for (const [index, key] of [...new Set(keys)].entries()) {
+        const start = await claim(c.env, host, key, kinds, assigned, true);
+        // The runner records each grant before asking for the next one.
+        if (start) return c.json({ start, examined: index + 1 });
+      }
+      return c.json({ start: null, examined: new Set(keys).size });
+    },
+  );
   app.post("/runner/:host/:key/claim", async (c) =>
     c.json({
       start: await claim(

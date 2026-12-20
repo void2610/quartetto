@@ -581,3 +581,41 @@ exit 1
     expect((await call(`tasks/${lease.task_id}`)).body.status).not.toBe("done");
   });
 }, 30000);
+
+it("keeps single claims with an older Hub that does not advertise batching", async () => {
+  await withRunner(input, async ({ conductor, poll, faults }) => {
+    faults.legacyClaim = true;
+    const start = await conductor(
+      "start",
+      {
+        project_id: "quartetto",
+        agent_id: "codex",
+        goal: "確認",
+        acceptance: ["確認"],
+      },
+      "legacy-claim-test",
+    );
+    await poll();
+    expect(faults.claimCalls).toContain("single");
+    expect(faults.claimCalls).not.toContain("batch");
+    expect((await call(`starts/${start.request_id}`)).body.status).not.toBe("queued");
+    await conductor("cancel", { lease_id: start.lease.id });
+    await poll();
+  });
+}, 30000);
+
+it("does not send a second claim in a poll whose batch grant response was lost", async () => {
+  await withRunner(input, async ({ conductor, poll, faults }) => {
+    const job = await conductor(
+      "start",
+      { project_id: "quartetto", agent_id: "codex", goal: "確認", acceptance: ["確認"] },
+      "ambiguous-claim",
+    );
+    expect(job).toMatchObject({ runner_status: "queued" });
+    faults.appendStaleClaim = true;
+    faults.hideBatchResponse = true;
+    await poll();
+    expect(faults.claimCalls).toEqual(["batch"]);
+    expect((await call(`starts/${job.request_id}`)).body.status).toBe("starting");
+  });
+}, 30000);

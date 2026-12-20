@@ -180,6 +180,10 @@ interface RunnerTest {
     claimInput?: Record<string, unknown>;
     /** Hub が取得を受理した直後に Runner を止め、応答を届けない */
     killAfterClaim?: boolean;
+    legacyClaim?: boolean;
+    hideBatchResponse?: boolean;
+    appendStaleClaim?: boolean;
+    claimCalls: string[];
   };
 }
 
@@ -193,6 +197,7 @@ export async function withRunner(
     interruptAt: "running",
     failContext: false,
     loseDelivery: true,
+    claimCalls: [],
   };
   const server = createServer(async (req, res) => {
     let data = "";
@@ -241,6 +246,25 @@ export async function withRunner(
       return;
     }
     res.writeHead(response.status);
+    if (req.url?.startsWith("/v1/runner/") && req.url.includes("/claim")) {
+      faults.claimCalls.push(req.url.includes("/claim-batch") ? "batch" : "single");
+      if (faults.hideBatchResponse && req.url.includes("/claim-batch") && response.ok) {
+        faults.hideBatchResponse = false;
+        res.end("claim response intentionally unreadable");
+        return;
+      }
+    }
+    if (
+      (faults.legacyClaim || faults.appendStaleClaim) &&
+      req.url?.includes("/poll?") &&
+      response.ok
+    ) {
+      const result = (await response.json()) as Record<string, unknown>;
+      if (faults.legacyClaim) result.claim_batch = undefined;
+      if (faults.appendStaleClaim && Array.isArray(result.queued)) result.queued.push("stale");
+      res.end(JSON.stringify(result));
+      return;
+    }
     if (faults.claimInput && req.url?.includes("/claim") && response.ok) {
       const claim = (await response.json()) as { start?: { input: Record<string, unknown> } };
       if (claim.start) Object.assign(claim.start.input, faults.claimInput);
