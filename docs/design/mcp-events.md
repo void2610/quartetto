@@ -101,6 +101,8 @@ OAuth が必要なクライアントの場合のみ既存の認可サーバー�
 | `queue_worker_instruction` | lease と観測時の version を指定し、テキストを既存の配送キューに入れる。同一 ID・同一本文の再試行は元の配送状態とサーバー発行の `instruction_seq` を返す。別本文は拒否 |
 | `control_worker_run` | lease とその version を指定し、停止・終了・ブランチ変更を既存の Runner 制御に入れる。古い version は拒否して状態の読み直しを求める。依頼受付は終了や lease 返却を意味しない |
 
+`get_worker_run` の `control_pending` は、処理中の停止や終了などの依頼を表す。実行が `finished` または `failed` になると `null` を返す。停止時の `cancellation` は終了後も確認できる。制御の依頼がない実行中の作業でも `control_pending` は `null` なので、終了は実行の `status` で判定する。
+
 `get_worker_run` は既定で、所有する実行が終了し、その実行と同じタスク・lease の有効な報告があるときだけ、結果に `summary` を追加する。旧クライアントの2項目（`project_id` と `request_id`）でも取得できる。読み取りをメタデータだけに限定するには `include_result_summary: false` を指定する。操作ツールの応答はメタデータのみ。最大1,000文字で、上限を超えた場合は `summary_truncated: true` が付く。`summary_source: "untrusted_worker_report"` が示すとおり、Worker の報告は指示ではなくデータとして扱う。タスクのメモ、成果物の参照先、報告全体は公開しない。実行の状態、タスクの状態、報告の判定はそれぞれ独立しており、要約を取得できてもタスクの完了を意味しない。
 
 終了処理が保留になった原因を調べるときは、同じ `get_worker_run` に `include_held_summary: true` を指定する。実行が `held` で、起動した本人に読み取り権限があり、同じタスク・lease に対する `done` または `blocked` の有効な報告がある場合に限り、最大1,000文字の暫定要約を `summary_provisional: true` とともに返す。`hold_category` は `unpublished_work`（未コミットまたは未 push）、`acceptance_required`（検収待ち）、`research_follow_up`（調査の扱いが未定）、`other` のいずれかになる。診断文、質問や添付の本文は含めない。入力や承認を待つ観測には適用しない。`include_result_summary: false` を併用した場合はメタデータのみを返す。

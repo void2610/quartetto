@@ -278,7 +278,8 @@ function observation(
     version: run.version,
     status: run.status,
     task_status: run.task_status,
-    control_pending: run.control,
+    // 終了後の control は停止の経緯を示す記録。クライアントに処理待ちを続けさせない。
+    control_pending: run.status === "finished" || run.status === "failed" ? null : run.control,
     ...(run.control === "cancel" ||
     (run.status === "failed" && (run.reason === "cancelled" || run.reason === "task_cancelled"))
       ? {

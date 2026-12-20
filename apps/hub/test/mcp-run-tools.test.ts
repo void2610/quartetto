@@ -219,6 +219,7 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
   const terminal = (await tool("get_worker_run", target)).result.structuredContent;
   expect(terminal).toMatchObject({
     status: "failed",
+    control_pending: null,
     cancellation: { stop_attempt_recorded: false },
   });
   expect(
@@ -461,8 +462,23 @@ it("requires an explicit opt-in for owned provisional reports and hides Runner d
     report_status: "done",
   });
   expect(JSON.stringify(done)).not.toContain("private");
-  expect((await send(held.version, "finished")).status).toBe(200);
+  const close = await tool("control_worker_run", {
+    ...args,
+    lease_id: held.lease_id,
+    expected_version: held.version,
+    action: "close",
+  });
+  expect(close.result.structuredContent).toMatchObject({
+    status: "held",
+    control_pending: "close",
+  });
+  expect((await send(close.result.structuredContent.version, "finished")).status).toBe(200);
   const finished = await current();
+  expect(finished).toMatchObject({ status: "finished", control_pending: null });
+  expect(await current({ ...args, include_result_summary: false })).toMatchObject({
+    status: "finished",
+    control_pending: null,
+  });
   expect(finished.result).toHaveProperty("summary");
   expect(finished.result).not.toHaveProperty("summary_provisional");
 });
