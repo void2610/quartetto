@@ -202,6 +202,7 @@ export async function tryAcquire(
            OR b.expires_at<=unixepoch('subsec')*1000
            OR EXISTS(SELECT 1 FROM leases other WHERE other.task_id=t.id AND other.status='active')))
        AND COALESCE(json_extract(s.input,'$.kind'),?)=decisions.agent_kind
+       AND (json_extract(s.input,'$.host_id') IS NULL OR json_extract(s.input,'$.host_id')=decisions.host_id)
        AND (json_extract(s.input,'$.provider_id') IS NULL OR json_extract(s.input,'$.provider_id')=decisions.provider_id))`
     : `AND (? IS NULL OR EXISTS(SELECT 1 FROM tasks WHERE id=? AND project_id=decisions.project_id AND status NOT IN ('done','cancelled')))
        AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE task_id=? AND status IN ('queued','starting','running','held'))`;

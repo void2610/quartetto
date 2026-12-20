@@ -133,7 +133,7 @@ it("starts one exact owned existing task and rejects foreign, REST, stale and re
         title: "現在の題名",
       })
     ).result.structuredContent;
-    const arg = payload(renamed, "created", "attach");
+    const arg = { ...payload(renamed, "created", "attach"), host_id: "mac-a" };
     expect((await tool(submit, arg, noAttach)).error?.code).toBe(-32001);
     expect((await tool(submit, arg, other)).error?.data?.code).toBe("not_found");
     expect((await tool(submit, { ...arg, creation_request_id: "rename" })).error?.data?.code).toBe(
@@ -168,6 +168,10 @@ it("starts one exact owned existing task and rejects foreign, REST, stale and re
     ).toBe("refused");
     const run = (await relay(`${id}/claim`, {})).start;
     expect(run?.task_id).toBe(task.task_id);
+    expect(
+      (await tool("get_worker_start", { project_id: "quartetto", request_id: "attach" })).result
+        .structuredContent,
+    ).toMatchObject({ requested_host_id: "mac-a", host_confirmed: true });
     expect(
       (await tool("get_worker_run", { project_id: "quartetto", request_id: "attach" })).result
         .structuredContent.lease_id,
@@ -206,7 +210,10 @@ it("starts one exact owned existing task and rejects foreign, REST, stale and re
       await tool("get_worker_run", { project_id: "quartetto", request_id: "reuse-source" })
     ).result.structuredContent as { status: string; version?: number };
     expect(seen.status).toBe("finished");
-    const exact = { ...from, source_version: seen.version };
+    const exact = { ...from, source_version: seen.version, host_id: "mac-a" };
+    expect((await tool(reuse, { ...exact, host_id: "other" })).error?.data?.code).toBe(
+      "stale_base",
+    );
     expect((await tool(reuse, { ...exact, source_lease_id: "unrelated" })).error?.data?.code).toBe(
       "stale_base",
     );

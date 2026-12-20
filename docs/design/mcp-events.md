@@ -250,6 +250,18 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 - `get_worker_instruction` に `project_id`、`request_id`、送信時の `instruction_id` を渡すと、再送せずに配信状態を読める。どちらの照会にも `run_permissions` の `read` が必要。
 - 専用 Bearer のクライアントにも `existing_task_start_projects` を指定できる。対象プロジェクトの起動許可と作成時の受領記録が必要。再利用には `run_permissions` の `reuse` も指定する。鍵や許可を取り消すと、既存タスクの受付後でも起動直前の検査で拒否される。
 
+### 指定した端末でだけ起動する
+
+端末を限定したい場合は `submit_worker_start` または `submit_worker_start_for_task` の `host_id` に、Quartetto に登録した作業ホストの ID を指定する。依頼文に端末名を書くだけでは割当を制限できない。省略すると従来どおり自動で割り当てる。
+
+```json
+{"project_id":"example","request_id":"verify-desktop-01","kind":"muse","host_id":"desk","goal":"割り当てられた端末で動作を確認する","acceptance":["試験結果を報告する"]}
+```
+
+プロジェクト要件、Runner の対応状況、利用許可、同時実行数はそのまま適用する。指定した台が対象外なら受付処理で拒否する。受付後に台が使えなくなった場合も、別の台や作業ホストなしの Muse へ振り替えない。`reuse_worker_run` で指定する場合は元の作業ホストと一致する必要がある。同じ依頼 ID でホストを変更することはできない。
+
+指定した本人には `get_worker_start` で `requested_host_id` と `host_confirmed` が返る。後者が true ならそのタスクと依頼の lease に記録された作業ホストが一致する。これは作業先の確認に限る。ブラウザを動かす `control_host` は別の端末でもよく、画面が開いたかどうかは Worker の報告で確認する。
+
 ### イベント購読に対応していないクライアント
 
 `events/subscribe` を使えるクライアントは従来どおりに購読できる。通常のツールだけを呼べるクライアントには、受信先を管理者が設定する。専用 Bearer の各要素、または OAuth の各 subject に次の項目を追加する。実際の URL と鍵は Hub のシークレットにのみ保存する。

@@ -1,3 +1,4 @@
+import { SLUG_RE } from "@quartetto/core/pure/ids";
 import { z } from "zod";
 import { equalHex, sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
@@ -328,6 +329,12 @@ const startTool = {
         description: "Client idempotency key; reuse only for identical instructions.",
       },
       kind: { type: "string" },
+      host_id: {
+        type: "string",
+        pattern: SLUG_RE.source,
+        description:
+          "Optional exact registered work host ID. Never falls back to a different host. For reuse it must match the previous lease. Omit for automatic placement.",
+      },
       goal: {
         type: "string",
         description:
@@ -398,7 +405,8 @@ const reuseRun = {
 };
 const startStatusTool = {
   name: "get_worker_start",
-  description: "Read the submission status and task ID for the client's own Worker request.",
+  description:
+    "Read your Worker request status and task ID. For a pinned request, host_confirmed verifies the work host on the assigned lease.",
   inputSchema: {
     type: "object",
     properties: { ...projectSchema.properties, request_id: { type: "string" } },
@@ -641,6 +649,7 @@ async function callTool(
         project_id: id,
         request_id: id,
         kind: id,
+        host_id: z.string().regex(SLUG_RE).optional(),
         goal: z.string(),
         branch: workerBranch.optional(),
         acceptance: z.array(z.string()).min(1),
@@ -704,6 +713,7 @@ async function callTool(
           project_id: id,
           request_id: id,
           kind: id,
+          host_id: z.string().regex(SLUG_RE).optional(),
           goal: z.string(),
           branch: workerBranch.optional(),
           acceptance: z.array(z.string()).min(1),

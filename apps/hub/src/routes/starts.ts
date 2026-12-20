@@ -1,4 +1,4 @@
-import { generateId, leasePatchSchema, workerBriefSchema } from "@quartetto/core";
+import { generateId, leasePatchSchema, slugSchema, workerBriefSchema } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
 import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
@@ -63,6 +63,7 @@ const request = workerBriefSchema
     project_id: id,
     kind: z.string().refine(isRunnerKind, "Runner が扱えない種類です").optional(),
     provider_id: id.optional(),
+    host_id: slugSchema.optional(),
     branch: workerBranch.optional(),
     acceptance: workerBriefSchema.shape.acceptance.min(1),
     human_message_id: z
@@ -197,6 +198,7 @@ async function reusableSource(
   client: ExternalGrant,
   binding: ExistingTaskBinding,
   kind: string,
+  hostId?: string,
 ) {
   if (!binding.source_request_id || !binding.source_lease_id || binding.source_version == null)
     throw notFound("start");
@@ -221,6 +223,7 @@ async function reusableSource(
     source.result?.status !== "done" ||
     !placement ||
     !source.host_id ||
+    (hostId && placement.host_id !== hostId) ||
     source.external_ref?.organizer ||
     !runnerProfile(source.kind)?.reuse
   )
@@ -237,6 +240,8 @@ async function register(
 ) {
   const db = env.DB;
   const key = input.request_id;
+  if (input.host_id && !origin)
+    throw new ApiError("validation_failed", "host_id は MCP の起動依頼専用です");
   if (!origin && key.startsWith("external-"))
     throw new ApiError("validation_failed", "external- は外部受付の内部 ID に予約されています");
   // 外部からの依頼には、人間の発言の代わりに設定された許可で受けたことを残す。
@@ -271,7 +276,7 @@ async function register(
   if (!project) throw notFound("project");
   if (project.status === "archived")
     throw new ApiError("project_archived", "保管済みのプロジェクトです");
-  projectDefaultRequires(input.project_id, project.config);
+  const requires = projectDefaultRequires(input.project_id, project.config);
   await assertProjectRepository(db, input.project_id, input.goal, [input.project_id]);
   if (!origin && !(await hasHumanOrigin(db, input.project_id, { data: input })))
     throw new ApiError(
@@ -286,6 +291,7 @@ async function register(
       client,
       binding,
       input.kind ?? DEFAULT_RUNNER_KIND,
+      input.host_id,
     );
     const hosts = await readyRunners(env, input.project_id);
     const candidates = await computeCandidates(
@@ -338,6 +344,17 @@ async function register(
     )
       throw new ApiError("stale_base", "引き継ぎ元か作業先の状態が変わりました");
     return view(stored);
+  }
+  // 端末指定は候補を狭めるだけ。指定が誤っていても別の台や台なしで始めない。
+  if (input.host_id) {
+    const hosts = await readyRunners(env, input.project_id);
+    const candidates = await computeCandidates(db, requires, input.project_id, hosts, {
+      host: input.host_id,
+      kind: input.kind ?? DEFAULT_RUNNER_KIND,
+      providerId: input.provider_id,
+    });
+    if (!candidates.some((candidate) => candidate.host_id === input.host_id))
+      throw new ApiError("agent_offline", "指定した作業ホストはこの依頼で利用できません");
   }
   await assertStartAllowed(
     db,
@@ -560,6 +577,8 @@ export async function submitExternalStart(
   >,
 ) {
   const input = parseExternalInput(body);
+  if (input.host_id && !mcpOwner)
+    throw new ApiError("validation_failed", "host_id は MCP の起動依頼専用です");
   const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
   if (refusal) throw new ApiError("forbidden", refusal);
   const db = env.DB;
@@ -586,6 +605,7 @@ export async function submitExternalStart(
           principal_id: mcpOwner,
         },
         input.kind ?? DEFAULT_RUNNER_KIND,
+        input.host_id,
       );
     await db.batch([
       insert,
@@ -676,6 +696,16 @@ export async function externalStartStatus(
   const start =
     row.status === "accepted" ? await find(env.DB, await externalStartId(client.id, key)) : null;
   const owned = start?.requester === externalOwner(client.id) ? start : null;
+  // 依頼者が指定済みのホストだけを照合する。Runner やブラウザの操作先とは区別する。
+  const hostId = mcpOwner && row.mcp_owner === mcpOwner ? input.host_id : undefined;
+  const confirmed =
+    hostId &&
+    owned?.lease_id &&
+    (await env.DB.prepare(
+      "SELECT 1 FROM leases WHERE id=? AND task_id=? AND project_id=? AND host_id=? AND json_extract(external_ref,'$.runner_request_id')=?",
+    )
+      .bind(owned.lease_id, owned.task_id, input.project_id, hostId, owned.request_id)
+      .first());
   const approval =
     owned?.status === "held" ? await readApprovalObservation(env.DB, owned.request_id) : null;
   return {
@@ -683,6 +713,7 @@ export async function externalStartStatus(
     status: row.status,
     reason: row.reason,
     worker_status: owned?.status ?? null,
+    ...(hostId ? { requested_host_id: hostId, host_confirmed: !!confirmed } : {}),
     ...(approval ? { pending_approval: approval } : {}),
     task_id: owned?.task_id ?? null,
   };
@@ -783,6 +814,7 @@ async function claim(
   if (row.status !== "queued") return null;
   const { input, kind } = view(row);
   if (!isRunnerKind(kind) || (row.host_id && row.host_id !== host)) return null;
+  if (input.host_id && input.host_id !== host) return null;
   const reject = async (reason: string) => {
     if (row.lease_id) await abortQueued(env, row, reason);
     else {
@@ -894,11 +926,14 @@ async function claim(
   if (!project || project.status === "archived") return wait("project_archived");
   const requires = projectDefaultRequires(row.project_id, project.config);
   const hosts = await readyRunners(env, row.project_id);
-  const candidates = await computeCandidates(db, requires, row.project_id, hosts, {
+  const choices = await computeCandidates(db, requires, row.project_id, hosts, {
     host,
     kind,
     providerId: input.provider_id,
   });
+  const candidates = input.host_id
+    ? choices.filter((candidate) => candidate.host_id === input.host_id)
+    : choices;
   const candidate =
     candidates.find(
       (c) => c.available && (!sharesConductorPool(c) || !!input.claude_reason?.trim()),
@@ -1319,10 +1354,12 @@ export function startRoutes() {
     const queued = await db
       .prepare(
         `SELECT request_id,updated_at FROM worker_starts s WHERE status='queued' AND (host_id IS NULL OR host_id=?)
+          AND (json_extract(s.input,'$.host_id') IS NULL OR json_extract(s.input,'$.host_id')=?)
           AND ((?=1 AND host_id IS NOT NULL) OR ${supportedSql}) ${window} ${after}
           ORDER BY updated_at,request_id LIMIT ${paged ? CLAIM_LIMIT + 1 : CLAIM_LIMIT}`,
       )
       .bind(
+        c.req.param("host"),
         c.req.param("host"),
         Number(assigned),
         DEFAULT_RUNNER_KIND,
