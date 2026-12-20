@@ -168,6 +168,15 @@ function observation(
     status: run.status,
     task_status: run.task_status,
     control_pending: run.control,
+    ...(run.control === "cancel" ||
+    (run.status === "failed" && (run.reason === "cancelled" || run.reason === "task_cancelled"))
+      ? {
+          cancellation: {
+            // This is also set when the stop response is lost, not proof of a click.
+            stop_attempt_recorded: run.external_ref?.cancel_requested === true,
+          },
+        }
+      : {}),
     result: {
       state,
       report_status: QT_REPORT_STATUSES.find((value) => value === report) ?? null,

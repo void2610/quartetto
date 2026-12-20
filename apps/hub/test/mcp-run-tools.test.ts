@@ -181,6 +181,10 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
     ).error,
   ).toBeUndefined();
   const cancelling = (await tool("get_worker_run", target)).result.structuredContent;
+  expect(cancelling).toMatchObject({
+    control_pending: "cancel",
+    cancellation: { stop_attempt_recorded: false },
+  });
   expect(
     (
       await call(
@@ -196,7 +200,10 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
     ).status,
   ).toBe(200);
   const terminal = (await tool("get_worker_run", target)).result.structuredContent;
-  expect(terminal.status).toBe("failed");
+  expect(terminal).toMatchObject({
+    status: "failed",
+    cancellation: { stop_attempt_recorded: false },
+  });
   expect(
     (
       await tool("control_worker_run", {
@@ -215,6 +222,42 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
       })
     ).error?.data?.code,
   ).toBe("stale_base");
+});
+
+it("returns only a stop attempt flag, not raw Runner data, after a cancelled owned run", async () => {
+  const args = { ...target, request_id: "stop-evidence" };
+  expect(
+    (await tool("submit_worker_start", { ...input, ...args, kind: "codex" })).error,
+  ).toBeUndefined();
+  await call(`${runner}poll`, undefined, "relay");
+  const key = await externalStartId("client", args.request_id);
+  expect((await call(`${runner}${key}/claim`, {}, "relay")).body.start.status).toBe("starting");
+  const run = (await tool("get_worker_run", args)).result.structuredContent;
+  expect(run).not.toHaveProperty("cancellation");
+  const control = {
+    ...args,
+    lease_id: run.lease_id,
+    expected_version: run.version,
+    action: "cancel",
+  };
+  expect((await tool("control_worker_run", control)).error).toBeUndefined();
+  const pending = (await tool("get_worker_run", args)).result.structuredContent;
+  const ref = { cancel_requested: true, private_value: "test-private-runner-ref" };
+  const terminalReport = {
+    lease_id: run.lease_id,
+    version: pending.version,
+    status: "failed",
+    reason: "cancelled",
+    external_ref: ref,
+  };
+  expect((await call(`${runner}${key}/report`, terminalReport, "relay")).status).toBe(200);
+  const observed = (await tool("get_worker_run", args)).result.structuredContent;
+  expect(observed).toMatchObject({
+    status: "failed",
+    cancellation: { stop_attempt_recorded: true },
+  });
+  expect(JSON.stringify(observed)).not.toContain(ref.private_value);
+  expect((await tool("get_worker_run", args, foreign)).error?.data?.code).toBe("not_found");
 });
 
 it("returns the exact finished Worker summary by default only to the owner", async () => {
