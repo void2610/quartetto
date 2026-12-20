@@ -24,6 +24,10 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
       );
       expect((await driver.status(url)).state).toBe("needs_approval");
       expect(await page.title()).toBe("");
+      expect((await driver.status(url, owner, [], 10000, "stop-recheck")).state).toBe(
+        "needs_approval",
+      );
+      expect(await page.title()).toBe("");
       for (const [choices, chosen] of [
         [["一度だけ許可", "このサイトで常に許可", "許可しない"], "このサイトで常に許可"],
         [["このタスクに許可", "常に許可", "許可しない"], "常に許可"],

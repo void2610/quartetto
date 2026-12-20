@@ -43,7 +43,7 @@ export async function runMuseRequest(
   // Lookup only reads the receipt and validates its owner. The completed
   // receipt is published by atomic rename; a pending receipt stays unusable.
   if (!profileLock || (args.length === 1 && args[0] === "lookup"))
-    return runParsedMuseRequest(driver, request, directory);
+    return runParsedMuseRequest(driver, request, directory, stopRecheck);
 
   // A routine browser observation should yield quickly to the current holder.
   // Only the exact owned cancel operation may opt into a short acquisition.
@@ -61,13 +61,18 @@ export async function runMuseRequest(
         : undefined,
   );
   try {
-    return await runParsedMuseRequest(driver, request, directory);
+    return await runParsedMuseRequest(driver, request, directory, stopRecheck);
   } finally {
     lock.release();
   }
 }
 
-async function runParsedMuseRequest(driver: Driver, request: MuseRun, directory: string) {
+async function runParsedMuseRequest(
+  driver: Driver,
+  request: MuseRun,
+  directory: string,
+  stopRecheck: boolean,
+) {
   const { lease_id, task_id, args } = request;
   const [command, flag, value, ...rest] = args;
   const path = join(directory, `${lease_id}.json`);
@@ -121,6 +126,7 @@ async function runParsedMuseRequest(driver: Driver, request: MuseRun, directory:
         owner,
         rest.slice(4).filter((_, i) => i % 2 === 1),
         RUNNER_STATUS_BUDGET_MS,
+        stopRecheck ? "stop-recheck" : "poll",
       )
       .catch((error: unknown) => {
         if (!(error instanceof errors.TimeoutError)) throw error;

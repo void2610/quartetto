@@ -1014,6 +1014,7 @@ export class MuseDriver {
     owner?: QtReportOwner,
     identityTokens: readonly string[] = [],
     budgetMs?: number,
+    reason: "poll" | "stop-recheck" = "poll",
   ): Promise<MuseStatus> {
     const started = Date.now();
     const remaining = () =>
@@ -1058,7 +1059,9 @@ export class MuseDriver {
       const hasReport = last.length > 0 && parseQtReport(last, owner) !== null;
       const current = new URL(page.url());
       const expected = new URL(taskUrl);
+      // 停止できたかを調べている間に、保留中の操作を再開させない。
       const bypass =
+        reason === "poll" &&
         !!owner &&
         current.origin === MUSE_BASE_URL &&
         expected.origin === MUSE_BASE_URL &&

@@ -57,7 +57,7 @@ it("起動応答を取り直しても同じサイドチャットを返し本文�
     "--identity-token",
     "repo",
   ]);
-  expect(driver.status).toHaveBeenCalledWith(url, owner, ["repo"], RUNNER_STATUS_BUDGET_MS);
+  expect(driver.status).toHaveBeenCalledWith(url, owner, ["repo"], RUNNER_STATUS_BUDGET_MS, "poll");
   await run(["reply", "--task", url, "--text", "別の条件"]);
   expect(driver.reply).toHaveBeenCalledWith(url, "別の条件");
   for (const action of ["history", "cancel", "archive"] as const) {
@@ -279,7 +279,13 @@ it("停止試行後の状態照会だけが普通の確認より長くロック�
     holder.release();
     await vi.advanceTimersByTimeAsync(100);
     await stopRecheck;
-    expect(driver.status).toHaveBeenCalledExactlyOnceWith(url, owner, [], RUNNER_STATUS_BUDGET_MS);
+    expect(driver.status).toHaveBeenCalledExactlyOnceWith(
+      url,
+      owner,
+      [],
+      RUNNER_STATUS_BUDGET_MS,
+      "stop-recheck",
+    );
     expect(driver.cancel).not.toHaveBeenCalled();
   } finally {
     vi.useRealTimers();

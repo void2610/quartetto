@@ -30,6 +30,7 @@ export interface DriverLike {
     owner?: QtReportOwner,
     identityTokens?: readonly string[],
     budgetMs?: number,
+    reason?: "poll" | "stop-recheck",
   ): Promise<MuseStatus>;
   history(taskUrl: string, last?: number, dir?: string): Promise<{ messages: ChatMessage[] }>;
   list(limit: number): Promise<{ tasks: MuseTaskSummary[] }>;
