@@ -225,3 +225,57 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 レビュー照会を許可する。別の接続先やAPIキーを作らず、旧来のHTTP起動受付にはこの権限を渡さない。
 管理APIや承認操作は対象外。削除または期限切れで操作権限だけが外れ、読み取りと既存の購読は残る。
 複数のクライアントで同一のOAuth利用者を使う場合は同じ許可が適用される。
+
+## 通常の MCP ツールからの操作
+
+`/mcp` の `tools/list` は接続した主体の許可に応じて変わる。設定を変更したらクライアントでツール一覧を再読み込みする。`/mcp-read` の公開範囲は従来の2ツールのまま。
+
+### Worker を再発見する
+
+- `list_worker_starts` に `project_id` を渡すと、自分の起動依頼の ID、受付状態、時刻、種類と、許可された Worker の種類が返る。次のページには `next_cursor` を `cursor` として渡す。別の主体の依頼や HTTP 専用の依頼は含まない。
+- `get_worker_instruction` に `project_id`、`request_id`、送信時の `instruction_id` を渡すと、再送せずに配信状態を読める。どちらの照会にも `run_permissions` の `read` が必要。
+- 専用 Bearer のクライアントにも `existing_task_start_projects` を指定できる。対象プロジェクトの起動許可と作成時の受領記録が必要。再利用には `run_permissions` の `reuse` も指定する。鍵や許可を取り消すと、既存タスクの受付後でも起動直前の検査で拒否される。
+
+### イベント購読に対応していないクライアント
+
+`events/subscribe` を使えるクライアントは従来どおりに購読できる。通常のツールだけを呼べるクライアントには、受信先を管理者が設定する。専用 Bearer の各要素、または OAuth の各 subject に次の項目を追加する。実際の URL と鍵は Hub のシークレットにのみ保存する。
+
+```json
+{
+  "wake_webhook": {
+    "url": "https://receiver.example.com/quartetto/wake",
+    "secret": "whsec_<24〜64バイトの乱数をBase64にした値>"
+  }
+}
+```
+
+上記の通知設定と同じく、受信先のオリジンを `MCP_WEBHOOK_ORIGINS` に登録し、`MCP_EVENTS_ENCRYPTION_KEY` を設定する。受信側は Standard Webhooks の署名を検証し、初回の challenge を返し、イベント ID で重複を除いて対象の会話を起こす。受信側に会話を再開する機能がない製品は、Hub からの通知だけでは再開できない。主体・受信先は会話の区別が必要な単位で分ける。
+
+| ツール | 引数の例 | 結果 |
+| --- | --- | --- |
+| `list_event_subscriptions` | `{}` | 利用可能なイベントと自分の設定済み受信先の購読 |
+| `subscribe_event` | `{"name":"loop","interval_minutes":5}` | 1〜1440 分の周期を登録または更新。プロジェクト指定は不要 |
+| `subscribe_event` | `{"name":"task.stalled","project_id":"example-project"}` | 停滞の購読。`MCP_STALLED_EVENTS_ENABLED=1` が必要 |
+| `unsubscribe_event` | `{"subscription_id":"sub_…"}` | 自分の受信先の該当購読を解除 |
+
+`task.completed`、`worker.status`、`worker.needs_input`、`instruction.status` もプロジェクト指定で購読できる。`refreshBefore` より前に同じ引数を再送して更新する。配信先を変更する場合は旧設定のまま先に解除する。配信の一斉停止には許可オリジンまたは主体を外す。
+
+### Console 全体の操作
+
+**Hub 全体の管理者専用。** 以下の操作はプロジェクトを横断する。プロジェクト限定の利用者には付けない。専用 Bearer の各要素または OAuth の各 subject の `console_tools` に、必要なツール名だけを完全一致で列挙する。省略時はすべて無効。通常の OAuth ではさらに `quartetto:console` スコープも必要。Access モードでは主体の設定を使う。既存の起動権限やオペレーター設定だけでは有効にならない。
+
+```json
+{"console_tools":["console_summary","console_conductor","console_wait"]}
+```
+
+一覧と実行時の両方で権限を照合する。`console_message` は Console からの発言として扱われ、判断の回答も送れる。`console_invite_runner` は短時間有効な参加コードを発行する。録画、添付、記憶、会話、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
+
+| 機能 | ツール名（先頭に `console_` を付ける） |
+| --- | --- |
+| 全体・進捗 | `summary`, `snapshot`, `wait`, `events`, `leases`, `prs`, `artifacts` |
+| プロジェクト・タスク | `projects`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `worker_instruction` |
+| 連絡・判断 | `agenda`, `agenda_list`, `reminder`, `delete_agenda`, `conversation`, `message`, `unanswer`, `attachment`, `media`, `conductor`, `conductor_power` |
+| 実行環境 | `agents`, `agent`, `hosts`, `host`, `providers`, `pools`, `runners`, `connection_keys`, `invite_runner`, `runner_settings`, `workspace`, `reorder`, `agent_settings`, `primary_agent`, `host_settings`, `provider_settings` |
+| 記憶 | `memory`, `organize`, `organizer_settings`, `add_memory`, `delete_memory`, `memory_instruction`, `memory_review` |
+
+対応表のテストは `apps/hub/test/mcp-console-coverage.test.ts`。Console API に操作を追加した場合、対応先をテストに加えるまで型検査は通らない。

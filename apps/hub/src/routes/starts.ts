@@ -24,7 +24,7 @@ import {
 } from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
-import { mcpOAuthOwners, mcpStartGrants } from "../mcp-oauth.js";
+import { mcpOwners, mcpStartGrants } from "../mcp-oauth.js";
 import { mcpTaskProgress } from "../mcp-task-progress.js";
 import { runnerDocumentStatements } from "../runner-deliverables.js";
 import {
@@ -177,7 +177,7 @@ interface ExistingTaskBinding {
 
 async function existingTaskRefusal(env: Env, binding: ExistingTaskBinding, kind: string) {
   const grant = mcpStartGrants(env).find((entry) => entry.id === binding.client_id);
-  const owner = (await mcpOAuthOwners(env)).find((entry) => entry.id === binding.principal_id);
+  const owner = (await mcpOwners(env)).find((entry) => entry.id === binding.principal_id);
   if (
     binding.expires_at <= Date.now() ||
     !owner ||

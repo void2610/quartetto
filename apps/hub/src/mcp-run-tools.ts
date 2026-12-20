@@ -6,6 +6,7 @@ import {
 } from "@quartetto/core/pure/report";
 import { EXEC_STATES } from "@quartetto/core/pure/worker";
 import { INSTRUCTION_MAX_CHARS } from "@quartetto/core/pure/worker-instruction";
+import { DEFAULT_RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import { z } from "zod";
 import { sha256Hex } from "./auth.js";
 import { consoleInboxClient } from "./console-inbox.js";
@@ -51,6 +52,27 @@ const schema = (properties: Record<string, unknown>, required = Object.keys(prop
 });
 const writeAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
 const definitions = {
+  list_worker_starts: {
+    permission: "read",
+    description:
+      "List your Worker request IDs and intake states in one project. Includes allowed Worker kinds. Pass next_cursor as cursor to continue.",
+    inputSchema: schema(
+      {
+        project_id: fields.project_id,
+        cursor: { type: "string" },
+        limit: { type: "integer", minimum: 1, maximum: 50 },
+      },
+      ["project_id"],
+    ),
+    annotations: { readOnlyHint: true },
+  },
+  get_worker_instruction: {
+    permission: "read",
+    description:
+      "Read delivery state for your Worker instruction by its original instruction ID without resending it.",
+    inputSchema: schema({ ...fields, instruction_id: { type: "string" } }),
+    annotations: { readOnlyHint: true },
+  },
   get_worker_run: {
     permission: "read",
     description:
@@ -205,12 +227,48 @@ export async function callRunTool(
 ) {
   if (!principal.run_permissions?.includes(definitions[name].permission))
     throw new ApiError("forbidden", "Worker operation is not permitted");
+  if (name === "list_worker_starts") {
+    const { project_id, cursor, limit } = z
+      .object({
+        project_id: id,
+        cursor: id.optional(),
+        limit: z.number().int().min(1).max(50).default(20),
+      })
+      .strict()
+      .parse(payload);
+    if (!grant.projects.includes(project_id))
+      throw new ApiError("forbidden", "Project is not permitted");
+    const { results } =
+      await env.DB.prepare(`SELECT request_id,status,created_at,updated_at,coalesce(json_extract(input,'$.kind'),?) AS kind
+      FROM external_start_inbox WHERE client_id=? AND mcp_owner=? AND request_id>?
+      AND json_extract(input,'$.project_id')=? AND coalesce(json_extract(input,'$.kind'),?) IN (SELECT value FROM json_each(?))
+      ORDER BY request_id LIMIT ?`)
+        .bind(
+          DEFAULT_RUNNER_KIND,
+          grant.id,
+          principal.id,
+          cursor ?? "",
+          project_id,
+          DEFAULT_RUNNER_KIND,
+          JSON.stringify(grant.kinds),
+          limit + 1,
+        )
+        .all<{ request_id: string }>();
+    return {
+      project_id,
+      kinds: grant.kinds,
+      starts: results.slice(0, limit),
+      next_cursor: results.length > limit ? results[limit - 1]?.request_id : null,
+    };
+  }
   const input =
-    name === "get_worker_run"
-      ? { ...readTarget.parse(payload), kind: "read" as const }
-      : name === "queue_worker_instruction"
-        ? { ...instruction.parse(payload), kind: "instruction" as const }
-        : { ...actionSchema.parse(payload), kind: "control" as const };
+    name === "get_worker_instruction"
+      ? { ...target.extend({ instruction_id: id }).parse(payload), kind: "delivery" as const }
+      : name === "get_worker_run"
+        ? { ...readTarget.parse(payload), kind: "read" as const }
+        : name === "queue_worker_instruction"
+          ? { ...instruction.parse(payload), kind: "instruction" as const }
+          : { ...actionSchema.parse(payload), kind: "control" as const };
   const run = await ownedExternalRun(env, grant, principal.id, input.request_id, input.project_id);
   if (input.kind === "read")
     return observation(
@@ -219,28 +277,30 @@ export async function callRunTool(
       input.include_result_summary,
       input.include_result_summary ? await ownedTextArtifact(env.DB, run) : null,
     );
-  if (run.lease_id !== input.lease_id) throw notFound("start");
-  if (input.kind === "instruction") {
+  if (input.kind !== "delivery" && run.lease_id !== input.lease_id) throw notFound("start");
+  if (input.kind === "instruction" || input.kind === "delivery") {
     const key = `mcp_${await sha256Hex(JSON.stringify([principal.id, run.request_id, input.instruction_id]))}`;
-    const stored = await enqueueInstruction(
-      env.DB,
-      {
-        request_id: key,
-        task_id: run.task_id,
-        lease_id: input.lease_id,
-        text: input.text,
-      },
-      { project: run.project_id, run: run.request_id, version: input.expected_version },
-    );
-    if (stored.state === "queued" && env.CONSOLE_INBOX)
-      await consoleInboxClient(env)
-        .notify()
-        .catch(() => undefined);
+    if (input.kind === "instruction") {
+      const stored = await enqueueInstruction(
+        env.DB,
+        {
+          request_id: key,
+          task_id: run.task_id,
+          lease_id: input.lease_id,
+          text: input.text,
+        },
+        { project: run.project_id, run: run.request_id, version: input.expected_version },
+      );
+      if (stored.state === "queued" && env.CONSOLE_INBOX)
+        await consoleInboxClient(env)
+          .notify()
+          .catch(() => undefined);
+    }
     const delivery = await env.DB.prepare(
       "SELECT seq,state FROM worker_instructions WHERE request_id=? AND lease_id=? AND task_id=?",
     )
-      .bind(key, input.lease_id, run.task_id)
-      .first<{ seq: number; state: typeof stored.state }>();
+      .bind(key, run.lease_id, run.task_id)
+      .first<{ seq: number; state: Awaited<ReturnType<typeof enqueueInstruction>>["state"] }>();
     if (!delivery) throw notFound("instruction");
     return {
       instruction_id: input.instruction_id,

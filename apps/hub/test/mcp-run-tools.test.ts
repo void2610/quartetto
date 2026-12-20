@@ -112,6 +112,16 @@ it("advertises only granted operations and does not infer ownership from a share
       )
     ).status,
   ).toBe(200);
+  const listing = await tool("list_worker_starts", { project_id: "quartetto" });
+  expect(listing.result.structuredContent).toMatchObject({
+    kinds: ["codex"],
+    starts: [{ request_id: target.request_id, status: "accepted" }],
+    next_cursor: null,
+  });
+  expect(
+    (await tool("list_worker_starts", { project_id: "quartetto" }, foreign)).result
+      .structuredContent.starts,
+  ).toEqual([]);
   const observed = (await tool("get_worker_run", target)).result.structuredContent;
   expect(observed).toMatchObject({
     pending_action: "human_approval",
@@ -131,6 +141,11 @@ it("queues once, fences control with lease/version, and leaves cleanup to the as
     (await tool("queue_worker_instruction", { ...send, expected_version: 0 })).error?.data?.code,
   ).toBe("stale_base");
   const first = (await tool("queue_worker_instruction", send)).result.structuredContent;
+  const delivery = { ...target, instruction_id: send.instruction_id };
+  expect((await tool("get_worker_instruction", delivery)).result.structuredContent).toEqual(first);
+  expect((await tool("get_worker_instruction", delivery, foreign)).error?.data?.code).toBe(
+    "not_found",
+  );
   expect(first).toMatchObject({ state: "queued", instruction_seq: expect.any(Number) });
   expect((await tool("queue_worker_instruction", send)).result.structuredContent).toEqual(first);
   expect(

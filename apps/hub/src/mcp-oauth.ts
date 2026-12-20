@@ -1,7 +1,7 @@
 import { isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { z } from "zod";
-import { sha256Hex } from "./auth.js";
+import { equalHex, sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
 import { type ExternalGrant, clientsWithEphemeral, mcpOperatorId } from "./external-clients.js";
 import { publicHttpsUrl } from "./mcp-event-transport.js";
@@ -9,6 +9,14 @@ import { publicHttpsUrl } from "./mcp-event-transport.js";
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
 export const runPermission = z.enum(["read", "instruct", "control", "reuse"]);
 const projectGrant = z.object({
+  console_tools: z
+    .array(z.string().regex(/^console_[a-z_]+$/))
+    .max(64)
+    .optional(),
+  wake_webhook: z
+    .object({ url: z.string().max(2048), secret: z.string().max(128) })
+    .strict()
+    .optional(),
   projects: z.array(id).min(1).max(50),
   start_client_id: id.optional(),
   run_permissions: z.array(runPermission).max(4).optional(),
@@ -148,6 +156,7 @@ export function mcpOAuthMetadata(request: Request, env: Env): Response {
       // Project scopes are provisioned privately; public discovery must not list project IDs.
       scopes_supported: [
         readScope,
+        "quartetto:console",
         startScope,
         taskWriteScope,
         existingTaskScope,
@@ -317,6 +326,8 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
     );
     return {
       id: await principalId(cfg.issuer, owner.sub),
+      wake_webhook: owner.wake_webhook,
+      console_tools: scopes.has("quartetto:console") ? owner.console_tools : undefined,
       ...(owner.start_client_id && run_permissions?.length
         ? { run_client_id: owner.start_client_id, run_permissions }
         : {}),
@@ -350,4 +361,78 @@ export async function mcpOAuthVerify(request: Request, env: Env): Promise<McpPri
   } catch {
     return null;
   }
+}
+
+const client = z
+  .object({
+    id,
+    token_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+
+    expires_at: z.string().datetime(),
+  })
+  .merge(projectGrant)
+  .strict();
+type StaticClient = z.infer<typeof client>;
+
+function clients(raw: string | undefined): StaticClient[] {
+  try {
+    const parsed = z
+      .array(client)
+      .max(50)
+      .safeParse(JSON.parse(raw ?? "[]"));
+    if (!parsed.success) return [];
+    const entries = parsed.data;
+    if (
+      new Set(entries.map((e) => e.id)).size !== entries.length ||
+      new Set(entries.map((e) => e.token_sha256)).size !== entries.length
+    )
+      return [];
+    return entries.filter((entry) => Date.parse(entry.expires_at) > Date.now());
+  } catch {
+    return [];
+  }
+}
+
+function servicePrincipal(entry: StaticClient): McpPrincipal {
+  return {
+    // Reissuing the same label with a new credential must not revive the old subscriptions.
+    id: `bearer:${entry.id}:${entry.token_sha256}`,
+    projects: entry.projects,
+    wake_webhook: entry.wake_webhook,
+    console_tools: entry.console_tools,
+    existing_task_start_projects: entry.existing_task_start_projects?.filter((project) =>
+      entry.projects.includes(project),
+    ),
+    start_client_id: entry.start_client_id,
+    run_client_id: entry.start_client_id,
+    run_permissions: entry.run_permissions,
+    task_write_projects: entry.task_write_projects?.filter((project) =>
+      entry.projects.includes(project),
+    ),
+    review_read_projects: entry.review_read_projects?.filter((project) =>
+      entry.projects.includes(project),
+    ),
+    tokenExpiresAt: Date.parse(entry.expires_at),
+  };
+}
+
+export async function authenticateMcpBearer(
+  env: Env,
+  header: string | null,
+): Promise<McpPrincipal | null> {
+  const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
+  if (!token) return null;
+  const digest = await sha256Hex(token);
+  let result: StaticClient | null = null;
+  for (const entry of clients(env.MCP_EVENTS_CLIENTS)) {
+    if (equalHex(digest, entry.token_sha256)) result = entry;
+  }
+  return result ? servicePrincipal(result) : null;
+}
+
+export async function mcpOwners(env: Env): Promise<McpPrincipal[]> {
+  if (env.MCP_ENABLED !== "1") return [];
+  return env.MCP_EVENTS_OAUTH
+    ? mcpOAuthOwners(env)
+    : clients(env.MCP_EVENTS_CLIENTS).map(servicePrincipal);
 }

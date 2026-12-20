@@ -2,6 +2,7 @@ import { z } from "zod";
 import { equalHex, sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
+import { callConsoleTool, consoleTools } from "./mcp-console-tools.js";
 import {
   callbackSecret,
   callbackTarget,
@@ -13,11 +14,11 @@ import {
 } from "./mcp-event-transport.js";
 import {
   type McpPrincipal,
+  authenticateMcpBearer,
   mcpOAuthChallenge,
-  mcpOAuthOwners,
   mcpOAuthVerify,
+  mcpOwners,
   mcpStartGrants,
-  runPermission,
 } from "./mcp-oauth.js";
 import { isReviewReadTool, readReviewMetadata, reviewReadTools } from "./mcp-review-tools.js";
 import { callRunTool, runToolDefinitions, runToolNames } from "./mcp-run-tools.js";
@@ -60,68 +61,6 @@ const descriptions: Record<EventName, string> = {
 type EventName = (typeof events)[number];
 // Keep the existing D1 event key; only the public MCP event name changes.
 type StoredEventName = Exclude<EventName, "loop"> | "loop.tick";
-const client = z
-  .object({
-    id,
-    token_sha256: z.string().regex(/^[a-f0-9]{64}$/),
-    projects: z.array(id).min(1).max(50),
-    expires_at: z.string().datetime(),
-    start_client_id: id.optional(),
-    run_permissions: z.array(runPermission).max(4).optional(),
-    task_write_projects: z.array(id).min(1).max(50).optional(),
-    review_read_projects: z.array(id).min(1).max(50).optional(),
-  })
-  .strict();
-type StaticClient = z.infer<typeof client>;
-
-function clients(raw: string | undefined): StaticClient[] {
-  try {
-    const parsed = z
-      .array(client)
-      .max(50)
-      .safeParse(JSON.parse(raw ?? "[]"));
-    if (!parsed.success) return [];
-    const entries = parsed.data;
-    if (
-      new Set(entries.map((e) => e.id)).size !== entries.length ||
-      new Set(entries.map((e) => e.token_sha256)).size !== entries.length
-    )
-      return [];
-    return entries.filter((entry) => Date.parse(entry.expires_at) > Date.now());
-  } catch {
-    return [];
-  }
-}
-
-function servicePrincipal(entry: StaticClient): McpPrincipal {
-  return {
-    // Reissuing the same label with a new credential must not revive the old subscriptions.
-    id: `bearer:${entry.id}:${entry.token_sha256}`,
-    projects: entry.projects,
-    start_client_id: entry.start_client_id,
-    run_client_id: entry.start_client_id,
-    run_permissions: entry.run_permissions,
-    task_write_projects: entry.task_write_projects?.filter((project) =>
-      entry.projects.includes(project),
-    ),
-    review_read_projects: entry.review_read_projects?.filter((project) =>
-      entry.projects.includes(project),
-    ),
-    tokenExpiresAt: Date.parse(entry.expires_at),
-  };
-}
-
-async function authenticate(env: Env, header: string | null): Promise<McpPrincipal | null> {
-  const token = header?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
-  if (!token) return null;
-  const digest = await sha256Hex(token);
-  let result: StaticClient | null = null;
-  for (const entry of clients(env.MCP_EVENTS_CLIENTS)) {
-    if (equalHex(digest, entry.token_sha256)) result = entry;
-  }
-  return result ? servicePrincipal(result) : null;
-}
-
 const intervalMinutes = z.number().int().min(1).max(1440);
 const subscriptionArguments = z
   .object({
@@ -491,7 +430,142 @@ function toolResult(result: object) {
   return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
 }
 
-async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
+function wakeTarget(env: Env, principal: McpPrincipal) {
+  const hook = principal.wake_webhook;
+  if (!hook || !env.MCP_EVENTS_ENCRYPTION_KEY) return null;
+  const url = callbackTarget(hook.url, configuredWebhookOrigins(env.MCP_WEBHOOK_ORIGINS));
+  if (!url) return null;
+  try {
+    callbackSecret(hook.secret);
+    return { mode: "webhook" as const, url: url.href, secret: hook.secret };
+  } catch {
+    return null;
+  }
+}
+
+function wakeTools(env: Env, principal: McpPrincipal) {
+  if (!wakeTarget(env, principal)) return [];
+  const names = events.filter(
+    (name) => name !== "task.stalled" || env.MCP_STALLED_EVENTS_ENABLED === "1",
+  );
+  const definition = (
+    name: string,
+    description: string,
+    properties: object,
+    required: string[],
+    readOnlyHint = false,
+  ) => ({
+    name,
+    description,
+    inputSchema: { type: "object", properties, required, additionalProperties: false },
+    annotations: {
+      readOnlyHint,
+      destructiveHint: name === "unsubscribe_event",
+      openWorldHint: name === "subscribe_event",
+    },
+  });
+  return [
+    definition(
+      "list_event_subscriptions",
+      "List available events and active subscriptions for your configured wake receiver.",
+      {},
+      [],
+      true,
+    ),
+    definition(
+      "subscribe_event",
+      "Subscribe or renew a wake event. For loop supply interval_minutes only. For other events supply project_id only. Renew before refreshBefore.",
+      {
+        name: { type: "string", enum: names },
+        ...projectSchema.properties,
+        interval_minutes: { type: "integer", minimum: 1, maximum: 1440 },
+      },
+      ["name"],
+    ),
+    definition(
+      "unsubscribe_event",
+      "Stop one wake subscription by its ID from list_event_subscriptions.",
+      { subscription_id: { type: "string" } },
+      ["subscription_id"],
+    ),
+  ];
+}
+
+async function callWakeTool(
+  env: Env,
+  principal: McpPrincipal,
+  name: string,
+  args: unknown,
+  transport: typeof fetch,
+) {
+  const delivery = wakeTarget(env, principal);
+  if (!delivery) throw new RpcError(-32001, "Wake receiver is not configured");
+  if (name === "subscribe_event") {
+    const { name: event, ...input } = subscriptionArguments
+      .extend({ name: z.enum(events) })
+      .parse(args);
+    return toolResult(
+      await createSubscription(
+        env,
+        principal,
+        { name: event, arguments: input, delivery },
+        transport,
+      ),
+    );
+  }
+  if (name === "unsubscribe_event") {
+    const { subscription_id } = z
+      .object({ subscription_id: z.string().regex(/^sub_[a-f0-9]{64}$/) })
+      .strict()
+      .parse(args);
+    await env.DB.prepare(
+      "DELETE FROM mcp_event_subscriptions WHERE principal_id=? AND target=? AND id=?",
+    )
+      .bind(principal.id, delivery.url, subscription_id)
+      .run();
+    return toolResult({ subscription_id, active: false });
+  }
+  z.object({}).strict().parse(args);
+  const rows =
+    await env.DB.prepare(`SELECT s.id,s.event_name,s.project_id,s.loop_interval_ms,s.loop_next_at,s.expires_at
+    FROM mcp_event_subscriptions s LEFT JOIN projects p ON s.project_id=p.id
+    WHERE s.principal_id=? AND s.target=? AND s.expires_at>? AND (s.project_id IS NULL OR p.status='active')
+    ORDER BY s.id`)
+      .bind(principal.id, delivery.url, Date.now())
+      .all<{
+        id: string;
+        event_name: StoredEventName;
+        project_id: string | null;
+        loop_interval_ms: number | null;
+        loop_next_at: number | null;
+        expires_at: number;
+      }>();
+  return toolResult({
+    events: events
+      .filter((event) => event !== "task.stalled" || env.MCP_STALLED_EVENTS_ENABLED === "1")
+      .map((name) => ({ name, description: descriptions[name] })),
+    subscriptions: rows.results
+      .filter((r) => !r.project_id || principal.projects.includes(r.project_id))
+      .map((r) => ({
+        id: r.id,
+        name: r.event_name === "loop.tick" ? "loop" : r.event_name,
+        ...(r.loop_interval_ms && r.loop_next_at
+          ? {
+              interval_minutes: r.loop_interval_ms / 60000,
+              next_at: new Date(r.loop_next_at).toISOString(),
+            }
+          : { project_id: r.project_id }),
+        refreshBefore: new Date(r.expires_at).toISOString(),
+      })),
+  });
+}
+
+async function callTool(
+  env: Env,
+  principal: McpPrincipal,
+  params: unknown,
+  transport: typeof fetch,
+) {
   const base = z
     .object({
       name: z.string(),
@@ -500,6 +574,10 @@ async function callTool(env: Env, principal: McpPrincipal, params: unknown) {
     })
     .strict()
     .parse(params);
+  if (["list_event_subscriptions", "subscribe_event", "unsubscribe_event"].includes(base.name))
+    return callWakeTool(env, principal, base.name, base.arguments ?? {}, transport);
+  if (base.name.startsWith("console_"))
+    return toolResult(await callConsoleTool(env, principal, base.name, base.arguments ?? {}));
   if (isReviewReadTool(base.name)) {
     const result = await readReviewMetadata(env, principal, base.name, base.arguments ?? {});
     if ("data" in result) return toolResult(result.data);
@@ -734,6 +812,8 @@ async function dispatch(
           taskStatusTool,
           artifactTool,
           ...taskMetadataTools,
+          ...wakeTools(env, principal),
+          ...consoleTools(principal),
           ...(principal.review_read_projects?.length ? reviewReadTools : []),
           ...(startPrincipal(env, principal, true) ? runToolDefinitions(principal) : []),
           ...(principal.task_write_projects?.length ? taskWriteTools : []),
@@ -749,7 +829,7 @@ async function dispatch(
         ],
       };
     case "tools/call":
-      return callTool(env, principal, params);
+      return callTool(env, principal, params, transport);
     default:
       throw new RpcError(-32601, "Method not found");
   }
@@ -763,7 +843,7 @@ export async function mcpRpc(
   if (env.MCP_ENABLED !== "1") return new Response(null, { status: 404 });
   const principal = env.MCP_EVENTS_OAUTH
     ? await mcpOAuthVerify(request, env)
-    : await authenticate(env, request.headers.get("Authorization"));
+    : await authenticateMcpBearer(env, request.headers.get("Authorization"));
   if (!principal) {
     return env.MCP_EVENTS_OAUTH
       ? mcpOAuthChallenge(request, env)
@@ -861,9 +941,7 @@ export async function deliverMcpEvents(
     !callbackOrigins.size
   )
     return;
-  const allowed = env.MCP_EVENTS_OAUTH
-    ? await mcpOAuthOwners(env)
-    : clients(env.MCP_EVENTS_CLIENTS).map(servicePrincipal);
+  const allowed = await mcpOwners(env);
   const owners = new Map(allowed.map((entry) => [entry.id, entry]));
   const at = Date.now();
   if (owners.size === 0) return;

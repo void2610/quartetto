@@ -20,6 +20,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
     subjects: [
       {
         sub: "person-a",
+        console_tools: ["console_summary"],
         projects: ["quartetto", "game"],
         start_client_id: "separate",
         run_permissions: ["read", "instruct"],
@@ -63,6 +64,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
       bearer_methods_supported: ["header"],
       scopes_supported: [
         "quartetto:read",
+        "quartetto:console",
         "quartetto:start",
         "quartetto:task-write",
         "quartetto:start:existing-task",
@@ -146,6 +148,13 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
       },
     ]);
     expect(await tools(good)).not.toContain("submit_worker_start");
+    expect(await tools(good)).not.toContain("console_summary");
+    expect(await tools(await signer({ scope: `${claims.scope} quartetto:console` }))).toContain(
+      "console_summary",
+    );
+    expect(
+      await tools(await signer({ sub: "person-b", scope: `${claims.scope} quartetto:console` })),
+    ).not.toContain("console_summary");
     const writableScope = `${claims.scope} quartetto:start`;
     expect(await tools(await signer({ scope: writableScope }))).toContain("submit_worker_start");
     expect(await tools(await signer({ sub: "person-b", scope: writableScope }))).not.toContain(

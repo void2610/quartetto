@@ -1254,3 +1254,55 @@ it("catches up once, retries the same event, and stops after unsubscribe", async
     await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
   }
 });
+
+it("tools-only clients can manage verified wake subscriptions without seeing or choosing receiver credentials", async () => {
+  const mock = transport({ target: second });
+  const previous = env.MCP_EVENTS_CLIENTS;
+  const clients = JSON.parse(owners);
+  clients[0].wake_webhook = { url: second, secret: `whsec_${verificationKey}` };
+  env.MCP_EVENTS_CLIENTS = JSON.stringify(clients);
+  const callTool = (name: string, args: object = {}, bearer = token) =>
+    rpc("tools/call", { name, arguments: args }, mock.fetch, bearer);
+  try {
+    const catalog = await rpc("tools/list", {}, mock.fetch);
+    expect(catalog.result.tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["subscribe_event", "unsubscribe_event", "list_event_subscriptions"]),
+    );
+    expect(JSON.stringify(catalog)).not.toContain(verificationKey);
+    expect(
+      (await callTool("subscribe_event", { name: "loop", interval_minutes: 1 }, foreign)).error
+        ?.code,
+    ).toBe(-32001);
+    expect(
+      (await callTool("subscribe_event", { name: "task.stalled", project_id: "game" })).error?.code,
+    ).toBe(-32001);
+    expect(
+      (await callTool("subscribe_event", { name: "loop", interval_minutes: 1, url })).error?.code,
+    ).toBe(-32602);
+    for (const args of [
+      { name: "loop", interval_minutes: 2 },
+      { name: "task.stalled", project_id: "quartetto" },
+    ]) {
+      const created = await callTool("subscribe_event", args);
+      const sub = created.result.structuredContent as unknown as { id: string };
+      expect(sub.id).toMatch(/^sub_/);
+      expect((await callTool("subscribe_event", args)).result.structuredContent).toMatchObject({
+        id: sub.id,
+      });
+      const list = await callTool("list_event_subscriptions");
+      expect(list.result.structuredContent).toMatchObject({
+        subscriptions: expect.arrayContaining([expect.objectContaining({ ...args, id: sub.id })]),
+      });
+      expect(JSON.stringify(list)).not.toContain(second);
+      expect(
+        (await callTool("unsubscribe_event", { subscription_id: sub.id })).result.structuredContent,
+      ).toMatchObject({ active: false });
+      expect(JSON.stringify((await callTool("list_event_subscriptions")).result)).not.toContain(
+        sub.id,
+      );
+    }
+    expect(mock.checks).toBe(2);
+  } finally {
+    env.MCP_EVENTS_CLIENTS = previous;
+  }
+});
