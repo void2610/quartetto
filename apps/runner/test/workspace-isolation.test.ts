@@ -150,3 +150,66 @@ it("複製の Git 管理情報を読めなくなっても削除しない", async
   await expect(cleanupServedFolder(caps, lease, "closed")).rejects.toThrow();
   expect(existsSync(dir)).toBe(true);
 });
+
+function commitDraft() {
+  git("-C", source, "add", "draft.md");
+  git(
+    "-C",
+    source,
+    "-c",
+    "user.email=fixture@example.org",
+    "-c",
+    "user.name=Fixture",
+    "commit",
+    "-m",
+    "user draft",
+  );
+  return git("-C", source, "rev-parse", "HEAD");
+}
+
+it("差分がなくても別の作業の未 push コミットを持ち込まず、終了時に保留しない", async () => {
+  const original = commitDraft();
+  expect(git("-C", source, "status", "--porcelain")).toBe("");
+  expect(await unpushedWorkRefusal(caps, lease)).toMatch(/未 push のコミット 1 件/);
+  await prepare();
+  const dir = workDirShell(lease);
+  expect(dir).not.toBe(source);
+  expect(git("-C", dir, "rev-parse", "HEAD")).toBe(git("-C", source, "rev-parse", "origin/main"));
+  expect(await unpushedWorkRefusal(caps, lease)).toBeNull();
+  await cleanupServedFolder(caps, lease, "closed");
+  expect(git("-C", source, "rev-parse", "HEAD")).toBe(original);
+  expect(readFileSync(join(source, "draft.md"), "utf8")).toBe("personal draft");
+});
+
+it("ローカル専用の Git 作業場所は未 push として分離しない", async () => {
+  commitDraft();
+  git("-C", source, "remote", "remove", "origin");
+  expect(await prepare()).toBeNull();
+  expect(workDirShell(lease)).toBe(source);
+  expect(await unpushedWorkRefusal(caps, lease)).toBeNull();
+});
+
+it("前の担当が同じ作業ブランチに残した未 push コミットはそのまま使う", async () => {
+  const original = commitDraft();
+  const prior = {
+    id: "lse_previous",
+    task_id: lease.lease.task_id,
+    status: "released",
+    release_reason: "failed",
+    external_ref: { workdir: source, brief_branch: "work/other" },
+  };
+  const previousCaps = {
+    ...caps,
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: {},
+      text: JSON.stringify({ items: [prior] }),
+    }),
+  } as unknown as Caps;
+  expect(
+    await prepareLeftoverWork(previousCaps, lease, { hubUrl: "https://hub.example" }),
+  ).toBeNull();
+  expect(git("-C", source, "rev-parse", "HEAD")).toBe(original);
+  expect(await unpushedWorkRefusal(caps, lease)).toMatch(/未 push のコミット 1 件/);
+});

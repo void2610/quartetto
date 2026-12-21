@@ -26,7 +26,7 @@ export type LeftoverOwner =
   | { kind: "same_task"; lease: LeaseRow }
   | { kind: "other"; lease: LeaseRow | null; why: string };
 
-/** 作業フォルダの未コミットの変更の数と今のブランチを読む。書き込みはしない */
+/** 作業フォルダの未コミットの変更、未 push のコミット、今のブランチを読む。書き込みはしない */
 export function leftoverInspectScript(workdir: string): string {
   return [
     `wd="${workdir}"`,
@@ -34,6 +34,12 @@ export function leftoverInspectScript(workdir: string): string {
     'echo "QT_HOME=$HOME"',
     'changes=$(git --no-optional-locks -C "$wd" status --porcelain --untracked-files=normal) || exit 1',
     'if [ -z "$changes" ]; then echo QT_CHANGES=0; else echo "QT_CHANGES=$(printf \'%s\\n\' "$changes" | wc -l | tr -d " ")"; fi',
+    // 終了時の unpushedWorkRefusal と同じ範囲を調べる。ローカル専用のリポジトリは対象外。
+    'remotes=$(git -C "$wd" remote) || exit 1',
+    'if [ -n "$remotes" ] && git -C "$wd" rev-parse --verify -q HEAD >/dev/null; then',
+    '  count=$(git -C "$wd" rev-list --count HEAD --not --remotes) || exit 1',
+    '  echo "QT_UNPUSHED=$count"',
+    "fi",
     'echo "QT_BRANCH=$(git -C "$wd" rev-parse --abbrev-ref HEAD)"',
   ].join("\n");
 }
@@ -105,7 +111,8 @@ export async function prepareLeftoverWork(
   const out = await runOnLeaseHost(caps, lease, leftoverInspectScript(shellDir));
   if (out.includes("QT_NO_REPO")) return null;
   const changes = Number(out.match(/QT_CHANGES=(\d+)/)?.[1] ?? 0);
-  if (changes === 0) return null;
+  const unpushed = Number(out.match(/QT_UNPUSHED=(\d+)/)?.[1] ?? 0);
+  if (changes === 0 && unpushed === 0) return null;
   const home = out.match(/QT_HOME=(.*)/)?.[1]?.trim() ?? "";
   const branch = out.match(/QT_BRANCH=(.*)/)?.[1]?.trim() ?? "";
   const workdir = shellDir.replace(/^\$HOME/, home);
@@ -123,18 +130,25 @@ export async function prepareLeftoverWork(
     ? leftoverOwner(leases, lease, workdir)
     : ({ kind: "other", lease: null, why: "Hub の lease を読めない" } as const);
 
-  if (owner.kind === "other") {
+  // 同じタスクの作業ブランチだけ、その場で再開する。
+  if (owner.kind === "same_task") {
+    const prevBranch = owner.lease.external_ref?.brief_branch ?? owner.lease.external_ref?.branch;
+    if (branch !== base && branch === prevBranch) return null;
+  }
+
+  // 未 push のコミットは変更パッチでは退避できないので、元のブランチをそのまま残す。
+  if (owner.kind === "other" || unpushed > 0) {
     // CLI によってはブランチを切り替えず、このまま人の作業を読む。全種類で起動前に分離する。
     if (lease.project.repo && !projectLocalsOf(lease.project.config).length) {
       const clean = await prepareCleanFolder(caps, lease, base);
       if (clean) return clean;
     }
-    return `${workdir} に未コミットの変更が ${changes} 件あり、同じタスクの前の Worker のものと決められないため起動しませんでした (${owner.why})。変更を片付けてから始め直してください`;
+    const why =
+      owner.kind === "other"
+        ? `同じタスクの前の Worker のものと決められない (${owner.why})`
+        : "同じタスクの作業ブランチで再開できない";
+    return `${workdir} に未コミットの変更 ${changes} 件、未 push のコミット ${unpushed} 件があり、${why}ため起動しませんでした。変更を確認してから始め直してください`;
   }
-
-  // 同じタスクの作業ブランチだけ、その場で再開する。
-  const prevBranch = owner.lease.external_ref?.brief_branch ?? owner.lease.external_ref?.branch;
-  if (branch !== base && branch === prevBranch) return null;
 
   const name = owner.lease.id.replace(/[^A-Za-z0-9_-]/g, "");
   let salvaged: string;
