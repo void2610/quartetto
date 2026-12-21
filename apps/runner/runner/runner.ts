@@ -21,6 +21,7 @@ import {
   recordWorkerOutputs,
 } from "../src/worker-runtime.js";
 import { startLeasedWorker } from "../src/worker-start.js";
+import { closeStopsWorker, instructionHolds } from "./control.js";
 import { observeOwnedThread, requestThreadCancel } from "./muse-cancel.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
@@ -463,7 +464,7 @@ async function runPass(
         },
       });
     }
-    if (instruction)
+    if (instruction && instructionHolds({ control: row.control, cancelled }))
       return report(row, "held", {
         external_ref: ref,
         reason: instruction.detail ?? "追加指示を確認してください",
@@ -510,7 +511,7 @@ async function runPass(
           : {}),
       });
     }
-    if (thread && !cancelled && status.state === "failed")
+    if (thread && !cancelled && status.state === "failed" && row.control !== "close")
       return report(row, "held", { external_ref: ref, reason: status.reason, result: status });
     if (run.waiting && !(status.state === "needs_input" && status.approval_waiting)) return;
     if (!cancelled && status.state === "working")
@@ -519,11 +520,13 @@ async function runPass(
         activity: leaseActivityFor(status, undefined, new Date()),
       });
     // 終了記録のある CLI だけは、入力を待たずに閉じても実行中の処理を失わない。
-    const stopped =
-      row.control === "close" &&
-      !cancelled &&
-      typeof exit === "number" &&
-      (status.state === "needs_input" || status.state === "usage_limited");
+    const stopped = closeStopsWorker({
+      control: row.control,
+      cancelled,
+      exit,
+      thread: Boolean(thread),
+      state: status.state,
+    });
     if (
       !cancelled &&
       !stopped &&
