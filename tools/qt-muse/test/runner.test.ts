@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isMuseThread } from "@quartetto/core/pure/muse-run";
+import { MuseNotSent, isMuseThread } from "@quartetto/core/pure/muse-run";
 import { errors } from "playwright-core";
 import { afterEach, expect, it, vi } from "vitest";
 import { LockTimeoutError, acquireLock } from "../src/lock.js";
@@ -13,6 +13,7 @@ import {
   runMuseDecision,
   runMuseRequest,
 } from "../src/runner.js";
+import { BeforeMuseSend } from "../src/submit.js";
 
 const owner = { lease_id: "lse_0123456789abcdef", task_id: "tsk_0123456789abcdef" };
 const goal = `QT-LEASE: ${owner.lease_id}\nQT-TASK: ${owner.task_id}\n非公開の依頼本文`;
@@ -290,5 +291,102 @@ it("停止試行後の状態照会だけが普通の確認より長くロック�
   } finally {
     vi.useRealTimers();
     holder.release();
+  }
+});
+
+it("送信前の失敗は同じ担当だけが照合できる。ブラウザを開き直したり送信したりしない", async () => {
+  const { driver, run, receipt } = setup();
+  driver.submit.mockRejectedValue(new BeforeMuseSend("new_side_chat"));
+  await expect(run(["submit", "--goal", goal])).rejects.toBeInstanceOf(MuseNotSent);
+  expect(JSON.parse(readFileSync(receipt, "utf8"))).toMatchObject({
+    ...owner,
+    not_sent: "new_side_chat",
+  });
+  expect(readFileSync(receipt, "utf8")).not.toContain("非公開");
+  await expect(run(["lookup"])).rejects.toMatchObject({ ...owner, reason: "new_side_chat" });
+  await expect(run(["lookup"], { task_id: "tsk_1111111111111111" })).rejects.toThrow("一致");
+  await expect(run(["submit", "--goal", goal])).rejects.toBeInstanceOf(MuseNotSent);
+  await expect(run(["submit", "--goal", `${goal}変更`])).rejects.toThrow("指示書");
+  expect(driver.submit).toHaveBeenCalledOnce();
+});
+
+it("順番待ちで送信前に時間切れになった場合も担当を確認して未送信を記録する", async () => {
+  const { dir, driver, run } = setup();
+  const path = join(dir, "profile.lock");
+  const held = await acquireLock(path);
+  try {
+    vi.useFakeTimers();
+    const pending = expect(
+      runMuseRequest(
+        driver,
+        JSON.stringify({ ...owner, args: ["submit", "--goal", goal] }),
+        dir,
+        path,
+      ),
+    ).rejects.toMatchObject({ ...owner, reason: "profile_busy" });
+    await vi.advanceTimersByTimeAsync(120_000);
+    await pending;
+    expect(driver.submit).not.toHaveBeenCalled();
+    await expect(run(["lookup"])).rejects.toMatchObject({ ...owner, reason: "profile_busy" });
+  } finally {
+    vi.useRealTimers();
+    held.release();
+  }
+});
+
+it("送信操作より前に操作先が終了したときだけ未送信を確定する", async () => {
+  const { run, receipt } = setup();
+  const pending = { ...owner, digest: "a".repeat(64) };
+  for (const fields of [
+    {},
+    { preparing_pid: process.pid },
+    { attempted_at: 1, preparing_pid: 2097151 },
+  ]) {
+    writeFileSync(receipt, JSON.stringify({ ...pending, ...fields }));
+    await expect(run(["lookup"])).rejects.toThrow("保留");
+  }
+  writeFileSync(receipt, JSON.stringify({ ...pending, preparing_pid: 2097151 }));
+  await expect(run(["lookup"])).rejects.toMatchObject({ reason: "controller_stopped" });
+  expect(JSON.parse(readFileSync(receipt, "utf8"))).toEqual({
+    ...pending,
+    not_sent: "controller_stopped",
+  });
+});
+
+it("送信操作の後は未送信の例外でも再送しない。本人の指示書を確認したURLだけを記録する", async () => {
+  const { driver, run, receipt, dir } = setup();
+  driver.submit.mockImplementation((_text, beforeSend) => {
+    beforeSend();
+    throw new BeforeMuseSend("composer");
+  });
+  await expect(run(["submit", "--goal", goal])).rejects.not.toBeInstanceOf(MuseNotSent);
+  const pending = JSON.parse(readFileSync(receipt, "utf8"));
+  expect(pending.attempted_at).toBeGreaterThan(0);
+  expect(pending.preparing_pid).toBeUndefined();
+  const recover = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(url);
+  const check = (opts = {}) =>
+    runMuseRequest(
+      { ...driver, recover },
+      JSON.stringify({ ...owner, args: ["lookup"], ...opts }),
+      dir,
+      join(dir, "profile.lock"),
+    );
+  try {
+    vi.useFakeTimers();
+    await expect(check({ task_id: "tsk_123456789abcdef0" })).rejects.toThrow("一致");
+    expect(recover).not.toHaveBeenCalled();
+    await expect(check()).rejects.toThrow("保留");
+    await expect(check()).rejects.toThrow("保留");
+    expect(recover).toHaveBeenCalledOnce();
+    expect(recover).toHaveBeenCalledWith({ ...owner, digest: pending.digest });
+    await vi.advanceTimersByTimeAsync(16_000);
+    await expect(check()).rejects.toThrow("保留");
+    await expect(check({ args: ["lookup", "--refresh"] })).resolves.toEqual({ task_url: url });
+    await expect(check()).resolves.toEqual({ task_url: url });
+    await expect(run(["submit", "--goal", goal])).resolves.toMatchObject({ task_url: url });
+    expect(driver.submit).toHaveBeenCalledOnce();
+    expect(readFileSync(receipt, "utf8")).not.toContain("非公開");
+  } finally {
+    vi.useRealTimers();
   }
 });

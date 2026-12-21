@@ -2,7 +2,7 @@
 import { type LeaseWithContext, profileOf, workerHostConfigOf } from "@quartetto/core/pure/worker";
 import { acceptanceRefusal } from "./acceptance.js";
 import { unpushedWorkRefusal } from "./adapters/workspace-git.js";
-import { leaseWorkdir, runOnLeaseHost } from "./adapters/workspace.js";
+import { browserWorkHost, leaseWorkdir, runOnLeaseHost } from "./adapters/workspace.js";
 import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 
@@ -24,9 +24,10 @@ import { checkWorkloadBudget } from "./workload-budget.js";
 const onHostFolder = (lease: LeaseWithContext): boolean => profileOf(lease)?.hostFolder === true;
 // 整理役はコード作業ではないので、ブランチ・未 push・進み具合・決まりの段は当てない
 const notOrganizer = (lease: LeaseWithContext): boolean => !isOrganizerLease(lease);
-// WSL から Windows のプロセスは見えない。ブラウザの操作先やコンテナは実際の作業先と一致しない
+// WSL から Windows のプロセスは見えない。ブラウザ経由でも作業先の Mac が決まればそこで測る。
 const checksWorkload = (lease: LeaseWithContext): boolean => {
   const profile = profileOf(lease);
+  if (profile?.session === "browser") return browserWorkHost(lease)?.config?.platform === "darwin";
   return Boolean(
     profile &&
       (profile.hostFolder || profile.session === "cli") &&

@@ -325,7 +325,7 @@ const taskStatusTool = {
 const startTool = {
   name: "submit_worker_start",
   description:
-    "Delegate real work on a registered project. Creates a task and queues its Worker in one call. Check get_worker_start with the same project_id and request_id until assigned. A receipt alone does not mean the work ran.",
+    "Delegate real work on a registered project. Creates a task and queues its Worker in one call. Check get_worker_start with the same project_id and request_id until assigned. A receipt alone does not mean the work ran. For read-only checks request the measured result in text_artifact. Keep existing revision IDs in the text.",
   inputSchema: {
     type: "object",
     properties: {
@@ -426,7 +426,7 @@ const reuseRun = {
 const startStatusTool = {
   name: "get_worker_start",
   description:
-    "Track the original submission. For pending or queued, check again without resubmitting. wait_reason is the latest placement check. host_confirmed verifies a requested work host.",
+    "Track the original submission. For pending or queued, check again without resubmitting. wait_reason is the latest placement check. host_confirmed verifies a requested work host. For Muse, delivery_status=unknown means do not resubmit. not_sent confirms no dispatch.",
   inputSchema: {
     type: "object",
     properties: { ...projectSchema.properties, request_id: { type: "string" } },

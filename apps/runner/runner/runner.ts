@@ -1,3 +1,4 @@
+import { MuseNotSent } from "@quartetto/core/pure/muse-run";
 import { workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import {
   DEFAULT_RUNNER_KIND,
@@ -107,6 +108,7 @@ async function runPass(
     const ref = details.external_ref as Obj | undefined;
     const thread = runnerProfile(row.kind ?? DEFAULT_RUNNER_KIND)?.thread;
     if (
+      row.result?.reconnect_requested !== true &&
       details.progress_observation === undefined &&
       status === row.status &&
       result?.permission_digest === row.result?.permission_digest &&
@@ -160,6 +162,28 @@ async function runPass(
     )
       throw new Error("割り当てられた Worker、作業場所またはプロジェクトが一致しません");
     return { ctx, thread: binding.thread };
+  }
+  // 操作先で送信前に止まったことが確定。起動前に保存した owner.json だけでは
+  // 送信済みとは言えない。応答を失っても、次の照合で同じ記録から枠を返せる。
+  function notSubmitted(row: Start, err: unknown) {
+    if (
+      !(err instanceof MuseNotSent) ||
+      row.kind !== "muse" ||
+      row.lease_id !== err.lease_id ||
+      row.task_id !== err.task_id ||
+      row.external_ref?.task_url != null ||
+      row.status === "running"
+    )
+      return null;
+    return report(row, "failed", {
+      reason:
+        row.task_status === "cancelled"
+          ? "task_cancelled"
+          : row.control === "cancel"
+            ? "cancelled"
+            : err.message,
+      result: { launch: "not_submitted", failure_code: err.reason },
+    });
   }
   async function start(row: Start) {
     let launched = false;
@@ -223,7 +247,8 @@ async function runPass(
       });
     } catch (err) {
       if (reported) throw err;
-      await report(row, launched ? "held" : "failed", { reason: String(err) });
+      await (notSubmitted(row, err) ??
+        report(row, launched ? "held" : "failed", { reason: String(err) }));
     }
   }
   // 起動の記録が無く、Hub にも起動の報告が無い依頼は、Worker を起こす前に止まったと分かる。
@@ -261,7 +286,14 @@ async function runPass(
       return;
     }
     const { ctx, thread } = await context(row);
-    if (thread) await restoreThread(thread, ctx, ref, row.external_ref);
+    if (thread)
+      await restoreThread(
+        thread,
+        ctx,
+        ref,
+        row.external_ref,
+        row.result?.reconnect_requested === true && !cancelled,
+      );
     // 指示書の作成後に 依頼元が変更した検収先を起動時の記録で戻さない。
     if (row.branch_override) Object.assign(ref, row.branch_override);
     ctx.lease.external_ref = { ...ctx.lease.external_ref, ...ref };
@@ -330,6 +362,17 @@ async function runPass(
     );
     if (!run) return;
     const { status: observed, instruction } = run;
+    if (adapter.kind === "muse") {
+      const blocker = observed.state === "working" ? observed.observation_blocker : null;
+      ref.muse_observation =
+        blocker === "muse_profile_lock"
+          ? "profile_busy"
+          : blocker === "muse_observation_unconfirmed"
+            ? "observation_timeout"
+            : blocker === "muse_launch_receipt_missing"
+              ? "missing_receipt"
+              : "responding";
+    }
     if (
       observed.state === "working" &&
       observed.observation_blocker === "muse_launch_receipt_missing"
@@ -575,9 +618,10 @@ async function runPass(
         console.error(`${row.lease_id} の結果を再送します。 ${String(err)}`);
         return;
       }
-      await report(row, "held", { reason: `Worker を照合できません。 ${String(err)}` }).catch(
-        console.error,
-      );
+      await (
+        notSubmitted(row, err) ??
+        report(row, "held", { reason: `Worker を照合できません。 ${String(err)}` })
+      ).catch(console.error);
     }
   }
   const uniqueQueue = [...new Set(queued)];

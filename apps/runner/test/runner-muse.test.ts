@@ -1,8 +1,9 @@
+import { MuseNotSent } from "@quartetto/core/pure/muse-run";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { expect, it, vi } from "vitest";
 import { museControl } from "../runner/muse.js";
 import { localCaps } from "../runner/runtime.js";
-import { createMuseAdapter, museThreadControl } from "../src/adapters/muse.js";
+import { createMuseAdapter, museThreadControl, runQtMuse } from "../src/adapters/muse.js";
 import type { ProcessRun } from "../src/caps.js";
 
 it("Runner の SSH は設定した操作ホストで qt-muse だけを呼び、本文を引数に含めない", async () => {
@@ -123,4 +124,71 @@ it("明示したプロファイル競合だけを短い停止の未クリック�
   await expect(adapter.cancel(ctx, { shortProfileLock: true })).resolves.toBe("not_clicked");
   const unclassified = createMuseAdapter(controlReply({ state: "busy" }, 1));
   await expect(unclassified.cancel(ctx, { shortProfileLock: true })).resolves.toBe("unconfirmed");
+});
+
+it("起動前の停止は操作先が同じ lease と task の未送信を明示したときだけ信じる", async () => {
+  const before = {
+    ...ctx,
+    lease: { ...ctx.lease, external_ref: { runner_request_id: "start_test" } },
+  };
+  const answer = {
+    state: "not_submitted",
+    reason: "new_side_chat",
+    lease_id: ctx.lease.id,
+    task_id: ctx.lease.task_id,
+  };
+  const lookup = (body: object, lease = before as LeaseWithContext) =>
+    museThreadControl(controlReply(body, 1))?.lookup(lease);
+  await expect(lookup(answer)).rejects.toBeInstanceOf(MuseNotSent);
+  await expect(lookup(answer, ctx)).rejects.toThrow("一致しません");
+  for (const change of [
+    { lease_id: "different" },
+    { task_id: "different" },
+    { reason: "toString" },
+    { task_url: "https://muse.ai/thread/id" },
+    { ok: true },
+  ])
+    await expect(lookup({ ...answer, ...change })).rejects.toThrow("一致しません");
+  await expect(
+    lookup({ state: "failed", error: "muse_not_sent:profile_busy" }),
+  ).rejects.not.toBeInstanceOf(MuseNotSent);
+});
+
+it("空の出力、転送失敗、形式不正を区別し、標準出力や標準エラーを含めない", async () => {
+  for (const [exitCode, stdout, reason] of [
+    [1, "", "muse_empty_output"],
+    [255, "", "muse_transport_failed"],
+    [0, "非公開", "muse_invalid_output"],
+    [0, "null", "muse_invalid_output"],
+  ] as const) {
+    const caps = controlReply({});
+    if (!caps.museControl) throw new Error("missing");
+    caps.museControl.run = async () => ({
+      exitCode,
+      stdout,
+      stderr: "非公開",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    });
+    await expect(museThreadControl(caps)?.lookup(ctx)).rejects.toThrow(new Error(reason));
+  }
+});
+
+it("照会は送信より早く打ち切り、時間切れを停止や完了の証拠にしない", async () => {
+  const caps = controlReply({});
+  if (!caps.museControl) throw new Error("missing");
+  const run = vi.fn().mockRejectedValue(Object.assign(new Error(), { name: "TimeoutError" }));
+  caps.museControl.run = run;
+  const response = await createMuseAdapter(caps).status(ctx);
+  expect(response).toMatchObject({
+    state: "working",
+    busy: null,
+    observation_blocker: "muse_observation_unconfirmed",
+  });
+  expect(museThreadControl(caps)?.stopped(response)).toBe(false);
+  expect(run.mock.calls[0]?.[1]).toBe(45_000);
+  await expect(runQtMuse(caps, ctx, ["submit", "--goal", "本文"])).rejects.toThrow(
+    "muse_command_timeout",
+  );
+  expect(run.mock.calls[1]?.[1]).toBeGreaterThan(240_000);
 });

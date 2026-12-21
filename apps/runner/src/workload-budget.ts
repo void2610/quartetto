@@ -15,7 +15,7 @@ import {
   workspaceOverride,
   workspacePath,
 } from "@quartetto/core/pure/workspace-path";
-import { workDirShell } from "./adapters/workspace.js";
+import { browserWorkHost, workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { runShellOnHost } from "./host-shell.js";
 import { relayHostsOf } from "./host-sweep.js";
@@ -186,10 +186,17 @@ async function readScan(caps: Caps, lease: LeaseWithContext, host: unknown) {
 }
 
 export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext, hubUrl?: string) {
-  const host = workerHostConfigOf(lease).ssh_host;
+  const assigned = browserWorkHost(lease);
+  const host = assigned ? assigned.config?.ssh_host : workerHostConfigOf(lease).ssh_host;
   const scan = await readScan(caps, lease, host);
   const decision = assessWorkload(lease.task?.data, scan);
-  const external_ref = { workload_check: decision };
+  // 実行前から開いていた Unity はこの依頼の後片付けに含めない。
+  const external_ref = {
+    workload_check: decision,
+    ...(assigned && scan
+      ? { muse_unity_clear: !scan.procs.some((p) => p.workload.id === "unity" && !p.worker) }
+      : {}),
+  };
   const reason = scan && refusalMessage(String(host), scan, decision);
   if (!reason || !decision.code) return { external_ref };
   // 拒否すると起動成功時の保存を通らない。記録が失敗しても予算の判定は変えない。

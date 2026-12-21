@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 // qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
 // MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
 import { pathToFileURL } from "node:url";
+import { MuseNotSent } from "@quartetto/core/pure/muse-run";
 import type { QtReportOwner } from "@quartetto/core/pure/report";
 import { parseApiBody } from "./api.js";
 import {
@@ -24,7 +25,8 @@ import type { MuseStatus } from "./state.js";
 export type { ApproveResult, ArchiveResult, ChatMessage, MuseTaskSummary };
 
 export interface DriverLike {
-  submit(goal: string): Promise<{ task_url: string; state: "running" }>;
+  submit(goal: string, beforeSend?: () => void): Promise<{ task_url: string; state: "running" }>;
+  recover?(owner: { lease_id: string; task_id: string; digest: string }): Promise<string | null>;
   status(
     taskUrl: string,
     owner?: QtReportOwner,
@@ -270,7 +272,12 @@ export async function main(
   try {
     const parsed = argv.length === 1 && argv[0] === "runner" ? null : parseArgs(argv);
     // Runner は操作ごとにロックを取る。record は画面ごとに取って放す。
-    if (lockPath && parsed && parsed.command !== "record") lock = await acquireLock(lockPath);
+    // 定期的な使用量の確認で Worker の送信を待たせ続けない。
+    if (lockPath && parsed && parsed.command !== "record")
+      lock = await acquireLock(
+        lockPath,
+        parsed.command === "usage" ? { timeoutMs: 500, pollMs: 100 } : undefined,
+      );
     const out = parsed
       ? await runCommand(driver, parsed, lockPath)
       : await runMuseRequest(
@@ -285,6 +292,13 @@ export async function main(
     if (err instanceof UsageError) {
       process.stdout.write(`${JSON.stringify({ state: "failed", error: err.message })}\n`);
       return EXIT.usage;
+    }
+    if (err instanceof MuseNotSent) {
+      const { lease_id, task_id, reason } = err;
+      process.stdout.write(
+        `${JSON.stringify({ state: "not_submitted", lease_id, task_id, reason, error: err.message })}\n`,
+      );
+      return EXIT.failure;
     }
     if (err instanceof MissingMuseReceiptError) {
       process.stdout.write(

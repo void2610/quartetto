@@ -37,6 +37,8 @@ export const SELECTORS = {
   deleteWords: ["削除", "Delete"],
   /** サイドチャット一覧のパネルを開く要素の aria-label */
   sideChatsLabel: "サイドチャット",
+  sideChatsCss: '[aria-label="サイドチャット"],[aria-label="Side chats"]',
+  outgoingItemCss: '[data-message-item][data-message-role="user"]',
   /** 会話入力欄の停止ボタン。活動パネルの「タスクを停止」とは別。 */
   composerStopCss: '[data-testid="hatch-composer-stop-button"]',
   /** 生成中は最後の発言の markdown 要素に付く属性 */

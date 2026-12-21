@@ -109,6 +109,7 @@ import {
   toMuseStatus,
   writeSideChatScanRecord,
 } from "./state.js";
+import { BeforeMuseSend, recoverSideChat, submitSideChat } from "./submit.js";
 import { parseUsageText } from "./usage-parse.js";
 
 export { replyLanded };
@@ -121,7 +122,6 @@ export const DIAGNOSTICS_DIR =
 /** FIX-31: 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
-export const NEW_SIDE_CHAT_TIMEOUT_MS = 30_000;
 const REPLY_PERSISTED_WAIT_MS = 20_000;
 
 /** 送信の要求が 2 秒続けて無くなるまで待つ。30 秒で諦める */
@@ -410,28 +410,6 @@ async function readActiveItems(
       lines,
     }),
   );
-}
-
-async function buttonByNames(page: Page, names: readonly string[]): Promise<Locator | null> {
-  for (const name of names) {
-    const loc = page.getByRole("button", { name });
-    if ((await loc.count()) > 0) return loc.first();
-  }
-  return null;
-}
-
-/** 新しいサイドチャットのボタンを、画面が描かれるまで待って探す */
-async function waitForNewSideChat(page: Page, timeoutMs: number): Promise<Locator | null> {
-  // 読み込みが遅いと domcontentloaded の数秒後にはまだサイドバーが無い
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const byTestId = page.locator(SELECTORS.newSideChatCss);
-    if ((await byTestId.count()) > 0) return byTestId.first();
-    const byName = await buttonByNames(page, SELECTORS.newSideChatNames);
-    if (byName) return byName;
-    await page.waitForTimeout(500);
-  }
-  return null;
 }
 
 /** 入力欄 (textarea) を探す */
@@ -936,11 +914,13 @@ export class MuseDriver {
     windows: import("@quartetto/core/pure/usage").UsageWindow[];
     measured_at: string;
   }> {
-    const page = await this.open();
+    const page = await this.open(15_000);
+    // 定期計測の遅延で通常の送信や停止も長時間待たせない。
+    const timer = setTimeout(() => void page.close().catch(() => {}), 35_000);
     try {
-      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
-      await page.waitForTimeout(3_000);
-      const dock = page.locator(SELECTORS.dockMoreCss).first();
+      page.setDefaultTimeout(5_000);
+      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded", timeout: 12_000 });
+      const dock = page.locator(SELECTORS.dockMoreCss).filter({ visible: true }).first();
       await this.required(page, "dock-more", async () => {
         await dock.waitFor({ state: "visible", timeout: 15_000 });
       });
@@ -972,37 +952,35 @@ export class MuseDriver {
       }
       return { windows, measured_at: new Date().toISOString() };
     } finally {
+      clearTimeout(timer);
       await this.close();
     }
   }
 
   /** 指示書を新しいサイドチャットとして送り、スレッドの URL を返す */
-  async submit(goal: string): Promise<{ task_url: string; state: "running" }> {
-    const page = await this.open();
+  async submit(
+    goal: string,
+    beforeSend?: () => void,
+  ): Promise<{ task_url: string; state: "running" }> {
+    const end = Date.now() + 120_000;
+    const page = await this.open(40_000).catch(() => {
+      throw new BeforeMuseSend("browser_start");
+    });
     try {
-      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded" });
-      const newChat = await waitForNewSideChat(page, NEW_SIDE_CHAT_TIMEOUT_MS);
-      if (!newChat) {
-        const diagnostics = await saveDiagnostics(page, "new-side-chat");
-        throw new DriverError("新しいサイドチャットのボタンが見つかりません", diagnostics);
-      }
-      await newChat.click();
-      await page.waitForTimeout(2_000);
-      const input = await this.required(page, "goal-input", async () => {
-        const loc = await composer(page);
-        if (!loc) throw new Error("composer not found");
-        await loc.waitFor({ state: "visible", timeout: 15_000 });
-        return loc;
-      });
-      await input.click();
-      await page.keyboard.insertText(goal);
-      await page.waitForTimeout(500);
-      // 実画面では Enter で送信される
-      await page.keyboard.press("Enter");
-      // タスクの URL は /thread/<uuid> になる
-      await page.waitForURL(/\/thread\/[0-9a-f-]+/, { timeout: 30_000 });
-      recordSentAt(page.url());
-      return { task_url: page.url(), state: "running" };
+      const task_url = await submitSideChat(page, goal, end, beforeSend);
+      recordSentAt(task_url);
+      return { task_url, state: "running" };
+    } finally {
+      // 終了時の切断で、確定した送信結果や失敗の分類を上書きしない。
+      await this.close().catch(() => {});
+    }
+  }
+
+  async recover(owner: { lease_id: string; task_id: string; digest: string }) {
+    const end = Date.now() + 25_000;
+    const page = await this.open(12_000);
+    try {
+      return await recoverSideChat(page, owner, end);
     } finally {
       await this.close();
     }
@@ -1021,6 +999,15 @@ export class MuseDriver {
       Math.max(0, (budgetMs ?? Number.POSITIVE_INFINITY) - (Date.now() - started));
     const limited = budgetMs !== undefined;
     const page = await this.open(limited ? Math.max(1, Math.min(12_000, remaining())) : undefined);
+    // 各操作の timeout だけでは、重い画面で合計が数分になってしまう。
+    // この照会で開いたページだけを閉じ、状態不明として次の確認に渡す。
+    let expired = false;
+    const timer = limited
+      ? setTimeout(() => {
+          expired = true;
+          void page.close().catch(() => {});
+        }, remaining())
+      : undefined;
     try {
       if (limited) page.setDefaultTimeout(3_000);
       await page.goto(taskUrl, {
@@ -1398,10 +1385,12 @@ export class MuseDriver {
         queued_reply_lost: status.queued_reply_lost,
       };
     } catch (err) {
+      if (expired) throw new errors.TimeoutError("Muse の状態照会が時間切れになりました");
       if (err instanceof DriverError || (limited && err instanceof errors.TimeoutError)) throw err;
       const diagnostics = await saveDiagnostics(page, "status");
       throw new DriverError(err instanceof Error ? err.message : String(err), diagnostics);
     } finally {
+      clearTimeout(timer);
       await this.close();
     }
   }

@@ -64,6 +64,22 @@ Hub の `agents` は実行側の設定です。対話相手をここに登録す
 
 方針を変えるときは、新しく起動する前に [`queue_worker_instruction`](design/worker-instructions.md) を検討します。現在の `lease_id` を指定し、`version` の値を `expected_version` として渡します。停止や終了の依頼後も、実際の状態を読み直します。入力待ちの質問と [権限の承認待ち](design/mcp-approvals.md)は別に扱います。
 
+### 読み取りだけの仕事が報告で止まったとき
+
+調査結果やバージョン確認は `text_artifact` に書くよう依頼します。既存のコミットを成果物にすると、作業ブランチに対するコミットの検証で保留される場合があります。`pending_action` が `input` なら、追加指示を送れる主体は `get_worker_run` に `include_input_questions: true` を指定して質問を確認できます。既存の HEAD を読んだだけなら、同じ実行に `queue_worker_instruction` で「確認した値を summary と text_artifact に書き、artifacts は空の配列にしてください」と伝えます。コードを変更した場合は、実際に作成した成果物を報告します。
+
+### Muse の送信が止まったとき
+
+`get_worker_start` または `get_worker_run` で同じ起動 ID を追います。
+
+| `delivery_status` | 次の操作 |
+| --- | --- |
+| `not_sent` | 送信前に止まり、実行枠が返っています。`failure_code` を確認し、原因が解消してから新しい起動 ID で依頼します。利用者が取り消した仕事は再開しません。 |
+| `unknown` | 送信できたか照合中です。重複を避けるため再送しません。`can_reconnect` が真で制御権限があれば、[同じ実行に再接続](design/mcp-events.md#runner-の作業操作)できます。 |
+| `confirmed` | 会話を記録済みです。`connection_status` が `observation_failed` なら、送信後の状態照会で失敗しています。再送せず、同じ依頼の `status` と `result` を確認します。 |
+
+旧版の Runner や照合材料がない場合は、この項目がないことがあります。空欄から未送信と判断しないでください。
+
 ## 対話相手を替えるとき
 
 1. 元の接続で `project_id`、`task_id`、`request_id` と、何を頼み、何を確認すべきかを控えます。秘密や接続鍵を会話に貼る必要はありません。

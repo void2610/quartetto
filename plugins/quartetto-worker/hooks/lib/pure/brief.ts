@@ -20,7 +20,7 @@ export interface BriefInput {
 }
 
 export const DEFAULT_BRIEF_CONSTRAINTS = [
-  "作業ブランチは QT-BRANCH のもの。ほかのブランチには push しない。QT-PR が open なら PR を作る (下書きにしない。作業中かどうかは Quartetto が持つ)。none なら PR を作らず、push の前に git pull --rebase する",
+  "変更を依頼された場合だけ、作業ブランチは QT-BRANCH のもの。ほかのブランチには push しない。QT-PR が open なら PR を作る (下書きにしない。作業中かどうかは Quartetto が持つ)。none なら PR を作らず、push の前に git pull --rebase する",
   "PR の監視はしない",
   "確かめのために自分で立てたセッション（Claude のセッション・Muse のサブチャットなど）は、確かめ終えたら自分でアーカイブしてから報告する。立てたまま終えない",
   "判断に迷ったら status: needs_input で質問を書いて止まる",
@@ -52,7 +52,7 @@ export function buildBrief(input: BriefInput): string {
     `  "task_id": "${input.task_id}",`,
     '  "status": "done",',
     '  "summary": "やったことの要約",',
-    input.deliverableOptional ? '  "pr": null,' : '  "pr": "owner/repo#123",',
+    '  "pr": null,',
     `  "branch": "${input.branch}",`,
     '  "questions": [],',
     '  "artifacts": []',
@@ -61,7 +61,11 @@ export function buildBrief(input: BriefInput): string {
     "status は done / blocked / needs_input のいずれか。blocked と needs_input のときは questions に理由と質問を書く。pr が無いときは pr と branch を省く。報告が無いと未完了として扱われ、最大2回まで報告のやり直しを求められる。",
     input.deliverableOptional
       ? "status: done の報告の artifacts は空でよい。branch は QT-BRANCH のまま書き、pr は null にする。"
-      : "status: done の報告には、成果物の URL を artifacts に必ず入れる（コードは PR かコミットの URL、調べ物は Artifact などのリンク）",
+      : [
+          "読み取り・調査・動作確認のみの依頼では、ブランチ作成・コミット・push・PR は不要。確認した既存の HEAD や URL は成果コミットとして登録しない。",
+          '読み取り結果が成果物なら、同じ JSON の summary に要約を、"text_artifact" に実測結果を文字列で書く（UTF-8 で 4096 バイト以内、秘密情報を含めない）。"artifacts": [] とし、pr と branch は省く。',
+          "コードを変更した場合は、実際に作った PR やコミットの URL を artifacts に入れる。PR を作った場合は pr に owner/repo#番号、branch に作業ブランチを書く。公開した文書も成果物の URL を記録する。",
+        ].join("\n"),
     "返事は send_message で送らず、最後の応答に書く。Runner がセッションのログを読む。",
   ];
   if (input.extra) lines.push("", input.extra);

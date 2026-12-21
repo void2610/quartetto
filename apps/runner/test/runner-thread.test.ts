@@ -28,11 +28,18 @@ it("起動報告だけが失われた場合に登録した実装で会話を探�
   const { runtime, lookup } = binding();
   const ref = { terminal: "desk" };
   await restoreThread(runtime, ctx, ref, null);
-  expect(lookup).toHaveBeenCalledWith(ctx);
+  expect(lookup).toHaveBeenCalledWith(ctx, false);
   expect(ref).toMatchObject({ conversation: "https://sample.example/one" });
   await restoreThread(runtime, ctx, ref, { ...ref, cancel_requested: true });
   expect(lookup).toHaveBeenCalledTimes(1);
   expect(ref).toMatchObject({ cancel_requested: true });
+});
+it("再接続を指示した場合だけ会話の再探索を許す", async () => {
+  const { runtime, lookup } = binding();
+  const ref = { terminal: "desk" };
+  await restoreThread(runtime, ctx, ref, null, true);
+  expect(lookup).toHaveBeenCalledWith(ctx, true);
+  expect(ref).toMatchObject({ conversation: "https://sample.example/one" });
 });
 it("別の会話やホストに差し替わっている場合は復旧しない", async () => {
   const { runtime, lookup } = binding();

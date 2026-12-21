@@ -27,7 +27,7 @@ import type { UsageReader } from "./usage-common.js";
 
 export interface ThreadControl {
   host: string;
-  lookup(lease: LeaseWithContext): Promise<unknown>;
+  lookup(lease: LeaseWithContext, reconnect?: boolean): Promise<unknown>;
   stopped(status: ExecStatus): boolean;
 }
 type Factory = (caps: Caps) => AgentAdapter | null;

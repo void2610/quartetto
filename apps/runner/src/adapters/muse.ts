@@ -3,7 +3,11 @@
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
 // MU-04 の状態変換と、done のときの EX-05 検証を行う。
 // 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
-import { isMuseOutgoingMessage } from "@quartetto/core/pure/muse-run";
+import {
+  MuseNotSent,
+  isMuseNotSentReason,
+  isMuseOutgoingMessage,
+} from "@quartetto/core/pure/muse-run";
 import {
   type AgentAdapter,
   type ExecStatus,
@@ -21,6 +25,8 @@ import type { ThreadControl } from "./registry.js";
 import { verifyFinished } from "./verify.js";
 
 interface QtMuseOutput {
+  lease_id?: string;
+  task_id?: string;
   permission_digest?: string;
   approval_evidence?: unknown;
   ok?: boolean;
@@ -322,8 +328,43 @@ export async function runQtMuse(
     if (!control || control.host !== lease.agent?.config?.control_host || !task_id)
       throw new Error("Muse の操作ホストまたは担当タスクが一致しません");
     const request = { lease_id: lease.lease.id, task_id, args };
-    let result = await control.run(request, QT_MUSE_TIMEOUT_MS);
+    // 送信は順番待ち、画面での送信と確認、SSH の接続と終了の余裕をそれぞれ取る。
+    // status のロックは最長2秒、画面は25秒。接続と終了を含めても通常の
+    // 書き込みと同じ210秒待つ必要はない。時間切れから停止や完了を推測しない。
+    const timeout =
+      args[0] === "submit"
+        ? QT_MUSE_LOCK_WAIT_MS + 120_000 + 20_000
+        : args[0] === "status" || args[0] === "lookup"
+          ? 45_000
+          : QT_MUSE_TIMEOUT_MS;
+    const invoke = async (operation: typeof request) => {
+      try {
+        return await control.run(operation, timeout);
+      } catch (e) {
+        if (e instanceof Error && e.name === "TimeoutError") {
+          if (args[0] === "status") return null;
+          throw new Error("muse_command_timeout");
+        }
+        throw e;
+      }
+    };
+    let result = await invoke(request);
+    if (!result) return { state: "busy", observation_timed_out: true };
     let out = parseMuseOutput(result);
+    if (out.state === "not_submitted") {
+      // エラー文だけで未送信とは判断しない。照合済みの会話も未送信には戻さない。
+      if (
+        (args[0] === "submit" || args[0] === "lookup") &&
+        out.lease_id === request.lease_id &&
+        out.task_id === request.task_id &&
+        isMuseNotSentReason(out.reason) &&
+        out.task_url === undefined &&
+        out.ok !== true &&
+        lease.lease.external_ref?.task_url == null
+      )
+        throw new MuseNotSent(out.reason, out.lease_id, out.task_id);
+      throw new Error("Muse の未送信記録と担当が一致しません");
+    }
     // Old controllers reject the flag before any browser operation. Only that
     // explicit answer falls back to the original read-only status request.
     if (
@@ -332,7 +373,8 @@ export async function runQtMuse(
       out.state === "failed" &&
       out.error === "Runner が依頼できない Muse 操作です"
     ) {
-      result = await control.run({ ...request, args: args.slice(0, -1) }, QT_MUSE_TIMEOUT_MS);
+      result = await invoke({ ...request, args: args.slice(0, -1) });
+      if (!result) return { state: "busy", observation_timed_out: true };
       out = parseMuseOutput(result);
     }
     if (args[0] === "status" && out.state === "missing_launch_receipt") return out;
@@ -355,13 +397,20 @@ export async function runQtMuseOnHost(
   const { result } = await runArgvOnHost(caps, host, ["qt-muse", ...args], timeoutMs);
   return parseMuseOutput(result);
 }
-function parseMuseOutput(result: { stdout: string; stderr: string }): QtMuseOutput {
-  const line = result.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+function parseMuseOutput(result: { stdout: string; exitCode: number }): QtMuseOutput {
+  const line = result.stdout.trim().split("\n").pop();
+  // SSH やブラウザのログには指示書などが含まれ得るため、そのまま Hub に渡さない。
+  if (!line)
+    throw new Error(result.exitCode === 255 ? "muse_transport_failed" : "muse_empty_output");
+  let value: unknown;
   try {
-    return JSON.parse(line) as QtMuseOutput;
+    value = JSON.parse(line);
   } catch {
-    throw new Error(`qt-muse の出力を解釈できません: ${result.stderr || line}`);
+    throw new Error("muse_invalid_output");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("muse_invalid_output");
+  return value as QtMuseOutput;
 }
 
 /**
@@ -421,7 +470,8 @@ export function museThreadControl(caps: Caps): ThreadControl | null {
   if (!caps.museControl) return null;
   return {
     host: caps.museControl.host,
-    lookup: async (lease) => (await runQtMuse(caps, lease, ["lookup"])).task_url,
+    lookup: async (lease, reconnect) =>
+      (await runQtMuse(caps, lease, reconnect ? ["lookup", "--refresh"] : ["lookup"])).task_url,
     // Stop 非表示でも、このスレッドの未完了項目が残ることがある。欠落は 0 件と見なさない。
     stopped: (status) =>
       status.state === "working" &&
