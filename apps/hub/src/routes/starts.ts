@@ -606,6 +606,25 @@ export async function submitExternalStart(
   return { request_id: input.request_id, status: row.status };
 }
 
+// 受付時の拒否と割り当て待ちは別。直近の Runner の判定だけを公開し、自由記述は渡さない。
+const waitReasons = new Set([
+  "pool_paused",
+  "capacity_exceeded",
+  "agent_disabled",
+  "provider_disabled",
+  "requirements_unmet",
+  "host_disabled",
+  "usage_exhausted",
+  "project_busy",
+  "project_archived",
+  "task_changed",
+]);
+function waitReason(reason: string | null, kind: string) {
+  if (!reason) return null;
+  if (reason === `no_${kind}_candidate`) return "no_candidate";
+  return waitReasons.has(reason) ? reason : "other";
+}
+
 export async function externalStartStatus(
   env: Env,
   client: ExternalGrant,
@@ -647,6 +666,9 @@ export async function externalStartStatus(
     status: row.status,
     reason: row.reason,
     worker_status: owned?.status ?? null,
+    ...(owned?.status === "queued"
+      ? { wait_reason: waitReason(owned.reason, input.kind ?? DEFAULT_RUNNER_KIND) }
+      : {}),
     ...(hostId ? { requested_host_id: hostId, host_confirmed: !!confirmed } : {}),
     ...(approval ? { pending_approval: approval } : {}),
     task_id: owned?.task_id ?? null,

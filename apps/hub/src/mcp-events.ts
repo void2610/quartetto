@@ -37,7 +37,8 @@ import { workerBranch } from "./worker-branch.js";
 const maxTtl = 24 * 60 * 60_000;
 const maxLoopTtl = 7 * maxTtl;
 const verificationTtl = 30 * 60_000;
-const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
+const idPattern = /^[a-zA-Z0-9_-]{1,96}$/;
+const id = z.string().regex(idPattern);
 const events = [
   "task.stalled",
   "task.completed",
@@ -324,16 +325,17 @@ const taskStatusTool = {
 const startTool = {
   name: "submit_worker_start",
   description:
-    "Queue one Worker request under the client's existing Quartetto start grant. A successful response does not mean a Worker is already running.",
+    "Delegate real work on a registered project. Creates a task and queues its Worker in one call. Check get_worker_start with the same project_id and request_id until assigned. A receipt alone does not mean the work ran.",
   inputSchema: {
     type: "object",
     properties: {
       ...projectSchema.properties,
       request_id: {
         type: "string",
-        description: "Client idempotency key; reuse only for identical instructions.",
+        pattern: idPattern.source,
+        description: "Unique ID for this request. Reuse it only to retry an identical submission.",
       },
-      kind: { type: "string" },
+      kind: { type: "string", description: "Worker to run, independent of the chat client." },
       provider_id: {
         type: "string",
         description:
@@ -347,6 +349,8 @@ const startTool = {
       },
       goal: {
         type: "string",
+        minLength: 1,
+        maxLength: 8000,
         description:
           "Work to do in the selected project. A single GitHub repository-root URL declares the target repository. If Hub returns project_repo_mismatch, use its suggested_project_id when present; no task was started.",
       },
@@ -356,7 +360,13 @@ const startTool = {
         description:
           "Specify only when the task names its work branch; otherwise use project policy.",
       },
-      acceptance: { type: "array", items: { type: "string" }, minItems: 1 },
+      acceptance: {
+        type: "array",
+        description: "Concrete checks the Worker must perform and report.",
+        items: { type: "string", minLength: 1, maxLength: 1000 },
+        minItems: 1,
+        maxItems: 20,
+      },
     },
     required: ["project_id", "request_id", "kind", "goal", "acceptance"],
     additionalProperties: false,
@@ -416,7 +426,7 @@ const reuseRun = {
 const startStatusTool = {
   name: "get_worker_start",
   description:
-    "Read your Worker request status and task ID. For a pinned request, host_confirmed verifies the work host on the assigned lease.",
+    "Track the original submission. For pending or queued, check again without resubmitting. wait_reason is the latest placement check. host_confirmed verifies a requested work host.",
   inputSchema: {
     type: "object",
     properties: { ...projectSchema.properties, request_id: { type: "string" } },
@@ -442,6 +452,28 @@ function startPrincipal(env: Env, owner: McpPrincipal, run = false) {
   if (!grant || Date.parse(grant.expires_at) <= Date.now()) return null;
   const projects = grant.projects.filter((project) => owner.projects.includes(project));
   return projects.length ? { ...grant, projects } : null;
+}
+
+function startTools(env: Env, principal: McpPrincipal) {
+  const grant = startPrincipal(env, principal);
+  if (!grant) return [];
+  const existing = grant.projects.some((project) =>
+    principal.existing_task_start_projects?.includes(project),
+  );
+  const tools = [
+    startTool,
+    ...(existing ? [existingTaskStart] : []),
+    ...(existing && principal.run_permissions?.includes("reuse") ? [reuseRun] : []),
+  ];
+  // 認証主体ごとに別の定義を作る。共有のスキーマに他の接続の許可を残さない。
+  const kind = { ...startTool.inputSchema.properties.kind, enum: [...new Set(grant.kinds)] };
+  return [
+    ...tools.map(({ inputSchema, ...tool }) => ({
+      ...tool,
+      inputSchema: { ...inputSchema, properties: { ...inputSchema.properties, kind } },
+    })),
+    startStatusTool,
+  ];
 }
 
 function toolResult(result: object) {
@@ -776,11 +808,29 @@ async function dispatch(
     case "initialize": {
       const versions = ["2025-03-26", "2025-06-18", "2025-11-25"];
       const requested = params.protocolVersion;
+      const grant = startPrincipal(env, principal);
+      const canReadRun =
+        grant &&
+        principal.run_permissions?.includes("read") &&
+        principal.run_client_id === grant.id;
       return {
         protocolVersion:
           typeof requested === "string" && versions.includes(requested) ? requested : versions[2],
         capabilities,
         serverInfo: { name: "quartetto", version: "0.1.0" },
+        ...(grant
+          ? {
+              instructions: [
+                "For requested project work, use list_projects to identify the project and submit_worker_start to create and run the task.",
+                "Follow the same request_id with get_worker_start while pending or queued.",
+                ...(canReadRun
+                  ? [
+                      "Once assigned, use get_worker_run for progress and results. Check the actual report and task status before claiming completion.",
+                    ]
+                  : []),
+              ].join(" "),
+            }
+          : {}),
       };
     }
     case "server/discover":
@@ -843,15 +893,7 @@ async function dispatch(
           ...(principal.review_read_projects?.length ? reviewReadTools : []),
           ...(startPrincipal(env, principal, true) ? runToolDefinitions(principal) : []),
           ...(principal.task_write_projects?.length ? taskWriteTools : []),
-          ...(startPrincipal(env, principal) ? [startTool, startStatusTool] : []),
-          ...(startPrincipal(env, principal)?.projects.some((project) =>
-            principal.existing_task_start_projects?.includes(project),
-          )
-            ? [
-                existingTaskStart,
-                ...(principal.run_permissions?.includes("reuse") ? [reuseRun] : []),
-              ]
-            : []),
+          ...startTools(env, principal),
         ],
       };
     case "tools/call":

@@ -199,6 +199,7 @@ it("uses standard HTTP and separately restricts browser Origin; empty webhook po
   const init = await (await hit("POST", rpcBody("initialize"))).json();
   expect(init).toMatchObject({ result: { capabilities: { tools: {} } } });
   expect(init).not.toHaveProperty("result.capabilities.events");
+  expect(init).not.toHaveProperty("result.instructions");
 });
 
 it("rejects expired or revoked service credentials and does not advertise stalled by default", async () => {
@@ -977,10 +978,25 @@ it("MCP writes require their own narrow start grant and share the existing exter
     },
   ]);
   try {
+    const init = await rpc("initialize", {}, mock.fetch);
+    expect(init.result).toMatchObject({
+      instructions: expect.stringContaining("submit_worker_start"),
+    });
+    expect(init.result).not.toMatchObject({
+      instructions: expect.stringContaining("get_worker_run"),
+    });
     const list = await rpc("tools/list", {}, mock.fetch);
-    expect(
-      list.result.tools.find((tool) => tool.name === "submit_worker_start")?.annotations,
-    ).toMatchObject({ destructiveHint: true });
+    expect(list.result.tools.find((tool) => tool.name === "submit_worker_start")).toMatchObject({
+      annotations: { destructiveHint: true },
+      inputSchema: {
+        properties: {
+          kind: { enum: ["codex"] },
+          request_id: { pattern: "^[a-zA-Z0-9_-]{1,96}$" },
+          goal: { minLength: 1, maxLength: 8000 },
+          acceptance: { minItems: 1, maxItems: 20, items: { minLength: 1, maxLength: 1000 } },
+        },
+      },
+    });
     expect(
       (await control("submit_worker_start", { ...request, project_id: "game" })).error?.code,
     ).toBe(-32001);

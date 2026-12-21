@@ -66,6 +66,9 @@ const tool = (name: string, args: unknown, token = owner) =>
 const target = { project_id: "quartetto", request_id: "runner-lifecycle" };
 
 it("advertises only granted operations and does not infer ownership from a shared grant", async () => {
+  expect((await rpc("initialize", {}, owner)).result).toMatchObject({
+    instructions: expect.stringMatching(/submit_worker_start.*get_worker_start.*get_worker_run/),
+  });
   expect((await rpc("tools/list", {}, owner)).result.tools.map((t) => t.name)).toContain(
     "control_worker_run",
   );
