@@ -21,6 +21,7 @@ import type { PanelSnapshot } from "./panel.js";
 import { MissingMuseReceiptError, runMuseDecision, runMuseRequest } from "./runner.js";
 import { MUSE_BASE_URL } from "./selectors.js";
 import type { MuseStatus } from "./state.js";
+import { BeforeMuseSend } from "./submit.js";
 
 export type { ApproveResult, ArchiveResult, ChatMessage, MuseTaskSummary };
 
@@ -297,6 +298,12 @@ export async function main(
       const { lease_id, task_id, reason } = err;
       process.stdout.write(
         `${JSON.stringify({ state: "not_submitted", lease_id, task_id, reason, error: err.message })}\n`,
+      );
+      return EXIT.failure;
+    }
+    if (err instanceof BeforeMuseSend && err.reason === "sign_in_required") {
+      process.stdout.write(
+        `${JSON.stringify({ state: "sign_in_required", error: err.message })}\n`,
       );
       return EXIT.failure;
     }

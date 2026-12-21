@@ -26,6 +26,11 @@ export async function poolUsageTick(
   try {
     const measurement = await readUsage(measure, caps, source.agent, hubUrl);
     if (!(await loadUsage(caps, hubUrl, source.poolId))) return { reported: false };
+    // 送信が終われば測れるので、次の巡回で測り直す
+    if (!measurement.ok && "busy" in measurement) {
+      entry.measuredAt = null;
+      return { reported: false };
+    }
     if (!measurement.ok) {
       await reportFailure(caps, hubUrl, source, now, measurement.reason);
       return { reported: false };

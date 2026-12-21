@@ -8,9 +8,9 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
 import { parseClaudeUsage } from "../src/adapters/claude-usage.js";
-import { parseQtMuseUsage } from "../src/adapters/muse-usage.js";
+import { parseQtMuseUsage, readMuseUsage } from "../src/adapters/muse-usage.js";
 import { createAdapter } from "../src/adapters/registry.js";
-import { readUsage } from "../src/adapters/usage-common.js";
+import { UsageBusy, readUsage } from "../src/adapters/usage-common.js";
 import { usageSources } from "../src/adapters/usage.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { state } from "../src/state.js";
@@ -326,6 +326,34 @@ describe("Muse の契約枠の使用量", () => {
     expect(parseQtMuseUsage(stdout)).toEqual(museWindows);
     expect(parseQtMuseUsage("not json")).toEqual([]);
     expect(parseQtMuseUsage(JSON.stringify({ state: "driver_error" }))).toEqual([]);
+  });
+
+  it("サインイン切れはログインが必要な失敗とし、送信中で塞がっているときは失敗にせず次の巡回で測り直す", async () => {
+    let stdout = JSON.stringify({ state: "sign_in_required", error: "x" });
+    const { caps, calls } = museCaps();
+    caps.processRun = async () => ({
+      exitCode: 1,
+      stdout,
+      stderr: "",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    });
+    const agent = { id: "muse-browser", config: { ssh_host: "mac-b" } };
+    expect(await readUsage(readMuseUsage, caps, agent, "https://hub")).toEqual({
+      ok: false,
+      reason: "unauthenticated",
+    });
+    stdout = JSON.stringify({ state: "busy", busy_reason: "profile_lock" });
+    expect(await readUsage(readMuseUsage, caps, agent, "https://hub")).toEqual({
+      ok: false,
+      busy: true,
+    });
+    const now = new Date("2026-12-01T02:00:00Z");
+    await poolUsageTick(museSource, caps, "https://hub", now, async () => {
+      throw new UsageBusy();
+    });
+    expect(puts(calls)).toEqual([]);
+    expect(poolUsageEntry(MUSE_POOL_ID).measuredAt).toBeNull();
   });
 
   it("初回失敗は契約を登録し、連続失敗では再登録せず最初の成功で復帰する", async () => {

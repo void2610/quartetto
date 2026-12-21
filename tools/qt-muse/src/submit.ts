@@ -17,6 +17,18 @@ export function threadUrl(raw: string): string | null {
   return isMuseThread(canonical) ? canonical : null;
 }
 
+const loginButton = (page: Page) =>
+  page.getByRole("button", { name: /^(ログイン|サインイン|log in|sign in)$/i }).first();
+
+/** Muse の画面がログインを求めているか */
+export async function museSignInRequired(page: Page) {
+  const url = new URL(page.url());
+  return (
+    (url.origin === MUSE_BASE_URL && /^\/(?:login|sign-?in|auth)(?:\/|$)/i.test(url.pathname)) ||
+    (await loginButton(page).isVisible())
+  );
+}
+
 function checkOrigin(page: Page) {
   const url = new URL(page.url());
   if (
@@ -45,9 +57,7 @@ export async function findNewSideChat(page: Page, end: number): Promise<Locator>
     .filter({ visible: true })
     .first();
   const toggle = page.locator(SELECTORS.sideChatsCss).filter({ visible: true }).first();
-  const login = page
-    .getByRole("button", { name: /^(ログイン|サインイン|log in|sign in)$/i })
-    .first();
+  const login = loginButton(page);
   let tried = false;
   const started = Date.now();
   for (;;) {

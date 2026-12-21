@@ -24,6 +24,9 @@ export class UsageReadError extends Error {
   }
 }
 
+/** 計測先が別の操作で塞がっていて、今回は測れなかったことを表す。失敗として記録しない */
+export class UsageBusy extends Error {}
+
 export function checkUsageCommand(result: { exitCode: number; stderr?: string }): void {
   if (result.exitCode === 0) return;
   if (result.exitCode === 124) throw new UsageReadError("timeout");
@@ -53,7 +56,11 @@ export async function readUsage(
   caps: Caps,
   agent: AgentSummary,
   hubUrl: string,
-): Promise<{ ok: true; windows: UsageWindow[] } | { ok: false; reason: UsageFailure }> {
+): Promise<
+  | { ok: true; windows: UsageWindow[] }
+  | { ok: false; reason: UsageFailure }
+  | { ok: false; busy: true }
+> {
   try {
     const windows = await reader(caps, agent, hubUrl);
     if (
@@ -63,6 +70,7 @@ export async function readUsage(
       return { ok: false, reason: "invalid_response" };
     return { ok: true, windows };
   } catch (error) {
+    if (error instanceof UsageBusy) return { ok: false, busy: true };
     return { ok: false, reason: usageFailureReason(error) };
   }
 }
