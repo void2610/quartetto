@@ -18,8 +18,18 @@ import { BeforeMuseSend } from "./submit.js";
 
 type Driver = Pick<
   DriverLike,
-  "recover" | "submit" | "status" | "reply" | "history" | "cancel" | "archive"
+  "recover" | "submit" | "status" | "reply" | "history" | "cancel" | "archive" | "restart"
 >;
+
+/** lease を持たない操作は、ブラウザの再起動だけを受け付ける */
+function isRestartRequest(stdin: string) {
+  try {
+    const data = JSON.parse(stdin) as Record<string, unknown> | null;
+    return data?.op === "restart" && Object.keys(data).length === 1;
+  } catch {
+    return false;
+  }
+}
 
 export const RUNNER_STATUS_BUDGET_MS = 25_000;
 
@@ -203,6 +213,15 @@ export async function runMuseRequest(
   directory: string,
   profileLock: string | null = null,
 ) {
+  if (isRestartRequest(stdin)) {
+    // 送信や状態の照会と重ねないよう、通常の操作と同じ待ち時間でロックを取る
+    const lock = profileLock ? await acquireLock(profileLock) : null;
+    try {
+      return await driver.restart();
+    } finally {
+      lock?.release();
+    }
+  }
   const request = parseMuseRun(stdin);
   const { args } = request;
   if (args[0] === "submit" && args[1] === "--goal" && args[2] && args.length === 3)

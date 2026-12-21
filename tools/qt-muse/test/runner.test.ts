@@ -32,6 +32,7 @@ function setup() {
     history: vi.fn(),
     reply: vi.fn(),
     archive: vi.fn(),
+    restart: vi.fn().mockResolvedValue({ state: "restarted", stopped: 0, sign_in: "signed_in" }),
   };
   const run = (args: string[], override: Record<string, unknown> = {}) =>
     runMuseRequest(driver, JSON.stringify({ ...owner, args, ...override }), dir);
@@ -422,4 +423,31 @@ it("送信直後の仮の URL (/thread/new) を会話として記録せず、旧
   expect(recover).toHaveBeenCalledWith({ ...owner, digest: pending.digest });
   expect(JSON.parse(readFileSync(receipt, "utf8")).task_url).toBe(url);
   expect(driver.submit).toHaveBeenCalledOnce();
+});
+
+it("lease を持たない依頼はブラウザの再起動だけを、プロファイルのロックを取って受け付ける", async () => {
+  const { dir, driver } = setup();
+  const path = join(dir, "profile.lock");
+  await expect(
+    runMuseRequest(driver, JSON.stringify({ op: "restart" }), dir, path),
+  ).resolves.toEqual({ state: "restarted", stopped: 0, sign_in: "signed_in" });
+  await expect(
+    runMuseRequest(driver, JSON.stringify({ op: "restart", args: ["usage"] }), dir, path),
+  ).rejects.toThrow("Muse の起動依頼が不正です");
+  await expect(runMuseRequest(driver, JSON.stringify({ op: "usage" }), dir, path)).rejects.toThrow(
+    "Muse の起動依頼が不正です",
+  );
+  const lock = await acquireLock(path);
+  try {
+    vi.useFakeTimers();
+    const blocked = expect(
+      runMuseRequest(driver, JSON.stringify({ op: "restart" }), dir, path),
+    ).rejects.toBeInstanceOf(LockTimeoutError);
+    await vi.advanceTimersByTimeAsync(121_000);
+    await blocked;
+  } finally {
+    vi.useRealTimers();
+    lock.release();
+  }
+  expect(driver.restart).toHaveBeenCalledTimes(1);
 });
