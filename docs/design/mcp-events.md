@@ -212,6 +212,10 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 - `list_worker_starts` に `project_id` を渡すと、自分の起動依頼の ID、受付状態、時刻、種類と、許可された Worker の種類が返る。次のページには `next_cursor` を `cursor` として渡す。別の主体の依頼や HTTP 専用の依頼は含まない。
 - `get_worker_instruction` に `project_id`、`request_id`、送信時の `instruction_id` を渡すと、再送せずに配信状態を読める。どちらの照会にも `run_permissions` の `read` が必要。
 
+### Muse の状態を確かめる
+
+`get_muse_status` に `project_id` を渡すと、Muse に送る前に端末側の状態を読める。Runner の定期の使用量の取得が毎回 Muse の画面を開くため、その結果を観測として返す。`sign_in` はログインを求められたら `signed_out`、`app` は画面が開けず時間切れなどで取れなければ `not_responding`。最後に取れた使用量を `usage`、それより後の取得の失敗を `last_failure`（理由と失敗し始めた時刻）で返す。最後の取得が古いときは `unknown` とし、断定しない。`run_permissions` の `read` と、起動許可に `muse` が要る。
+
 ### 入力待ちの質問に答える
 
 自分が起動した Worker が `pending_action: "input"` になったら、`get_worker_run` に `include_input_questions: true` を付けて照会できる。読み取りと追加指示の両方の許可が必要。たとえば次の引数で照会する。

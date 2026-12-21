@@ -56,6 +56,7 @@ Hub の `agents` は実行側の設定です。対話相手をここに登録す
 
 | 確認したいこと | 見る場所 | 読み方 |
 | --- | --- | --- |
+| Muse に送ってよいか | `get_muse_status` | `sign_in` が `signed_out` ならログインが要る。`app` が `not_responding` なら操作先の Mac のブラウザを確認する。`unknown` は最近の確認が無いことを表す。使用量は `usage`、取得の失敗は `last_failure` に出る |
 | 依頼は届いたか | `get_worker_start` | `pending` は受付処理中、`accepted` は受理、`refused` は拒否。受理後は `task_id` と `worker_status` を確認する |
 | 割り当てを待っている理由は何か | `get_worker_start` | `queued` の間は [`wait_reason`](design/mcp-events.md#worker-の起動と照会) を確認。同じ `request_id` を再照会する |
 | いま動いているか | `get_worker_run` | `running` は実行中。`held` では担当を保持している。`pending_action` と報告の有無を確認する |
