@@ -91,9 +91,28 @@ it("ties an MCP request to the exact work host, never another Runner or a hostle
   // Muse can still use the Runner without a work host. A pinned job must wait instead.
   await env.DB.prepare("UPDATE hosts SET enabled=0 WHERE id='mac-a'").run();
   expect((await claim()).body.start).toBeNull();
+  // 受付の成否と担当が決まらない理由は別。ポーリングのたびに内部情報を開示しない。
+  expect((await tool(status, target)).result.structuredContent).toMatchObject({
+    status: "accepted",
+    reason: null,
+    worker_status: "queued",
+    wait_reason: "no_candidate",
+  });
+  const setReason = (reason: string) =>
+    env.DB.prepare("UPDATE worker_starts SET reason=? WHERE request_id=?").bind(reason, key).run();
+  for (const reason of ["project_busy", "capacity_exceeded", "pool_paused", "usage_exhausted"]) {
+    await setReason(reason);
+    expect((await tool(status, target)).result.structuredContent.wait_reason).toBe(reason);
+  }
+  expect((await tool(status, target, other)).error?.data?.code).toBe("not_found");
+  await setReason("no_private_candidate");
+  const unknown = (await tool(status, target)).result.structuredContent;
+  expect(unknown.wait_reason).toBe("other");
+  expect(JSON.stringify(unknown)).not.toContain("private");
   await env.DB.prepare("UPDATE hosts SET enabled=1 WHERE id='mac-a'").run();
   const acquired = (await claim()).body.start;
   expect(acquired.status).toBe("starting");
+  expect((await tool(status, target)).result.structuredContent).not.toHaveProperty("wait_reason");
   expect((await call(`leases/${acquired.lease_id}`)).body.host_id).toBe("mac-a");
   expect((await tool(status, target)).result.structuredContent).toMatchObject({
     requested_host_id: "mac-a",

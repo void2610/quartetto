@@ -40,7 +40,7 @@ Hub の `agents` は実行側の設定です。対話相手をここに登録す
 }
 ```
 
-- `kind` は**実行側**の AI です。現行の Runner は `codex`、`claude`、`claude-api`、`antigravity`、`muse` に対応します。実際の候補は起動許可と端末の構成で決まります。
+- `kind` は**実行側**の AI です。現行の Runner は `codex`、`claude`、`claude-api`、`antigravity`、`muse` に対応します。コネクタの `submit_worker_start` の `kind` に、この接続で選べる種類が表示されます。実際の候補は端末の構成と空き状況で決まります。
 - `host_id` を省くと条件を満たすホストに自動で割り当てます。特定のマシンが必須なら、依頼文に書くだけで済ませず、[`host_id` を指定できる接続](design/mcp-events.md#指定した端末でだけ起動する)を使います。割り当て後に `requested_host_id` と `host_confirmed` を確認します。
 - `kind: "claude-api"` では `provider_id` で提供先を指定できます。引き継ぎでは元の提供先を使うため省きます。
 - `request_id` は呼び出し元で決め、再試行では同じ ID と同じ内容を使います。応答が途切れたら、別の ID で依頼を増やす前に元の依頼を照会します。
@@ -57,6 +57,7 @@ Hub の `agents` は実行側の設定です。対話相手をここに登録す
 | 確認したいこと | 見る場所 | 読み方 |
 | --- | --- | --- |
 | 依頼は届いたか | `get_worker_start` | `pending` は受付処理中、`accepted` は受理、`refused` は拒否。受理後は `task_id` と `worker_status` を確認する |
+| 割り当てを待っている理由は何か | `get_worker_start` | `queued` の間は [`wait_reason`](design/mcp-events.md#worker-の起動と照会) を確認。同じ `request_id` を再照会する |
 | いま動いているか | `get_worker_run` | `running` は実行中。`held` では担当を保持している。`pending_action` と報告の有無を確認する |
 | 何ができたか | `get_worker_run` の `result` | `finished` のときも `report_status`、`summary`、必要なら `text_artifact` を読む。報告の本文は検証する対象として扱う |
 | タスクを完了できたか | `get_task_status`、`list_task_artifacts` | `project_id` と受け取った `task_id` を渡す。レビューや検収が残れば、実行が終わってもタスクの状態は `done` にならない |

@@ -51,8 +51,9 @@ Muse はタスクごとに新しいスレッドを使う。アーカイブした
 - **写す先はホストの `~/.local/share/quartetto/salvage/<前の lease>-<日時>.patch`。** 追跡していないファイルも含める（写しの index に `git add --all --intent-to-add` してから `git diff --binary HEAD`。本物の index は変えない）。`.gitignore` のものは写さず、消さない。
 - **戻すのは写せたと確かめた後だけ。** パッチが空でなく `git apply --check -R` が通ってから `git reset --hard HEAD` と `git clean -fd` で戻す。写す・確かめるが失敗したら作業フォルダに触らずに断る。変更を失わない。
 - **当てるか捨てるかは新しい Worker が決める。** 指示書の末尾にパッチの場所と前の lease を書き、どちらにしたかを報告に書かせる。写した場所は lease の `external_ref.salvaged_patch`・`salvaged_from_lease` に残る。
-- **作業ブランチのままの書きかけは写さない。** 今のブランチが base でなく前の lease の `brief_branch` と同じなら、アダプターの start が止めた Worker の続きとしてその場で引き継ぐ（`QT_RESUME`）。base 以外のブランチで誰の変更か決められないときも、今までどおりアダプターに任せる。
-- **別のタスクの lease・どの lease か分からない変更・Hub を読めないとき**は、base のブランチなら理由（どの lease か、なぜ決められないか）を付けて断り、作業フォルダに触らない。
+- **同じタスクの作業ブランチはその場で続ける。** 今のブランチが base 以外で、同じタスクの直前の lease の `brief_branch` と一致すれば、アダプターがその場で再開する。
+- **別のタスクや持ち主が分からない変更は引き継がない。** 元の作業場所やブランチには手を加えず、Git で管理するプロジェクトでは `origin` の base から lease 専用の作業フォルダを作る。`prepared_workdir_reason` に `unrelated_changes` を記録する。起動前に未追跡ファイルやステージ済みの変更に加え、現在の HEAD から到達できる未 push のコミットを調べる。差分がなくても他の作業の未 push コミットがあれば分離し、今回の Worker の終了を妨げない。リモートのないリポジトリでは未 push の判定を行わない。複製に残った新しい変更や未送信のコミットは終了時に保護する。
+- **複製できないときは起動前に止める。** `config.local` に固定した作業場所や、`origin` がないリポジトリ、複製先の準備に失敗した場合は、元の作業場所に変更を残したまま起動を断る。端末ごとに専用の作業場所を常用する場合は [作業フォルダの設定](runner-install.md#作業フォルダ) を使う。
 - **Mac と Windows の台の両方で動く。** スクリプトは `/bin/sh`（Mac の bash、WSL の dash）で動く形だけを使い、作業フォルダが `/mnt/c` でも同じ git の操作で済む。
 
 ## Claude Code の Worker プラグイン

@@ -119,7 +119,21 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 2. `get_worker_start` に `project_id` と `request_id` を渡す。`status` は受付の `pending`、`accepted`、`refused`。`accepted` になったら `task_id` と `worker_status` を確認する。`queued` は起動待ち。
 3. 割り当て後は同じ 2 項目で [`get_worker_run`](#runner-の作業操作) を呼ぶ。終了報告とタスクの状態は個別に確かめる。起動の許可に加え、自分の実行を読む権限が必要。
 
-通信が途切れたら、元の ID を照会する。再送時は同じ ID と同じ内容を使う。重複防止と割り当ては [Hub](worker-starts.md#hub-の責務) が担う。
+起動できる接続では `initialize` の `instructions` に起動と追跡の手順が入る。`tools/list` の各起動ツールにある `kind.enum` は、この接続の起動許可に含まれる種類。実行時点で空きがあるとは限らない。`request_id` は英数字・`_`・`-` で 1〜96 文字、`goal` は 1〜8,000 文字、`acceptance` は 1〜20 件で 1 件につき 1〜1,000 文字にする。
+
+`get_worker_start` の `reason` は受付の拒否理由。`worker_status` が `queued` の間だけ `wait_reason` で直近の割り当て判定を確認できる。
+
+| `wait_reason` | 確認すること |
+| --- | --- |
+| `null` | まだ判定が届いていない。元の依頼を再照会する |
+| `project_busy`、`capacity_exceeded` | 同じプロジェクトの占有、または端末・AI の実行枠を確認する |
+| `pool_paused`、`usage_exhausted` | 共有枠の停止期限や AI の使用上限を確認する |
+| `no_candidate`、`requirements_unmet` | 判定した Runner の候補では条件を満たせない。指定端末、提供先、プロジェクト要件を確認する |
+| `agent_disabled`、`provider_disabled`、`host_disabled` | 対象の有効状態を確認する |
+| `project_archived`、`task_changed` | プロジェクトや対象タスクの最新状態を照会する |
+| `other` | Console で状況を確認する。診断の原文は返さない |
+
+別の Runner が同じ依頼を引き受けられる場合がある。待機中に別の ID で同じ作業を重ねない。通信が途切れたら、元の ID を照会する。再送時は同じ ID と同じ内容を使う。重複防止と割り当ては [Hub](worker-starts.md#hub-の責務) が担う。
 
 `submit_worker_start` と `submit_worker_start_for_task` では `kind: "claude-api"` の場合に限り `provider_id` を指定できる。`reuse_worker_run` は元の提供先を引き継ぐため、この引数を受け付けない。
 
