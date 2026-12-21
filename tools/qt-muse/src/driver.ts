@@ -122,6 +122,12 @@ export const DIAGNOSTICS_DIR =
 /** FIX-31: 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
+
+// 重い端末では画面の表示が遅れるため、送信全体の期限を環境変数で延ばせるようにする
+export function museSubmitBudgetMs(env: Record<string, string | undefined> = process.env) {
+  const value = Number(env.QT_MUSE_SUBMIT_TIMEOUT_MS);
+  return Number.isFinite(value) && value >= 30_000 ? Math.min(value, 600_000) : 120_000;
+}
 const REPLY_PERSISTED_WAIT_MS = 20_000;
 
 /** 送信の要求が 2 秒続けて無くなるまで待つ。30 秒で諦める */
@@ -962,7 +968,7 @@ export class MuseDriver {
     goal: string,
     beforeSend?: () => void,
   ): Promise<{ task_url: string; state: "running" }> {
-    const end = Date.now() + 120_000;
+    const end = Date.now() + museSubmitBudgetMs();
     const page = await this.open(40_000).catch(() => {
       throw new BeforeMuseSend("browser_start");
     });

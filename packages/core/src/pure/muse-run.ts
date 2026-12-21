@@ -64,6 +64,16 @@ export const MUSE_NOT_SENT = {
   composer: "新しいサイドチャットに指示を入力できませんでした",
 } as const;
 export type MuseNotSentReason = keyof typeof MUSE_NOT_SENT;
+// 呼び出し側が、時間を置いて送り直せばよいか、操作先の端末で人の対応が要るかを判断するための分類
+export const MUSE_NOT_SENT_ACTION: Record<MuseNotSentReason, "resend_later" | "host_action"> = {
+  profile_busy: "resend_later",
+  controller_stopped: "resend_later",
+  browser_start: "host_action",
+  navigation: "resend_later",
+  sign_in_required: "host_action",
+  new_side_chat: "resend_later",
+  composer: "resend_later",
+};
 export function isMuseNotSentReason(reason: unknown): reason is MuseNotSentReason {
   return typeof reason === "string" && Object.hasOwn(MUSE_NOT_SENT, reason);
 }
