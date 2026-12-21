@@ -17,7 +17,7 @@ function fakeCaps(stdout?: string, exitCode = 0) {
   });
   const caps = {
     fetch,
-    ...(stdout === undefined ? {} : { museControl: { host: "mac-a", run } }),
+    ...(stdout === undefined ? {} : { museControl: { host: "browser", run } }),
   } as unknown as Caps;
   return { caps, posts, run };
 }
