@@ -26,6 +26,7 @@ import { observeOwnedThread, requestThreadCancel } from "./muse-cancel.js";
 import { openOutbox } from "./outbox.js";
 import { checkpoint, inspect } from "./ownership.js";
 import { createPollTiming } from "./poll-timing.js";
+import { type RestartOrder, createRestarts } from "./restart.js";
 import { restoreThread, runnerBinding } from "./thread.js";
 import { runRunnerWork } from "./work-order.js";
 
@@ -49,8 +50,10 @@ interface Start {
   previous?: { request_id: string; task_id: string; lease_id: string } | null;
 }
 
-export function createRunner(caps: Caps, hubUrl: string, host: string) {
+export function createRunner(caps: Caps, hubUrl: string, host: string, restartRunner?: () => void) {
   if (!/^[a-zA-Z0-9_-]+$/.test(host)) throw new Error("ホスト ID が不正です");
+  const restarts = createRestarts(caps, hubUrl, host, restartRunner);
+  const startedAt = new Date().toISOString();
   const warnSlowPoll = createPollTiming();
   const cancelAttempts = new Map<string, boolean>();
   const contendedStops = new Map<string, number>();
@@ -71,6 +74,7 @@ export function createRunner(caps: Caps, hubUrl: string, host: string) {
         cancelAttempts,
         contendedStops,
         queue,
+        { restarts, startedAt },
         signal,
       );
     } finally {
@@ -91,6 +95,7 @@ async function runPass(
   cancelAttempts: Map<string, boolean>,
   contendedStops: Map<string, number>,
   queue: { cursor?: string },
+  restart: { restarts: ReturnType<typeof createRestarts>; startedAt: string },
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
@@ -575,23 +580,30 @@ async function runPass(
   const cursor = queue.cursor;
   // A lost poll or uncertain claim cannot advance past this page.
   queue.cursor = undefined;
-  const { owned, queued, all_assigned, claim_batch, queue_cursor_next } = (await hubGet(
-    caps.fetch,
-    hubUrl,
-    `${path}/poll`,
-    {
-      kinds,
-      assigned: "all",
-      queue_page: "1",
-      ...(cursor ? { queue_cursor: cursor } : {}),
-    },
-  )) as {
+  const {
+    owned,
+    queued,
+    all_assigned,
+    claim_batch,
+    queue_cursor_next,
+    restart: order,
+  } = (await hubGet(caps.fetch, hubUrl, `${path}/poll`, {
+    kinds,
+    assigned: "all",
+    queue_page: "1",
+    started_at: restart.startedAt,
+    ...(cursor ? { queue_cursor: cursor } : {}),
+  })) as {
     owned: Start[];
     queued: string[];
     all_assigned?: boolean;
     claim_batch?: boolean;
     queue_cursor_next?: string | null;
+    restart?: RestartOrder | null;
   };
+  await restart
+    .restarts(order)
+    .catch((error) => console.error(`再起動の依頼を処理できません: ${error}`));
   if (all_assigned) {
     outbox.reconcile(owned);
     const active = new Set(owned.map((row) => row.lease_id));

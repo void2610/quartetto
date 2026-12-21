@@ -25,9 +25,21 @@ if (!operations)
   );
 state.operations = operations;
 const caps = localCaps(request, host, tokenFile);
-const poll = createRunner(caps, url, host);
-const reconcile = managed ? managedRunner(process.env, runner, !!caps.museControl) : null;
 const stop = new AbortController();
+// 0 以外で終えると launchd の KeepAlive と systemd の Restart=on-failure のどちらでも起こし直される
+const RESTART_EXIT_CODE = 75;
+const poll = createRunner(
+  caps,
+  url,
+  host,
+  managed
+    ? () => {
+        process.exitCode = RESTART_EXIT_CODE;
+        stop.abort();
+      }
+    : undefined,
+);
+const reconcile = managed ? managedRunner(process.env, runner, !!caps.museControl) : null;
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop.abort());
 
 if (args[0] === "--once") await poll(stop.signal);
@@ -74,4 +86,6 @@ else {
     stop.abort();
     await heartbeat?.done;
   }
+  // 裏で動く観測が残ってもプロセスを終え、常駐の仕組みに起こし直させる
+  if (process.exitCode === RESTART_EXIT_CODE) process.exit(RESTART_EXIT_CODE);
 }

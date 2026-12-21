@@ -16,6 +16,7 @@ import { addEvent, now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { type ExternalGrant, externalRefusal, externalStartId } from "../external-clients.js";
+import { reportHostRestart, restartForPoll, restartReport } from "../host-restarts.js";
 import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
 import { mcpOwners, mcpStartGrants } from "../mcp-oauth.js";
@@ -1302,7 +1303,9 @@ export function startRoutes() {
       .all<{ request_id: string; updated_at: string }>();
     const page = queued.results.slice(0, CLAIM_LIMIT);
     const last = page.at(-1);
+    const restart = await restartForPoll(c.env, c.req.param("host"), c.req.query("started_at"));
     return c.json({
+      restart,
       ...(assigned ? { all_assigned: true } : {}),
       owned: owned.results.map(view),
       queued: page.map((r) => r.request_id),
@@ -1340,6 +1343,16 @@ export function startRoutes() {
       }
       return c.json({ start: null, examined: new Set(keys).size });
     },
+  );
+  app.post("/runner/:host/restarts/:id", async (c) =>
+    c.json(
+      await reportHostRestart(
+        c.env,
+        c.req.param("host"),
+        c.req.param("id"),
+        restartReport.parse(await c.req.json()),
+      ),
+    ),
   );
   app.post("/runner/:host/:key/claim", async (c) =>
     c.json({

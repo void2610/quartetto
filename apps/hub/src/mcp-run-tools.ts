@@ -13,6 +13,7 @@ import { consoleInboxClient } from "./console-inbox.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
 import type { ExternalGrant } from "./external-clients.js";
+import { RESTART_TARGETS, requestHostRestart } from "./host-restarts.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
 import { museLaunchIssue } from "./muse-launch.js";
 import { controlRunnerStart, ownedExternalRun } from "./routes/starts.js";
@@ -59,6 +60,18 @@ const schema = (properties: Record<string, unknown>, required = Object.keys(prop
 });
 const writeAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
 const definitions = {
+  restart_host_service: {
+    permission: "control",
+    description:
+      "Restart the Muse browser or the Runner on a Runner host when it is stuck. target is muse or runner. Call again with the same request_id to read status (pending, running, succeeded, failed) and reason. A Muse restart waits for the current Muse operation and keeps sent conversations. A Runner restart keeps its Workers; the restarted Runner takes them over. Fails after 10 minutes without the host.",
+    inputSchema: schema({
+      project_id: fields.project_id,
+      request_id: fields.request_id,
+      host_id: { type: "string" },
+      target: { type: "string", enum: ["muse", "runner"] },
+    }),
+    annotations: writeAnnotations,
+  },
   list_worker_starts: {
     permission: "read",
     description:
@@ -322,6 +335,15 @@ export async function callRunTool(
 ) {
   if (!principal.run_permissions?.includes(definitions[name].permission))
     throw new ApiError("forbidden", "Worker operation is not permitted");
+  if (name === "restart_host_service") {
+    const input = z
+      .object({ project_id: id, request_id: id, host_id: id, target: z.enum(RESTART_TARGETS) })
+      .strict()
+      .parse(payload);
+    if (!grant.projects.includes(input.project_id))
+      throw new ApiError("forbidden", "Project is not permitted");
+    return requestHostRestart(env, grant.id, principal.id, input);
+  }
   if (name === "list_worker_starts") {
     const { project_id, cursor, limit } = z
       .object({

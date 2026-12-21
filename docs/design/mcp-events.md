@@ -212,6 +212,15 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 - `list_worker_starts` に `project_id` を渡すと、自分の起動依頼の ID、受付状態、時刻、種類と、許可された Worker の種類が返る。次のページには `next_cursor` を `cursor` として渡す。別の主体の依頼や HTTP 専用の依頼は含まない。
 - `get_worker_instruction` に `project_id`、`request_id`、送信時の `instruction_id` を渡すと、再送せずに配信状態を読める。どちらの照会にも `run_permissions` の `read` が必要。
 
+### 端末の Muse や Runner を再起動する
+
+`restart_host_service` に `project_id`、`request_id`、`host_id`（Runner が登録された作業ホスト）、`target`（`muse` か `runner`）を渡す。`run_permissions` の `control` が要る。同じ `request_id` で呼び直すと、`status`（`pending`、`running`、`succeeded`、`failed`）と `reason`、`result` を読める。同じ端末の同じ対象が終わっていないうちは、新しい依頼を `already_exists` で断る。
+
+- Runner は poll で依頼を受け取り、`running` を返してから実行する。
+- `muse` では、Muse の操作先で `qt-muse runner` に `{"op":"restart"}` を渡す。送信や照会の操作が終わるのを待ち、そのプロファイルに残ったブラウザを止めて開き直す。成功すると `result` に止めた数とサインインの有無が入る。送信済みの会話は Muse 側に残り、担当中の Worker の lease はそのまま続く。
+- `runner` では、Runner が自分を止めて終了コード 75 で終わり、launchd や systemd に起こし直させる。起動し直した Runner の poll が届いたら `succeeded` とする。担当中の Worker は手放さず、起動し直した Runner が引き継ぐ。常駐の仕組みの下で動いていない Runner は `runner_not_supervised` で断る。
+- 10 分たっても終わらない依頼は `failed` にする。理由は、受け取られなければ `runner_absent`、Runner が戻らなければ `runner_not_back`、Muse の再起動が終わらなければ `timeout`。
+
 ### 入力待ちの質問に答える
 
 自分が起動した Worker が `pending_action: "input"` になったら、`get_worker_run` に `include_input_questions: true` を付けて照会できる。読み取りと追加指示の両方の許可が必要。たとえば次の引数で照会する。
