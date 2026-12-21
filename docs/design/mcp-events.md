@@ -131,6 +131,7 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 | `no_candidate`、`requirements_unmet` | 判定した Runner の候補では条件を満たせない。指定端末、提供先、プロジェクト要件を確認する |
 | `agent_disabled`、`provider_disabled`、`host_disabled` | 対象の有効状態を確認する |
 | `project_archived`、`task_changed` | プロジェクトや対象タスクの最新状態を照会する |
+| `muse_profile_queue` | 同じブラウザのプロファイルを使う Muse の送信の順番待ち。前の依頼の送信が終わると自動で割り当てる。`queue_ahead` は自分より先に送る依頼の数。再送しない |
 | `other` | Console で状況を確認する。診断の原文は返さない |
 
 別の Runner が同じ依頼を引き受けられる場合がある。待機中に別の ID で同じ作業を重ねない。通信が途切れたら、元の ID を照会する。再送時は同じ ID と同じ内容を使う。重複防止と割り当ては [Hub](worker-starts.md#hub-の責務) が担う。

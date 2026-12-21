@@ -57,6 +57,8 @@ it("continues past eight unchanged waits and rechecks head after wrapping", asyn
     start: { request_id: keys[8], status: "starting" },
   });
 
+  // 同じプロファイルの Muse は送信中の依頼があると割り当てないため、先の送信を終えたことにする
+  await env.DB.prepare("UPDATE worker_starts SET status='running' WHERE status='starting'").run();
   await env.DB.prepare("UPDATE projects SET status='active' WHERE id='game'").run();
   const wrapped = (await page()).body;
   expect(wrapped.queued).toEqual(blocked);
