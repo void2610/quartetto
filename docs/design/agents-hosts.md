@@ -101,13 +101,17 @@ Runner は [`runnerAdapterKind`](../../packages/core/src/pure/worker-profile.ts)
 
 ## ホスト情報の報告
 
-ホストの中継のエージェント（`tools/relay-agent`）は、Hub につなぐたびにホストの OS と入っている物を調べ、`POST /v1/relay/:host/report`（そのホストの中継の鍵で認証）で送る。Hub はそのホストの行の `labels`・`labels_reported_at`・見つけた物の置き場所（`GET /v1/hosts` の `tools`）を書き換える。ホストの行は人が作るので、行の無いホスト情報の報告は 404 で断る。
+ホストの中継のエージェント（`tools/relay-agent`）は、Hub につなぐたびにホストの OS と入っている物を調べ、`POST /v1/relay/:host/report`（そのホストの中継の鍵で認証）で送る。Hub はそのホストの行の `labels`・`labels_reported_at`・見つけた物の置き場所（`GET /v1/hosts` の `tools`）・探したのに見つからなかった物とその理由（`tool_notes`）を書き換える。ホストの行は人が作るので、行の無いホスト情報の報告は 404 で断る。
 
 | 調べるもの | macOS | WSL |
 |---|---|---|
 | OS | `os:macos` | `os:linux` と `os:windows`（`/proc/version` に microsoft） |
 | Unity・Unreal・Xcode | Spotlight でバンドル ID から `.app` を探す（ソースからビルドした Unreal も見つかる） | Windows のドライブの下を決まった深さで探す（`Program Files` の Unity Hub・Epic Games と、ドライブ直下の `*/Engine/Binaries/Win64/UnrealEditor.exe`）。Unity Hub で置き場所を変えた Editor は、Hub の設定（`AppData/Roaming/UnityHub/secondaryInstallPath.json`）の置き場所の下を探す |
+| Unity（Spotlight に頼らない探し方） | Unity Hub の既定の置き場所（`/Applications/Unity/Hub/Editor/*/Unity.app` と `~/Applications` の下）、`/Applications/Unity/Unity.app`、Hub の設定（`~/Library/Application Support/UnityHub/secondaryInstallPath.json`）の置き場所の下。WSL でない Linux では `~/Unity/Hub/Editor/*/Editor/Unity` と `~/.config/UnityHub/secondaryInstallPath.json` | — |
+| Unity（明示） | 環境変数 `QT_UNITY_PATH` に Editor のパスを `:` 区切りで書く | `;` 区切りで、Windows の書き方（`D:\Unity\...\Unity.exe`）も受ける |
 | `claude`・`agy`・`codex` | 中継のエージェントの PATH と、よく置く場所（`~/.local/bin`・`/opt/homebrew/bin`・nix のプロファイルなど）の実行ファイル | 同じ |
+
+Unity が見つからなければ、探した場所（macOS では Spotlight の失敗も）と `QT_UNITY_PATH` の案内を `tool_notes.unity` に残す。`QT_UNITY_PATH` に書いたパスが無いときは、そのパスを理由にする。
 
 見つけた物は `tool:<名前>` のラベルにし、中継のエージェントが動いているホストには `reach:ssh` を付ける。鍵は `key:<名前>` のラベルにする。claude-sdk-chat の設定（`~/.config/claude-sdk-chat/config.json`）に API キーがあるホストには `key:anthropic-api` を付け、鍵の置き場（`~/.config/quartetto/providers/` と互換用の `keys/`）のファイルごとに `key:<ファイル名>` を付ける（ファイル名はラベルの形に合う小文字の名前だけ。鍵は有無だけを見て、値は報告に載せない）。
 

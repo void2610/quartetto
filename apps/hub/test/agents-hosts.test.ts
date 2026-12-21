@@ -307,6 +307,7 @@ describe("エージェントと台の登録と lease", () => {
     const report = {
       labels: ["os:linux", "tool:claude", "reach:ssh"],
       tools: { claude: ["/bin/claude"] },
+      notes: { unity: "Unity の Editor が見つかりません" },
     };
     const send = (host: string, token: string) =>
       app.request(
@@ -323,6 +324,7 @@ describe("エージェントと台の登録と lease", () => {
     const host = await req("/v1/hosts/box");
     expect(host.body.labels).toEqual(report.labels);
     expect(host.body.tools).toEqual(report.tools);
+    expect(host.body.tool_notes).toEqual(report.notes);
     expect(host.body.labels_reported_at).not.toBeNull();
     const fits = await post("/v1/leases", {
       project_id: "game",

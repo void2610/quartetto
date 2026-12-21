@@ -12,6 +12,8 @@ export interface HostReport {
   labels: string[];
   /** 見つけた物の置き場所 (道具の名前ごと) */
   tools: Record<string, string[]>;
+  /** 探したのに見つからなかった物と、その理由 */
+  notes?: Record<string, string>;
 }
 
 export interface HostProbeDeps {
@@ -74,6 +76,50 @@ function unityHubEditors(deps: HostProbeDeps): string[] {
     if (wsl) found.push(...deps.glob(`${wsl}/*/Editor/Unity.exe`));
   }
   return found;
+}
+
+// Spotlight の索引が無い場所や索引を止めた台でも、Unity Hub の既定の置き場所と Hub の設定から見つける
+const MAC_UNITY_GLOBS = (home: string) => [
+  "/Applications/Unity/Hub/Editor/*/Unity.app",
+  `${home}/Applications/Unity/Hub/Editor/*/Unity.app`,
+  "/Applications/Unity/Unity.app",
+];
+const LINUX_UNITY_GLOBS = (home: string) => [`${home}/Unity/Hub/Editor/*/Editor/Unity`];
+const UNITY_HUB_SETTINGS = {
+  darwin: (home: string) =>
+    `${home}/Library/Application Support/UnityHub/secondaryInstallPath.json`,
+  linux: (home: string) => `${home}/.config/UnityHub/secondaryInstallPath.json`,
+};
+
+function localUnityEditors(deps: HostProbeDeps, mac: boolean): string[] {
+  const found = (mac ? MAC_UNITY_GLOBS : LINUX_UNITY_GLOBS)(deps.home).flatMap((p) => deps.glob(p));
+  const settings = (mac ? UNITY_HUB_SETTINGS.darwin : UNITY_HUB_SETTINGS.linux)(deps.home);
+  try {
+    const dir = JSON.parse(deps.readText(settings) ?? "null");
+    if (typeof dir === "string" && dir.startsWith("/"))
+      found.push(
+        ...deps.glob(`${dir.replace(/\/+$/, "")}/*/${mac ? "Unity.app" : "Editor/Unity"}`),
+      );
+  } catch {}
+  return found;
+}
+
+/** QT_UNITY_PATH で端末の人が置き場所を明示する。Windows の書き方は WSL から見たパスにする */
+function configuredUnity(deps: HostProbeDeps, wsl: boolean) {
+  const raw = deps.env.QT_UNITY_PATH?.trim();
+  if (!raw) return { found: [] as string[], missing: [] as string[] };
+  const entries = raw
+    .split(wsl ? /[;\n]/ : /[:\n]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const found: string[] = [];
+  const missing: string[] = [];
+  for (const entry of entries) {
+    const path = wsl ? (windowsToWslPath(entry) ?? entry) : entry;
+    if (deps.glob(path).length > 0) found.push(path);
+    else missing.push(entry);
+  }
+  return { found, missing };
 }
 
 // Claude API の Worker は、この台の claude-sdk-chat の設定から鍵を読む。鍵は有無だけを見て、値は報告に載せない
@@ -140,15 +186,21 @@ export async function probeHost(
 ): Promise<HostReport> {
   const labels: string[] = [];
   const tools: Record<string, string[]> = {};
+  const notes: Record<string, string> = {};
+  const wsl = deps.platform === "linux" && isWsl(deps);
+  let spotlight: string | null = null;
   if (deps.platform === "darwin") {
     labels.push("os:macos");
     for (const [tool, bundleId] of Object.entries(MAC_BUNDLES)) {
-      const found = await deps.findBundles(bundleId).catch(() => []);
+      const found = await deps.findBundles(bundleId).catch((error: unknown) => {
+        spotlight = error instanceof Error ? error.message : String(error);
+        return [];
+      });
       if (found.length > 0) tools[tool] = found;
     }
   } else if (deps.platform === "linux") {
     labels.push("os:linux");
-    if (isWsl(deps)) {
+    if (wsl) {
       labels.push("os:windows");
       for (const [tool, patterns] of Object.entries(WINDOWS_GLOBS)) {
         const extra = tool === "unity" ? unityHubEditors(deps) : [];
@@ -156,6 +208,22 @@ export async function probeHost(
         if (found.length > 0) tools[tool] = found;
       }
     }
+  }
+  if (deps.platform === "darwin" || deps.platform === "linux") {
+    const local = wsl ? [] : localUnityEditors(deps, deps.platform === "darwin");
+    const configured = configuredUnity(deps, wsl);
+    const unity = [...new Set([...(tools.unity ?? []), ...local, ...configured.found])];
+    if (unity.length > 0) tools.unity = unity;
+    if (configured.missing.length > 0)
+      notes.unity = `QT_UNITY_PATH のパスが見つかりません: ${configured.missing.join(", ")}`;
+    else if (unity.length === 0)
+      notes.unity = `Unity の Editor が見つかりません (${
+        deps.platform === "darwin"
+          ? `Spotlight${spotlight ? ` は失敗: ${spotlight}` : ""}、/Applications/Unity/Hub/Editor、Unity Hub の設定`
+          : wsl
+            ? "Windows の Unity Hub の既定の置き場所と Unity Hub の設定"
+            : "~/Unity/Hub/Editor と Unity Hub の設定"
+      } を探しました)。置き場所が別なら QT_UNITY_PATH に Editor のパスを書いてください`;
   }
   for (const cli of AGENT_EXECUTABLES) {
     const found = findExecutable(cli, deps.env, deps.home, deps.isExecutable);
@@ -165,7 +233,7 @@ export async function probeHost(
   labels.push(...keyLabels(deps, files));
   // 中継のエージェントが動いていれば、外のエージェントは中継の ssh でこの台に入れる
   labels.push("reach:ssh");
-  return { labels, tools };
+  return { labels, tools, ...(Object.keys(notes).length > 0 ? { notes } : {}) };
 }
 
 function globSync(pattern: string): string[] {
@@ -216,12 +284,12 @@ export function defaultProbeDeps(env: NodeJS.ProcessEnv = process.env): HostProb
     },
     glob: globSync,
     findBundles: (bundleId) =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         execFile(
           "/usr/bin/mdfind",
           [`kMDItemCFBundleIdentifier == '${bundleId}'`],
           { timeout: 15_000 },
-          (err, stdout) => resolve(err ? [] : stdout.split("\n").filter(Boolean)),
+          (err, stdout) => (err ? reject(err) : resolve(stdout.split("\n").filter(Boolean))),
         );
       }),
   };

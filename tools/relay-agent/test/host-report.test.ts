@@ -216,18 +216,18 @@ describe("台の報告", () => {
   });
 
   it("WSL でない Linux では Windows の物を探さない", async () => {
-    let globbed = false;
+    const globbed: string[] = [];
     const report = await probeHost(
       deps({
         platform: "linux",
         readText: () => "Linux version 6.6",
-        glob: () => {
-          globbed = true;
+        glob: (pattern) => {
+          globbed.push(pattern);
           return [];
         },
       }),
     );
-    expect(globbed).toBe(false);
+    expect(globbed.filter((p) => p.startsWith("/mnt/"))).toEqual([]);
     expect(report.labels).toEqual(["os:linux", "reach:ssh"]);
   });
 });
@@ -238,4 +238,73 @@ it("カタログで定義した全 CLI の実行場所を報告する", async ()
     expect(report.labels).toContain(`tool:${tool}`);
     expect(report.tools[tool]).toEqual([`/bin/${tool}`]);
   }
+});
+
+describe("Unity の検出", () => {
+  const editor = "/Applications/Unity/Hub/Editor/6000.0.30f1/Unity.app";
+  it("Spotlight で見つからなくても、Unity Hub の置き場所と Hub の設定から見つける", async () => {
+    const moved = "/Volumes/Data/Unity/6000.1.0f1/Unity.app";
+    const report = await probeHost(
+      deps({
+        findBundles: async () => {
+          throw new Error("mdfind が索引を使えません");
+        },
+        readText: (path) =>
+          path === "/home/u/Library/Application Support/UnityHub/secondaryInstallPath.json"
+            ? JSON.stringify("/Volumes/Data/Unity/")
+            : null,
+        glob: (pattern) =>
+          pattern === "/Applications/Unity/Hub/Editor/*/Unity.app"
+            ? [editor]
+            : pattern === "/Volumes/Data/Unity/*/Unity.app"
+              ? [moved]
+              : [],
+      }),
+    );
+    expect(report.tools.unity).toEqual([editor, moved]);
+    expect(report.labels).toContain("tool:unity");
+    expect(report.notes).toBeUndefined();
+  });
+
+  it("QT_UNITY_PATH で明示した Editor を使い、無いパスなら理由を残す", async () => {
+    const custom = "/opt/unity/Editor/Unity";
+    const found = await probeHost(
+      deps({
+        platform: "linux",
+        env: { PATH: "/usr/bin", QT_UNITY_PATH: custom },
+        glob: (pattern) => (pattern === custom ? [custom] : []),
+      }),
+    );
+    expect(found.tools.unity).toEqual([custom]);
+    const missing = await probeHost(
+      deps({ platform: "linux", env: { PATH: "/usr/bin", QT_UNITY_PATH: "/nowhere/Unity" } }),
+    );
+    expect(missing.labels).not.toContain("tool:unity");
+    expect(missing.notes?.unity).toContain("/nowhere/Unity");
+  });
+
+  it("WSL では QT_UNITY_PATH の Windows の書き方を WSL から見たパスにする", async () => {
+    const report = await probeHost(
+      deps({
+        platform: "linux",
+        env: { PATH: "/usr/bin", QT_UNITY_PATH: "D:\\Unity\\6000.0\\Editor\\Unity.exe" },
+        readText: (path) => (path === "/proc/version" ? "Linux microsoft-standard-WSL2" : null),
+        glob: (pattern) => (pattern === "/mnt/d/Unity/6000.0/Editor/Unity.exe" ? [pattern] : []),
+      }),
+    );
+    expect(report.tools.unity).toEqual(["/mnt/d/Unity/6000.0/Editor/Unity.exe"]);
+  });
+
+  it("どこにも無ければ、探した場所と Spotlight の失敗を理由として残す", async () => {
+    const report = await probeHost(
+      deps({
+        findBundles: async () => {
+          throw new Error("索引が無効です");
+        },
+      }),
+    );
+    expect(report.labels).not.toContain("tool:unity");
+    expect(report.notes?.unity).toContain("索引が無効です");
+    expect(report.notes?.unity).toContain("QT_UNITY_PATH");
+  });
 });
