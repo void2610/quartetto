@@ -94,6 +94,7 @@ const fakeDriver: DriverLike = {
   cancel: async () => ({ ok: true, diagnostics: "d" }),
   archive: async () => ({ ok: true, archived: true }),
   usage: async () => ({ windows: [], measured_at: "2026-12-01T00:00:00.000Z" }),
+  restart: async () => ({ state: "restarted", stopped: 1, sign_in: "signed_in" }),
   exportLogin: async (dir) => ({ ok: true, cookies: dir.length }),
   importLogin: async (dir) => ({ ok: true, cookies: dir.length }),
   record: async (dir) => ({ ok: true, screens: 3, requests: 5, dir }),
@@ -109,6 +110,14 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     });
     expect(() => parseArgs(["bogus"])).toThrow(UsageError);
     expect(() => parseArgs(["status", "--task"])).toThrow(UsageError);
+  });
+
+  it("restart はドライバの再起動の結果を返す", async () => {
+    expect(await runCommand(fakeDriver, parseArgs(["restart"]))).toEqual({
+      state: "restarted",
+      stopped: 1,
+      sign_in: "signed_in",
+    });
   });
 
   it("export-login と import-login は --dir をドライバへ渡し、無ければ UsageError", async () => {

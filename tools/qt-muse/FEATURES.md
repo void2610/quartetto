@@ -37,6 +37,7 @@
 | 右のパネル (活動の一覧・項目の詳細) | DOM のみ | `panel` |
 | 許可のカード (許可する・許可しない・このサイトで常に許可) | DOM のみ | `approve` / `approve --site <domain>` / `approve --auto-approve true` (Worker の status でも全種を自動承認、タスク単位や一度限りを優先) / `deny` |
 | 使用量 | DOM のみ (設定の一般) | `usage`。ログインを求められたら `{"state":"sign_in_required"}`、送信がプロファイルを使っていれば `{"state":"busy"}` を出して止まる。Runner は前者をログインが必要な取得失敗とし、後者は失敗とせず次の巡回で測り直す |
+| ブラウザの再起動 | プロセス・DOM | `restart`。プロファイルのロックを取って送信と重ならないようにし、そのプロファイルを開いたまま残ったブラウザを止め、起動の妨げになる印 (`Singleton*`) を消してから開き直す。`{"state":"restarted","stopped":<止めた数>,"sign_in":"signed_in"|"signed_out"}` を返す |
 
 ## ファイル (ライブラリ → システムファイル、`/library/files`)
 

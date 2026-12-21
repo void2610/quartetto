@@ -203,3 +203,35 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
   },
   45_000,
 );
+
+it.runIf(process.env.QT_MUSE_TEST_CHROME)(
+  "残ったブラウザがプロファイルを握っていても、止めて開き直す",
+  async () => {
+    const { mkdtempSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { spawn } = await import("node:child_process");
+    const { stopProfileBrowser } = await import("../src/profile-reset.js");
+    const dir = mkdtempSync(join(tmpdir(), "qt-muse-profile-"));
+    const stuck = spawn(
+      process.env.QT_MUSE_TEST_CHROME as string,
+      ["--headless=new", `--user-data-dir=${dir}`, "--no-first-run", "about:blank"],
+      { stdio: "ignore" },
+    );
+    try {
+      for (let i = 0; i < 50 && !existsSync(join(dir, "SingletonLock")); i++)
+        await new Promise((r) => setTimeout(r, 100));
+      expect(await stopProfileBrowser(dir)).toBeGreaterThan(0);
+      expect(stuck.exitCode !== null || stuck.signalCode !== null || stuck.killed).toBe(true);
+      expect(existsSync(join(dir, "SingletonLock"))).toBe(false);
+      const context = await chromium.launchPersistentContext(dir, {
+        executablePath: process.env.QT_MUSE_TEST_CHROME,
+        headless: true,
+      });
+      await context.close();
+    } finally {
+      stuck.kill("SIGKILL");
+    }
+  },
+  45_000,
+);
