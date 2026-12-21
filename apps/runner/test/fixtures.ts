@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 /**
  * テストのエージェントとプロジェクトの config。暗黙の既定を外したので、以前の既定と同じ値を
  * 明示して渡す (packages/core/src/pure/worker.ts の WORKER_CONFIG_KEYS・requireBranchPolicy)
@@ -130,3 +132,11 @@ export function resourceBody(
   }
   return null;
 }
+
+// 実際の CLI は一時ディレクトリの代役を絶対パスで指定する。NixOS などで
+// mkdir や python3 が /usr/bin にないときも、親の認証設定は渡さず道具だけ探せるようにする。
+export const CLI_TEST_PATH = [
+  "/usr/bin",
+  "/bin",
+  ...(process.env.PATH ?? "").split(":").filter(isAbsolute),
+].join(":");

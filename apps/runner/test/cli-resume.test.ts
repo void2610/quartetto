@@ -11,7 +11,7 @@ import { claudeCliSpec } from "../src/adapters/claude-cli.js";
 import { createHeadlessCliAdapter } from "../src/adapters/cli-common.js";
 import { codexSpec } from "../src/adapters/codex.js";
 import type { Caps } from "../src/caps.js";
-import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, CLI_TEST_PATH, PROJECT_CONFIG } from "./fixtures.js";
 
 const scenarios = [
   {
@@ -51,7 +51,7 @@ it.each(scenarios)(
     const caps = {
       processRun: async (argv: readonly string[]) => {
         const result = spawnSync("/bin/sh", ["-c", argv[2] ?? ""], {
-          env: { HOME: home, PATH: "/usr/bin:/bin" },
+          env: { HOME: home, PATH: CLI_TEST_PATH },
           encoding: "utf8",
         });
         return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };

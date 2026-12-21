@@ -7,7 +7,7 @@ import { expect, vi } from "vitest";
 import { type HeadlessCliSpec, createHeadlessCliAdapter } from "../src/adapters/cli-common.js";
 import type { Caps } from "../src/caps.js";
 import { shellQuote } from "../src/host-shell.js";
-import { PROJECT_CONFIG } from "./fixtures.js";
+import { CLI_TEST_PATH, PROJECT_CONFIG } from "./fixtures.js";
 
 export async function withRpc(
   spec: HeadlessCliSpec,
@@ -78,7 +78,7 @@ ${driver}
   const caps = {
     processRun: async (argv: string[], opts?: { stdin?: string }) => {
       const run = spawnSync("/bin/sh", ["-c", argv[2] ?? ""], {
-        env: { HOME: home, PATH: "/usr/bin:/bin", MODE: mode },
+        env: { HOME: home, PATH: CLI_TEST_PATH, MODE: mode },
         encoding: "utf8",
         input: opts?.stdin,
         timeout: 20000,
