@@ -16,7 +16,7 @@ qt-connection check <用途>
 qt-connection list
 qt-connection revoke <鍵ID>
 
-用途には hub / relay / runner / request を指定します。`;
+用途には hub / relay / runner を指定します。`;
 export async function connectionCommand(args: string[], env: NodeJS.ProcessEnv) {
   const [op, one, two, ...extra] = args;
   if (!op || op === "--help") return usage;

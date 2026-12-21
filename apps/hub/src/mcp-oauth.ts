@@ -3,7 +3,7 @@ import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { z } from "zod";
 import { equalHex, sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
-import { type ExternalGrant, clientsWithEphemeral, mcpOperatorId } from "./external-clients.js";
+import { type ExternalGrant, configuredGrants, mcpOperatorId } from "./external-clients.js";
 import { publicHttpsUrl } from "./mcp-event-transport.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -110,15 +110,12 @@ function configuredOperator(env: Env, cfg = oauth(env)) {
   }
 }
 
-// An operator grant is usable only through authenticated MCP, not the HTTP bearer entry point.
-export function mcpStartGrants(env: Env, includeEphemeral = false): ExternalGrant[] {
-  const existing = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined);
-  const entries = includeEphemeral
-    ? clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, env.EXTERNAL_START_CLIENTS_EPHEMERAL)
-    : existing;
+// Only an authenticated MCP principal may use a configured start grant.
+export function mcpStartGrants(env: Env): ExternalGrant[] {
+  const existing = configuredGrants(env.EXTERNAL_START_CLIENTS);
   const operator = configuredOperator(env);
-  // Never allow an HTTP-authenticated grant to use the MCP-only identity.
-  const isolated = entries.filter(({ id }) => id !== mcpOperatorId);
+  // Reserve this identity for the Access operator.
+  const isolated = existing.filter(({ id }) => id !== mcpOperatorId);
   if (!operator || existing.some(({ id }) => id === mcpOperatorId)) return isolated;
   const { sub: _, ...grant } = operator;
   return [...isolated, { ...grant, id: mcpOperatorId }];
@@ -127,7 +124,7 @@ export function mcpStartGrants(env: Env, includeEphemeral = false): ExternalGran
 function accessRights(env: Env, cfg: Config, owner: (typeof cfg.subjects)[number]) {
   const { sub, ...rights } = owner;
   const operator = configuredOperator(env, cfg);
-  const hasCollision = clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, undefined).some(
+  const hasCollision = configuredGrants(env.EXTERNAL_START_CLIENTS).some(
     ({ id }) => id === mcpOperatorId,
   );
   if (!operator || operator.sub !== sub || hasCollision) return rights;

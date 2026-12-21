@@ -3,18 +3,7 @@
 // 中継は暗号化された SSH の中身を読まない (H-10)。
 // 注: DurableObject 基底クラスは継承せず、(ctx, env) で構築される素のクラスにする。
 // 基底クラスの import (cloudflare:workers) は Node 上の vitest で解決できないため。
-import {
-  RELAY_FRAME_REVIVE,
-  RELAY_FRAME_REVIVE_RESULT,
-  RELAY_FRAME_STOP,
-  RELAY_FRAME_STOP_RESULT,
-  decodePowerResult,
-  decodeRelayFrame,
-  encodeRelayFrame,
-  generateStreamId,
-} from "@quartetto/core/pure/relay";
-import { reviveResultText, stopResultText } from "./conductor-power.js";
-import { addConsoleReply } from "./console-service.js";
+import { decodeRelayFrame } from "@quartetto/core/pure/relay";
 import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
@@ -137,13 +126,6 @@ export class RelayHub {
         return Response.json({
           agent_connected: await readRelayAgentConnected(this.env.DB, host),
         });
-      }
-      // POST /relay/:host/revive・stop: その Mac の Conductor の起動・終了をエージェントに頼む。結果は Console の返事に出す
-      if ((parts[2] === "revive" || parts[2] === "stop") && request.method === "POST") {
-        const requestId = generateStreamId();
-        const type = parts[2] === "revive" ? RELAY_FRAME_REVIVE : RELAY_FRAME_STOP;
-        const sent = core.isAgentConnected() && this.sendToAgent(encodeRelayFrame(type, requestId));
-        return Response.json({ sent, request_id: requestId });
       }
       // GET /relay/:host/ws: open・up・down・close を 1 本の WebSocket にまとめる
       if (parts[2] === "ws" && request.method === "GET") {
@@ -279,30 +261,6 @@ export class RelayHub {
     // D1 の時刻を新しくしたら、その分 alarm の期限も後ろへずれるので張り直す (間引きで最大1分に1回)
     const statusWrote = await this.refreshStatus();
     // 起動・終了の結果は、DO が休んで core を失っていても Console に届ける
-    if (frame.type === RELAY_FRAME_REVIVE_RESULT || frame.type === RELAY_FRAME_STOP_RESULT) {
-      const host = this.hostName();
-      const revive = frame.type === RELAY_FRAME_REVIVE_RESULT;
-      const result = decodePowerResult(frame.payload) ?? {
-        ok: false,
-        lines: ["結果を読めませんでした"],
-      };
-      await addEvent(
-        this.env.DB,
-        {},
-        revive ? "conductor.revive_result" : "conductor.stop_result",
-        {
-          host,
-          request_id: frame.streamId,
-          ...result,
-        },
-      );
-      await addConsoleReply(this.env.DB, {
-        text: revive ? reviveResultText(host, result) : stopResultText(host, result),
-        finalized: true,
-      });
-      if (statusWrote) await this.syncAlarm();
-      return;
-    }
     const core = this.core;
     if (!core) {
       if (statusWrote) await this.syncAlarm();

@@ -11,7 +11,6 @@ import {
   buildReviewAnswer,
   groupMemories,
   memoryScopeLabel,
-  nextDailyText,
   nextReviewBundle,
   nextReviewId,
   organizerRunSummary,
@@ -153,6 +152,7 @@ async function renderMemory(
   const onLoad = vi.fn(load);
   const onAnswer = vi.fn(async () => undefined);
   const onInstruction = vi.fn(async () => undefined);
+  const onApplied = vi.fn(async () => undefined);
   const onAdd = vi.fn(async () => undefined);
   const onDelete = vi.fn(async () => undefined);
   const onDreamingRun = vi.fn(dreamingRun);
@@ -165,6 +165,7 @@ async function renderMemory(
         onLoad={onLoad}
         onAnswer={onAnswer}
         onInstruction={onInstruction}
+        onApplied={onApplied}
         onAdd={onAdd}
         onDelete={onDelete}
         onDreamingRun={onDreamingRun}
@@ -180,6 +181,7 @@ async function renderMemory(
     onLoad,
     onAnswer,
     onInstruction,
+    onApplied,
     onAdd,
     onDelete,
     onDreamingRun,
@@ -307,7 +309,7 @@ describe("見直しの進み (判断のカードと同じ数え方)", () => {
   });
 });
 
-describe("記憶の画面 (Memory.dc.html)", () => {
+describe("記憶の画面", () => {
   it("見直しのタブ: 矛盾を2件並べ、決めると選んだ鍵で答えて次の項目へ進む", async () => {
     const { onAnswer, onLoad } = await renderMemory();
     expect(screen.getByRole("tab", { name: "見直し 3" })).toBeTruthy();
@@ -378,7 +380,7 @@ describe("記憶の画面 (Memory.dc.html)", () => {
     const { onInstruction } = await renderMemory();
     fireEvent.click(screen.getByRole("tab", { name: "すべて 7" }));
     expect(screen.getByLabelText("全体")).toBeTruthy();
-    expect(screen.getByLabelText("色の日記").textContent).toContain("Conductor");
+    expect(screen.getByLabelText("色の日記").textContent).toContain("システム");
     fireEvent.click(screen.getByRole("button", { name: "事実" }));
     expect(screen.queryByLabelText("全体")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "すべての種類" }));
@@ -410,22 +412,20 @@ describe("記憶の画面 (Memory.dc.html)", () => {
   });
 });
 
-describe("整理役のカード (OrganizerCard.dc.html)", () => {
+describe("整理役のカード", () => {
   it("文言の判定: 処理結果は0を出さず両方0なら変更なし、変更の時刻は日本時間", () => {
     expect(organizerRunSummary(3, 1)).toBe("更新 3 件・見直し 1 件");
     expect(organizerRunSummary(2, 0)).toBe("更新 2 件");
     expect(organizerRunSummary(0, 1)).toBe("見直し 1 件");
     expect(organizerRunSummary(0, 0)).toBe("変更なし");
     // 日本時間 18:00 なら次の 0 時台まで 6 時間、10:00 なら 14 時間
-    expect(nextDailyText(new Date("2026-12-03T09:00:00.000Z"))).toBe("0時台・6時間後");
-    expect(nextDailyText(new Date("2026-12-04T01:00:00.000Z"))).toBe("0時台・14時間後");
     expect(organizerChangedText("2026-12-03T16:40:00.000Z")).toBe("変更 01:40");
   });
 
   it("見出しと担当の並びと前回の行を出し、札と変更の時刻は出さない", async () => {
     await renderMemory();
     const card = document.querySelector("[data-organizer-card]") as HTMLElement;
-    expect(within(card).getByRole("heading", { name: "整理役" })).toBeTruthy();
+    expect(within(card).getByRole("heading", { name: "記憶の整理" })).toBeTruthy();
     expect(card.querySelector("[data-organizer-badge]")).toBeNull();
     const select = within(card).getByLabelText("担当") as unknown as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual([
@@ -444,7 +444,9 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     expect(within(card).getByText("既定（クラウド）", { selector: "span" })).toBeTruthy();
     expect(within(card).getByText("更新 3 件・見直し 1 件")).toBeTruthy();
     expect(within(card).getByText("済み")).toBeTruthy();
-    expect(card.textContent).toContain("前回以降の追加 7 件 · 担当を選ぶと自動で整理します");
+    expect(card.textContent).toContain(
+      "前回以降の追加 7 件 · 担当は MCP から整理を依頼するときの候補です",
+    );
     expect(card.textContent).not.toContain("次回の自動整理");
     expect(within(card).getByRole("button", { name: "見直し候補を探す" })).toBeTruthy();
   });
@@ -472,8 +474,8 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
       organizerChoiceKey({ agent_id: "claude-api", provider_id: "provider-a", host_id: "host-a" }),
     );
     expect(screen.getByText("変更 01:40")).toBeTruthy();
-    expect(screen.getByText(/次回の自動整理/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "今すぐ整理" })).toBeTruthy();
+    expect(screen.queryByText(/次回の自動整理/)).toBeNull();
+    expect(screen.getByRole("button", { name: "見直し候補を探す" })).toBeTruthy();
     expect(document.querySelector("[data-organizer-save-error]")).toBeNull();
   });
 
@@ -565,7 +567,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     expect(within(card).queryByText("既定（クラウド）", { selector: "span" })).toBeNull();
   });
 
-  it("今すぐ整理を押すと読み直して前回の行が新しくなる", async () => {
+  it("見直し候補を探すを押すと読み直して前回の行が新しくなる", async () => {
     let calls = 0;
     const assigned = {
       ...data,
@@ -589,7 +591,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     const { onDreamingRun } = await renderMemory(async () => (calls++ === 0 ? assigned : after));
     const card = document.querySelector("[data-organizer-card]") as HTMLElement;
     await act(async () => {
-      fireEvent.click(within(card).getByRole("button", { name: /今すぐ整理/ }));
+      fireEvent.click(within(card).getByRole("button", { name: /見直し候補を探す/ }));
     });
     expect(onDreamingRun).toHaveBeenCalledTimes(1);
     const updated = document.querySelector("[data-organizer-card]") as HTMLElement;
@@ -598,7 +600,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
     expect(within(updated).getByText("muse", { selector: "span" })).toBeTruthy();
     expect(within(updated).getByText("更新 2 件・見直し 1 件")).toBeTruthy();
     expect(updated.textContent).not.toContain("前回以降の追加");
-    expect(updated.textContent).toContain("次回の自動整理");
+    expect(updated.textContent).not.toContain("次回の自動整理");
     expect(document.querySelector("[data-organizer-failed]")).toBeNull();
   });
 
@@ -648,7 +650,7 @@ describe("整理役のカード (OrganizerCard.dc.html)", () => {
   });
 });
 
-describe("古い記憶の見直し (Memory.dc.html の card=stale)", () => {
+describe("古い記憶の見直し", () => {
   it("古い記憶の本文・種類・日付と見直しの理由を出し、「消す」は delete、「残す」は keep で答える", async () => {
     const stale: ConsoleMemoryData = {
       ...data,
@@ -939,7 +941,7 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
         },
       ],
     };
-    const { rerender } = await renderMemory(async () =>
+    const { onApplied } = await renderMemory(async () =>
       applied ? { ...data, waiting: [] } : withWaiting,
     );
     const section = screen.getByLabelText("修正待ち");
@@ -959,8 +961,15 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
       "いま作業に使われているかで決める",
     );
     fireEvent.click(screen.getAllByRole("button", { name: "閉じる" })[0] as HTMLElement);
+    fireEvent.click(within(inst).getByRole("button", { name: "対応済みにする" }));
+    fireEvent.click(within(inst).getByRole("button", { name: "戻る" }));
+    expect(onApplied).not.toHaveBeenCalled();
+    fireEvent.click(within(inst).getByRole("button", { name: "対応済みにする" }));
     applied = true;
-    await rerender(2);
+    await act(async () => {
+      fireEvent.click(within(inst).getByRole("button", { name: "完了を記録" }));
+    });
+    expect(onApplied).toHaveBeenCalledWith("mrv_inst");
     expect(screen.queryByLabelText("修正待ち")).toBeNull();
   });
 
@@ -1008,7 +1017,7 @@ describe("記憶の削除・足す・整理役を待つ指示", () => {
   });
 });
 
-describe("広い画面の並べる形 (Memory.dc.html の layout=split)", () => {
+describe("広い画面の並べる形", () => {
   const wide = () =>
     vi.spyOn(window, "matchMedia").mockImplementation(
       (query: string) =>

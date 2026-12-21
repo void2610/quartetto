@@ -48,7 +48,7 @@ async function authorizeReceiver(
   )
     throw new ApiError("forbidden", "担当の Runner だけが操作できます");
   if (!row.request_id && principal.kind === "connection_key" && principal.role !== "hub")
-    throw new ApiError("forbidden", "Conductor が管理する作業です");
+    throw new ApiError("forbidden", "この作業は Runner に割り当てられていません");
 }
 
 export function instructionRoutes() {

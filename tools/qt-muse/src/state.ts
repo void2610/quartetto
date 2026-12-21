@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { isConductorMessage } from "@quartetto/core/pure/muse-run";
+import { isMuseOutgoingMessage } from "@quartetto/core/pure/muse-run";
 import { type QtReport, type QtReportOwner, parseQtReport } from "@quartetto/core/pure/report";
 import { bypassCandidates } from "./approve-choice.js";
 import { type PanelAttributionState, isPanelBusy, isPanelStatusUnknown } from "./panel.js";
@@ -38,10 +38,10 @@ export function detectMuseError(text: string): string | null {
 }
 
 /** 発言の並びの最後の発言から Muse 側のエラーを探す。
- *  Conductor の発言 (指示書など) の中の引用はエラーとみなさない */
+ *  送信側の発言 (指示書など) の中の引用はエラーとみなさない */
 export function museErrorInMessages(messages: readonly string[]): string | null {
   const last = messages[messages.length - 1] ?? "";
-  if (!last || isConductorMessage(last)) return null;
+  if (!last || isMuseOutgoingMessage(last)) return null;
   return detectMuseError(last);
 }
 
@@ -124,7 +124,7 @@ export function buildPermissionNameSets(input: {
 /**
  * 発生元が他人の名前とだけ一致するときに限り別スレッドのものとする。
  * 自分の名前と一致する・どちらとも一致しない・読めないときは宛先のものとする
- * (見落とすと Worker が黙って止まるが、誤って自分のものとすれば Conductor が起こされて気づけるため)。
+ * (見落とすと Worker が黙って止まるが、誤って自分のものとすれば 利用者に通知が届されて気づけるため)。
  */
 export function permissionCardBelongsToNames(
   cardText: string | null,
@@ -327,7 +327,7 @@ export function permissionButtonMissingMessage(input: {
   return `${input.label}ボタンが見つかりません。承認の求めが画面のどこにもありません（指定したスレッドにも他のサイドチャットにもありません）`;
 }
 
-export { isConductorMessage };
+export { isMuseOutgoingMessage };
 
 export interface MuseStatus {
   state: MuseTaskState;
@@ -406,15 +406,15 @@ export interface RawObservation {
   queuedLost?: string[];
 }
 
-/** 最後の Conductor の発言より後の Muse の発言から、新しい順に qt-report を探す。
+/** 最後の 送信側の発言より後の Muse の発言から、新しい順に qt-report を探す。
  *  Muse は1つの応答を吹き出しに分けて出すことがあり、報告が最後の吹き出しに無いことがある */
-export function reportSinceConductor(
+export function reportSinceInstruction(
   messages: readonly string[],
   owner?: QtReportOwner,
 ): QtReport | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i] ?? "";
-    if (isConductorMessage(message)) return null;
+    if (isMuseOutgoingMessage(message)) return null;
     const report = parseQtReport(message, owner);
     if (report) return report;
   }
@@ -676,8 +676,8 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     thread_item_running: threadItemRunning(obs),
   };
   // 許可のカードが出ている間は返信が入らないため、エラーより先にカードを返す。
-  // Conductor がカードを閉じてから、エラーの続きの催促ができる
-  const hasReport = reportSinceConductor(obs.messages, obs.owner) !== null;
+  // Runner がカードを閉じてから、エラーの続きの催促ができる
+  const hasReport = reportSinceInstruction(obs.messages, obs.owner) !== null;
   if (obs.permissionText && obs.approvalButtonPresent === true && !hasReport) {
     return {
       state: "needs_approval",
@@ -728,22 +728,22 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   // 照合できた未完了項目があれば作業中。報告が出ていれば報告を優先する (項目の完了表示は遅れる)
-  if (threadItemRunning(obs) && !reportSinceConductor(obs.messages, obs.owner)) {
+  if (threadItemRunning(obs) && !reportSinceInstruction(obs.messages, obs.owner)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   const last = obs.messages[obs.messages.length - 1] ?? "";
-  // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Conductor の指示書なら、
+  // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Runner の指示書なら、
   // その中の見本を報告と読まず、パネルが作業中なら running、そうでなければ返事待ち (needs_input) とする
-  if (isConductorMessage(last)) {
+  if (isMuseOutgoingMessage(last)) {
     // 活動項目を確定できない unknown 自体は、作業中とも返事待ちとも決める信号にしない。
-    // 最後の発言が Conductor という従来の形で返し、見張り側では unknown で判定を早めも遅らせもしない。
+    // 最後の発言が Runner という従来の形で返し、見張り側では unknown で判定を早めも遅らせもしない。
     // パネル自体が読めない null や「接続中…」は、従来どおり running に倒す
     if (panelUnknown) return { state: "needs_input", last_messages: obs.messages, ...panel };
     return isPanelBusy(panelStatus ?? null) || isPanelStatusUnknown(panelStatus ?? null)
       ? { state: "running", last_messages: obs.messages, ...panel }
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
-  const report = reportSinceConductor(obs.messages, obs.owner);
+  const report = reportSinceInstruction(obs.messages, obs.owner);
   // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
   // 活動の項目は照合できたものだけを上の threadItemRunning で使う
   if (!report && !panelUnknown && isPanelBusy(panelStatus ?? null)) {

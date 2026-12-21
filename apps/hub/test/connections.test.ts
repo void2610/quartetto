@@ -49,7 +49,6 @@ beforeAll(async () => {
     DB: db,
     HUB_TOKEN: "admin",
     START_RUNNER_HOST: "mac-a",
-    START_REQUEST_TOKEN: "dot",
     RELAY_AGENT_TOKENS: JSON.stringify({ "mac-a": "legacy" }),
     RELAY_HUB: {
       getByName: () => ({
@@ -99,7 +98,7 @@ async function issue(role: string) {
 }
 
 it("同時に引き換えても一度だけ発行し、平文を一覧・認証表・応答キャッシュに残さない", async () => {
-  const ticket = await invite("request", "laptop");
+  const ticket = await invite("hub", "laptop");
   const results = await Promise.all([redeem(ticket.invitation), redeem(ticket.invitation)]);
   expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
   const issued = results.find((r) => r.status === 200);
@@ -108,7 +107,7 @@ it("同時に引き換えても一度だけ発行し、平文を一覧・認証�
   expect(token).toMatch(/^qtd_[0-9a-f]{64}$/);
   const list = await call("connections/keys");
   expect(list.body.items).toContainEqual(
-    expect.objectContaining({ id: ticket.id, device: "laptop", role: "request" }),
+    expect.objectContaining({ id: ticket.id, device: "laptop", role: "hub" }),
   );
   expect(JSON.stringify(list.body)).not.toContain("_hash");
   const keys = await createConsoleService(env.DB).connectionKeys();
@@ -133,26 +132,26 @@ it("同時に引き換えても一度だけ発行し、平文を一覧・認証�
   }
   expect(await self(token)).toMatchObject({
     status: 200,
-    body: { id: ticket.id, role: "request", device: "laptop" },
+    body: { id: ticket.id, role: "hub", device: "laptop" },
   });
 });
 
 it("未使用の招待の失効・期限切れと、再発行後の旧鍵の失効を区別する", async () => {
-  const expired = await invite("request");
+  const expired = await invite("hub");
   await env.DB.prepare("UPDATE connection_keys SET invitation_expires_at=created_at WHERE id=?")
     .bind(expired.id)
     .run();
   expect((await redeem(expired.invitation)).status).toBe(401);
-  const closed = await invite("request");
+  const closed = await invite("hub");
   expect((await revoke(closed.id)).status).toBe(200);
   expect((await redeem(closed.invitation)).status).toBe(401);
-  const first = await issue("request");
-  const next = await issue("request");
+  const first = await issue("hub");
+  const next = await issue("hub");
   const revoked = await revoke(first.id);
   expect((await revoke(first.id)).body).toEqual(revoked.body);
   expect((await self(first.token)).status).toBe(401);
   expect((await self(next.token)).status).toBe(200);
-  expect((await self("dot")).body).toMatchObject({ role: "request", legacy: true });
+  expect((await self("dot")).status).toBe(401);
   expect((await self("legacy")).body).toMatchObject({
     role: "relay",
     legacy: true,
@@ -167,16 +166,18 @@ it("端末鍵には用途とホストごとの操作だけを許す", async () =
   expect(
     (await call("connections/invite", "admin", { role: "relay", device: "missing" })).status,
   ).toBe(404);
-  const { token: request } = await issue("request");
+  expect(
+    (await call("connections/invite", "admin", { role: "request", device: "test" })).status,
+  ).toBe(400);
   const { token: runner } = await issue("runner");
   const { token: hub } = await issue("hub");
-  for (const token of [request, runner, hub, "legacy"]) {
-    expect(
-      (await call("connections/invite", token, { role: "request", device: "test" })).status,
-    ).toBe(403);
+  for (const token of [runner, hub, "legacy"]) {
+    expect((await call("connections/invite", token, { role: "hub", device: "test" })).status).toBe(
+      403,
+    );
     expect((await call("connections/keys", token)).status).toBe(403);
   }
-  for (const token of [request, runner]) {
+  for (const token of [runner]) {
     expect((await call("leases", token, {})).status).toBe(403);
     expect(
       (await call("artifacts", token, { task_id: "tsk_other", lease_id: "lse_other" }, "PUT"))
@@ -197,10 +198,9 @@ it("端末鍵には用途とホストごとの操作だけを許す", async () =
     expect((await call(path, "legacy", body)).status).toBe(403);
   expect((await call("muse-keys")).status).toBe(200);
   expect((await call("runner/mac-a/poll", hub)).status).toBe(403);
-  expect((await call("runner/mac-a/poll", request)).status).toBe(403);
   expect((await call("runner/mac-a/poll", runner)).status).toBe(200);
   expect((await call("starts/missing", runner)).status).toBe(403);
-  expect((await call("starts/missing", request)).status).toBe(404);
+  expect((await call("starts/missing", hub)).status).toBe(404);
 });
 
 it("Relay の接続には鍵 ID だけを渡し、旧鍵の接続だけを切断する", async () => {
@@ -297,30 +297,30 @@ it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、�
     expect(await cli(initial, ["check", "hub"])).toContain("確認");
     const first = join(root, "ticket");
     const second = join(root, "new");
-    const output = await cli(admin, ["invite", "request", "laptop", first]);
+    const output = await cli(admin, ["invite", "hub", "laptop", first]);
     const { id } = JSON.parse(await readFile(first, "utf8"));
     expect(output).toContain(id);
     expect((await stat(first)).mode & 0o777).toBe(0o600);
     await cli({ ...user, QT_HUB_URL: "https://other.example.org" }, ["join", first], false);
     await cli(user, ["join", first]);
-    const file = join(user.HOME, ".config/quartetto/keys/request");
+    const file = join(user.HOME, ".config/quartetto/keys/hub");
     expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await cli(user, ["export"]))).toEqual({ hub_url: hub });
-    expect(await cli(user, ["check", "request"])).toContain(id);
+    expect(await cli(user, ["check", "hub"])).toContain(id);
     expect(await cli(other, ["join", first], false)).toContain("使用済み");
     const previous = await readFile(file, "utf8");
     const backup = join(root, "old");
     await writeFile(backup, previous);
-    await cli(admin, ["invite", "request", "laptop", second]);
+    await cli(admin, ["invite", "hub", "laptop", second]);
     expect(await cli(user, ["join", second], false)).toContain("--replace");
     await cli(user, ["join", second, "--replace"]);
     expect((await readFile(file, "utf8")) === previous).toBe(false);
-    const old = { ...other, QT_HUB_URL: hub, QT_REQUEST_TOKEN_FILE: backup };
-    expect(await cli(old, ["check", "request"])).toContain(id);
+    const old = { ...other, QT_HUB_URL: hub, QT_HUB_TOKEN_FILE: backup };
+    expect(await cli(old, ["check", "hub"])).toContain(id);
     await cli(admin, ["revoke", id]);
-    expect(await cli(old, ["check", "request"], false)).toContain("失効");
-    expect(await cli(user, ["check", "request"])).toContain("確認");
-    expect(await cli(admin, ["list"])).toContain(`${id}\tlaptop\trequest\t失効`);
+    expect(await cli(old, ["check", "hub"], false)).toContain("失効");
+    expect(await cli(user, ["check", "hub"])).toContain("確認");
+    expect(await cli(admin, ["list"])).toContain(`${id}\tlaptop\thub\t失効`);
     const runner = join(root, "runner");
     await cli(admin, ["invite", "runner", "mac-a", runner]);
     expect(await cli({ ...user, QT_RELAY_HOST: "mac-b" }, ["join", runner], false)).toContain(
@@ -328,7 +328,7 @@ it("管理端末と移行先の CLI で招待、接続確認、鍵の更新、�
     );
     await cli(user, ["join", runner]);
     expect(await cli(user, ["check", "runner"])).toContain("確認");
-    expect(await cli(user, ["check", "request"])).toContain("確認");
+    expect(await cli(user, ["check", "hub"])).toContain("確認");
     expect(await cli({ ...user, QT_RELAY_TOKEN_FILE: file }, ["check", "relay"], false)).toContain(
       "権限",
     );

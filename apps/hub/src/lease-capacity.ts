@@ -1,5 +1,4 @@
 import { DEFAULT_RUNNER_KIND, RUNNER_KINDS } from "@quartetto/core/pure/worker-profile";
-import { isMonitor, ownerAt } from "./conductor-monitor.js";
 import { now } from "./db/helpers.js";
 import { ApiError, notFound } from "./errors.js";
 import { agentPoolSql, usesProviderSql } from "./pool-sql.js";
@@ -45,9 +44,7 @@ export interface Capacity {
     | null;
 }
 
-// Conductor の lease は台で新しく何も起こさないので、台の空きにも同じプロジェクトにも数えない
-const HOLDS_HOST =
-  "l.host_id = h.id AND l.status = 'active' AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')";
+const HOLDS_HOST = "l.host_id = h.id AND l.status = 'active'";
 const POOL_ACTIVE = (pool: string) =>
   `(SELECT COUNT(DISTINCT l.id) FROM leases l LEFT JOIN agents la ON la.id=l.agent_id LEFT JOIN providers lp ON lp.id=l.provider_id WHERE l.status='active' AND (${agentPoolSql("la")}=${pool} OR lp.pool_id=${pool}))`;
 
@@ -87,7 +84,7 @@ const CAPACITY = `WITH requested AS (
  WHEN agent_active>=agent_max THEN 'agent_full'
  WHEN provider_id IS NOT NULL AND provider_enabled IS NOT 1 THEN 'provider_disabled'
  WHEN (${usesProviderSql("agent_kind")}) <> (provider_id IS NOT NULL) THEN 'requirements_unmet'
- WHEN host_id IS NULL OR agent_kind='conductor' THEN NULL
+ WHEN host_id IS NULL THEN NULL
  WHEN found_host IS NULL THEN 'host_missing'
  WHEN host_enabled<>1 THEN 'host_disabled'
  WHEN host_active>=host_max THEN 'host_full'
@@ -167,7 +164,6 @@ export async function capacities(db: D1Database, project: string, placements: Pl
 type RunnerStart = {
   requestId: string;
   host: string;
-  monitorOwner?: string;
   requester?: string;
   reuseFence?: { sourceVersion: number; targetUpdatedAt: string };
 
@@ -228,14 +224,6 @@ export async function tryAcquire(
        AND b.task_id=t.id AND b.project_id=t.project_id AND b.source_lease_id=source.lease_id
        AND b.expires_at>unixepoch('subsec')*1000)`
     : "";
-  const organizerGuard = reservation?.organizer_delivery
-    ? `AND NOT EXISTS (SELECT 1 FROM worker_starts WHERE status IN ('queued','starting','running','held')
-      AND json_extract(input,'$.organizer_delivery') IS NOT NULL)
-      AND (? IS NULL OR (
-        ${isMonitor}
-        AND EXISTS (SELECT 1 FROM organizer_settings WHERE singleton=1 AND agent_id=decisions.agent_id
-          AND provider_id IS decisions.provider_id AND host_id IS decisions.host_id)))`
-    : "";
   // 候補の選択直後に無効にした端末への割り当てを防ぐ。
   const runnerGuard = start
     ? `AND NOT EXISTS (
@@ -247,7 +235,7 @@ export async function tryAcquire(
     .prepare(
       `${CAPACITY}
  INSERT INTO leases (id,agent_id,provider_id,host_id,project_id,task_id,status,external_ref,acquired_at,updated_at)
- SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${organizerGuard} ${reuseGuard} ${runnerGuard}`,
+ SELECT ?,agent_id,provider_id,host_id,project_id,?,'active',?,checked_at,checked_at FROM decisions WHERE blocked IS NULL ${guard} ${reserveGuard} ${reuseGuard} ${runnerGuard}`,
     )
     .bind(
       projectId,
@@ -264,9 +252,6 @@ export async function tryAcquire(
         : [taskId, taskId, taskId]),
       ...(reservation
         ? [reservation.kind, taskId, previous ?? null, previous ?? null, taskId, start.host]
-        : []),
-      ...(organizerGuard
-        ? [start?.monitorOwner ?? null, ...ownerAt(start?.monitorOwner ?? "")]
         : []),
       ...(reuseFence
         ? [previous, requestId, taskId, reuseFence.targetUpdatedAt, reuseFence.sourceVersion]

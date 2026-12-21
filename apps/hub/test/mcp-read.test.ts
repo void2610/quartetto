@@ -7,7 +7,7 @@ import { env } from "./runner-fixture.js";
 
 const app = createApp();
 const origin = "https://hub.example.com";
-const issuer = "https://read-fixture.cloudflareaccess.com";
+const issuer = "https://team.cloudflareaccess.com";
 const email = "owner@example.com";
 const mainAudience = "a".repeat(64);
 const readAudience = "b".repeat(64);
@@ -159,7 +159,7 @@ it("uses only the exact resource and a separate Access audience; rejects direct 
     await jwt(mainAudience),
     await jwt(readAudience, { email: "someone@example.com" }),
     await jwt(readAudience, { type: "service" }),
-    await jwt(readAudience, { iss: "https://other.cloudflareaccess.com" }),
+    await jwt(readAudience, { iss: "https://e2e.cloudflareaccess.com" }),
     await jwt(readAudience, { exp: time - 1 }),
   ])
     expect((await invoke(access(token), "tools/list")).response.status).toBe(401);

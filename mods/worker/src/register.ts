@@ -36,7 +36,7 @@ const state: WorkerState = {
 
 export const register: Register = (on, _options) => {
   // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH / QT-PR 行を読み取り、状態に保存する。
-  // lease を受けたセッションへ人間以外から届いた次の指示書 (qt_exec_assign の使い回し) でも読み直す
+  // lease を受けたセッションへ人間以外から届いた次の指示書 でも読み直す
   on("prompt.submit", (_$, e, next) => {
     const human = Boolean(e.text) && isHumanUtterance(e.origin.kind, e.text);
     if (!state.briefRead || (state.leaseId && !human)) {
@@ -50,7 +50,7 @@ export const register: Register = (on, _options) => {
         state.pulledRebase = false;
       }
     } else if (human) {
-      // W-05: 人間がこのセッションにじかに書いた発言だけを控える (Conductor の send_message や [qt-wake] は数えない)
+      // W-05: 人間がこのセッションにじかに書いた発言だけを控える
       state.humanUtterances.push({ text: e.text, at: Date.now() });
       if (state.humanUtterances.length > 50) state.humanUtterances.shift();
     }

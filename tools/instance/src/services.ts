@@ -1,20 +1,17 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { connection, requireHost } from "@quartetto/connection";
+import { requireHost } from "@quartetto/connection";
 import { check } from "@quartetto/connection/devices";
 import { requireProfile } from "@quartetto/connection/profile";
 import { SERVICES, type Service } from "@quartetto/connection/service";
 import type { ConnectionProfile, ConnectionRole } from "@quartetto/core/pure/connection";
-import { conductorCommand, foreground } from "./conductor.js";
 import type { Env } from "./config.js";
 import { controller, job } from "./jobs.js";
-import { type Row, hubClient } from "./registry.js";
 import { profileEnvironment } from "./setup.js";
 
 const roles = {
   relay: "relay",
   runner: "runner",
   monitor: "hub",
-  conductor: "hub",
 } satisfies Record<Service, ConnectionRole>;
 
 export function selected(args: string[]) {
@@ -23,15 +20,6 @@ export function selected(args: string[]) {
     if (!service) throw new Error(`${SERVICES.join(" / ")} を指定してください`);
     return service;
   });
-}
-
-export function assignedHere(agents: Iterable<Row>, host: string) {
-  for (const agent of agents) {
-    if (agent.kind !== "conductor" || !agent.enabled) continue;
-    const config = agent.config as Row | null;
-    if (config?.relay_host === host) return true;
-  }
-  return false;
 }
 
 export async function configured(env: Env, profile: ConnectionProfile, requested: Service[]) {
@@ -73,27 +61,15 @@ export async function configured(env: Env, profile: ConnectionProfile, requested
       }
     }),
   );
-  if (!services.includes("conductor")) return services;
-  const hub = connection("hub", env);
-  const agents = await hubClient(hub.hubUrl, hub.token()).rows("agents");
-  if (assignedHere(agents.values(), host)) return services;
-  if (requested.length || !services.some((s) => roles[s] !== "hub"))
-    throw new Error("このホストには有効な Conductor が割り当てられていません");
-  return services.filter((s) => roles[s] !== "hub");
+  return services;
 }
 
-export async function services(
-  env: Env,
-  action: "start" | "stop" | "status" | "conductor",
-  args: string[],
-) {
+export async function services(env: Env, action: "start" | "stop" | "status", args: string[]) {
   const list = selected(args);
-  if (action === "start" && list.includes("conductor") && !list.includes("monitor"))
-    list.unshift("monitor");
-  const start = action === "start" || action === "conductor";
+  const start = action === "start";
   const profile = start ? requireProfile(env) : null;
   const targets = profile
-    ? await configured(env, profile, action === "conductor" ? ["conductor"] : list)
+    ? await configured(env, profile, list)
     : list.length
       ? list
       : [...SERVICES];
@@ -116,9 +92,7 @@ export async function services(
       const status = state.external
         ? "Nix で管理"
         : state.ready
-          ? def.service === "conductor"
-            ? "セッション起動済み"
-            : "Hub 接続済み"
+          ? "Hub 接続済み"
           : state.active
             ? "接続を確認中"
             : state.registered
@@ -131,11 +105,7 @@ export async function services(
   for (const { def, api } of jobs) {
     const state = api.inspect();
     if (state.external) throw new Error(`${def.service} は Nix で管理されています`);
-    if (action === "conductor" && state.active)
-      throw new Error("Conductor は起動済みです。quartetto attach を使ってください");
-    if (def.service === "conductor") conductorCommand(env, action === "start");
   }
-  if (action === "conductor") return foreground(env);
   for (const { def, api } of jobs) console.log(`${def.service}  ${api.start()}`);
   const deadline = Date.now() + 15_000;
   while (true) {
@@ -152,6 +122,4 @@ export async function services(
     await delay(400);
   }
   console.log("起動と接続を確認しました。");
-  if (targets.includes("conductor"))
-    console.log("quartetto attach で Conductor の初回確認と会話ができます。");
 }

@@ -2,7 +2,6 @@
 import { realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
 import { pathToFileURL } from "node:url";
-// relay-agent (6.13, RL-01, RL-02)。Conductor の稼働ホスト / もう1台の Mac で launchd 常駐する。
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
 // 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
 // 共通設定か sops-nix が置く QT_RELAY_TOKEN_FILE を使う (FIX-15)。
@@ -11,7 +10,6 @@ import { signalReady } from "@quartetto/connection/service";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
 import { defaultProbeDeps, hostReporter, sendHostReport } from "./host-report.js";
-import { defaultReviveDeps, reviveConductor, stopConductor } from "./power.js";
 
 export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
 
@@ -155,20 +153,6 @@ function connectOnce(config: AgentConfig, onOpen: () => void): Promise<void> {
         if (ws.readyState === WebSocket.OPEN) ws.send(frame, { binary: true });
       },
       connectTcp: () => connectSshd(config.sshPort),
-      revive: async () => {
-        const result = await reviveConductor(defaultReviveDeps());
-        console.error(
-          `relay-agent: 起こし直し ${result.ok ? "済み" : "失敗"}: ${result.lines.join(" / ")}`,
-        );
-        return result;
-      },
-      stop: async () => {
-        const result = await stopConductor(defaultReviveDeps());
-        console.error(
-          `relay-agent: 終了 ${result.ok ? "済み" : "失敗"}: ${result.lines.join(" / ")}`,
-        );
-        return result;
-      },
     });
     const reportHost = hostUpdates(config);
     const ping = setInterval(() => {

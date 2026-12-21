@@ -4,7 +4,7 @@ import { showToast } from "./context-menu.js";
 import { EditorActions, EditorDialog } from "./editor-controls.js";
 import { ProjectTileMark } from "./project-mark.js";
 
-/** FIX-58: 目印の絵文字の候補 (24個、手本 Project.dc.html の値) */
+/** FIX-58: 目印の絵文字の候補 */
 export const PROJECT_EMOJI_CANDIDATES = [
   "🎮",
   "🧪",

@@ -68,7 +68,7 @@ it("上限での引き継ぎ先は運用設定に従い、別のリポジトリ�
   for (const limit_handoffs of [
     { codex: "codex" },
     { toString: "muse" },
-    { conductor: "muse" },
+    { unknown: "muse" },
     { codex: "unknown" },
   ])
     expect(() => parseOperations({ repository, limit_handoffs })).toThrow("limit_handoffs");

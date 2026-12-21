@@ -2,11 +2,8 @@ import {
   type ConsoleSnapshot,
   type ConsoleTaskItem,
   activeLeaseForTask,
-  askAboutText,
   leaseThreadLink,
   routeHash,
-  taskHumanAction,
-  taskSummary,
 } from "@quartetto/core/pure/console";
 import {
   Activity,
@@ -28,18 +25,16 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { requestAction } from "./console-actions.js";
 import { type CtxMenuItem, copyWithToast, isCoarsePointer, useCtxMenu } from "./context-menu.js";
-import { type LocalConversationItem, canInterruptLease } from "./view.js";
 
-/** タスクを消した知らせの文。題名はプロジェクト名を除いて短くする (ProjectTasks.dc.html) */
+/** タスクを消した知らせの文。題名はプロジェクト名を除いて短くする */
 export function deletedTaskMessage(title: string): string {
   const base = title.includes("：") ? title.split("：").slice(1).join("：") : title;
   const short = base.length > 11 ? `${base.slice(0, 11)}…` : base;
   return `「${short}」を消しました`;
 }
 
-/** プロジェクトを左の一覧から隠した知らせの文 (ProjectHide.dc.html) */
+/** プロジェクトを左の一覧から隠した知らせの文 */
 export function hiddenProjectMessage(name: string): string {
   const short = name.length > 16 ? `${name.slice(0, 16)}…` : name;
   return `「${short}」を一覧から隠しました`;
@@ -50,104 +45,10 @@ export function openProjectLabelEditor(projectId: string): void {
   window.dispatchEvent(new CustomEvent<string>("qt-project-label", { detail: projectId }));
 }
 
-/** 発言のメニューの項目 (CN-27 (1)) */
-export function messageMenuItems(item: LocalConversationItem): CtxMenuItem[] {
-  const text = item.text ?? "";
-  const items: CtxMenuItem[] = [
-    {
-      label: "コピー",
-      icon: <Copy size={18} />,
-      onSelect: () => copyWithToast(text),
-    },
-  ];
-  if (item.kind === "reply") {
-    items.push({
-      label: "Markdown でコピー",
-      icon: <Code size={18} />,
-      onSelect: () => copyWithToast(text),
-    });
-  }
-  items.push({
-    label: "引用して返信",
-    icon: <Reply size={18} />,
-    onSelect: () => {
-      window.dispatchEvent(new CustomEvent<string>("qt-quote", { detail: text }));
-    },
-  });
-  const attachment = (item.attachments ?? [])[0];
-  if (attachment) {
-    items.push({
-      label: "画像を開く",
-      icon: <ImageIcon size={18} />,
-      onSelect: () => {
-        // 同じタブで開くと会話と入力中の文が消えるため、新しいタブで開く
-        window.open(`/api/attachments/${attachment.id}`, "_blank", "noopener");
-      },
-    });
-  }
-  items.push({
-    label: "この発言へのリンク",
-    icon: <LinkIcon size={18} />,
-    separatorBefore: true,
-    onSelect: () =>
-      copyWithToast(
-        `${window.location.origin}${window.location.pathname}#/conductor?message=${item.id}`,
-      ),
-  });
-  return items;
-}
-
-/** 発言にマウスを載せたとき吹き出しの下に出る操作の列 (CN-27 (1)) */
-export function MessageActions({ item }: { item: LocalConversationItem }) {
-  const api = useCtxMenu();
-  const items = messageMenuItems(item);
-  return (
-    <div className="msg-actions" role="toolbar" aria-label="発言の操作">
-      <button
-        type="button"
-        className="msg-action-btn"
-        aria-label="コピー"
-        onClick={() => copyWithToast(item.text ?? "")}
-      >
-        <Copy size={16} />
-      </button>
-      <button
-        type="button"
-        className="msg-action-btn"
-        aria-label="引用して返信"
-        onClick={() =>
-          window.dispatchEvent(new CustomEvent<string>("qt-quote", { detail: item.text ?? "" }))
-        }
-      >
-        <Reply size={16} />
-      </button>
-      <button
-        type="button"
-        className="msg-action-btn"
-        aria-label="その他"
-        onClick={(e) => {
-          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-          api.open({
-            items,
-            label: "発言のメニュー",
-            excerpt: item.text ?? undefined,
-            x: rect.left,
-            y: rect.bottom,
-            sheet: isCoarsePointer(),
-          });
-        }}
-      >
-        <MoreHorizontal size={16} />
-      </button>
-    </div>
-  );
-}
-
-/** タスクのメニューの項目 (CN-27 (4)) */
 export function taskMenuItems(
   snapshot: ConsoleSnapshot,
   task: ConsoleTaskItem,
-  waiting: boolean,
+  _waiting: boolean,
   opts?: { onDelete?: () => void; withinTask?: boolean; instructions?: CtxMenuItem[] },
 ): CtxMenuItem[] {
   const href = routeHash({ kind: "task", taskId: task.id });
@@ -177,75 +78,7 @@ export function taskMenuItems(
       },
     });
   }
-  // 現状確認は status を引くだけなので、active な lease があればエージェントを問わずに出す
-  if (lease) {
-    items.push({
-      label: "現状確認",
-      icon: <Activity size={18} />,
-      separatorBefore: true,
-      onSelect: () => {
-        requestAction({ action: "check", ref: task.id });
-      },
-    });
-  }
   if (opts?.instructions) items.push(...opts.instructions);
-  // 止め方 (アダプターの interrupt) の無いエージェントの lease には出さない
-  if (lease && !waiting && canInterruptLease(lease, snapshot.agents)) {
-    items.push({
-      label: "止めて",
-      icon: <Square size={18} />,
-      onSelect: () => {
-        requestAction({ action: "stop", ref: task.id });
-      },
-    });
-  }
-  if (!lease && task.status === "interrupted") {
-    items.push(
-      {
-        label: "やり直して",
-        icon: <RotateCcw size={18} />,
-        separatorBefore: true,
-        onSelect: () => requestAction({ action: "retry", ref: task.id }),
-      },
-      // 取り消しは Conductor が行うので、頼む言葉として届ける
-      {
-        label: "取り消す",
-        icon: <CircleX size={18} />,
-        danger: true,
-        onSelect: () => requestAction({ action: "note", ref: task.id, text: "取り消して" }),
-      },
-    );
-  }
-  if (waiting) {
-    items.push(
-      {
-        label: "詳しく聞く",
-        icon: <CircleHelp size={18} />,
-        separatorBefore: true,
-        onSelect: () => {
-          requestAction({
-            action: "note",
-            ref: task.id,
-            text: askAboutText(taskHumanAction(task.data) ?? taskSummary(task.data) ?? task.title),
-          });
-        },
-      },
-      {
-        label: "済んだ",
-        icon: <Check size={18} />,
-        onSelect: () => {
-          requestAction({ action: "go", ref: task.id, text: "済んだ" });
-        },
-      },
-      {
-        label: "返事を書く",
-        icon: <Reply size={18} />,
-        onSelect: () => {
-          window.dispatchEvent(new CustomEvent<string>("qt-task-reply", { detail: task.id }));
-        },
-      },
-    );
-  }
   // プロジェクト画面の行だけが渡す。終わった・取り消したタスクには出さない
   if (opts?.onDelete && task.status !== "done" && task.status !== "cancelled") {
     items.push({

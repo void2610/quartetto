@@ -1,21 +1,16 @@
 // 画面の描画に使う純粋な部品 (CN-11, CN-19〜CN-24)。Hub の値をそのまま見せ、画面で推測や要約を作らない。
 import {
-  type ConductorState,
-  type ConsoleConversationItem,
   type ConsoleEventItem,
   type ConsoleLeaseItem,
   type ConsolePrItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
-  conductorWakeText,
   consoleCounts,
   filterConsoleEvents,
-  isConductorStale,
   routeHash,
   waitingOnHumanTasks,
 } from "@quartetto/core/pure/console";
 import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
-import { conductorStatusText } from "./conductor-power-state.js";
 
 export {
   escapeHtml,
@@ -28,49 +23,12 @@ export {
   relativeText,
 } from "./view-format.js";
 export {
-  conductorStatusText,
-  type ConductorPowerAction,
-  type ConductorPowerPending,
-  type ConductorPowerView,
-  conductorPowerView,
-  settleConductorPower,
-  conductorPowerFailureText,
-} from "./conductor-power-state.js";
-export {
-  type LocalConversationItem,
-  type TaskNoteSent,
-  taskNoteSentLabel,
-  type TaskGoSent,
-  taskGoSentLabel,
-  canInterruptLease,
-  type WorkerAction,
-  type TaskWorkerSent,
-  taskWorkerButtonLabel,
-  taskWorkerSentLabel,
-  taskWorkerLocked,
-  createGoGuard,
-  optimisticMessage,
-  messageDeliveryLabel,
-  type LocalSendState,
-} from "./message-state.js";
-export {
   type MatchSegment,
-  fitLongSide,
-  canAddAttachments,
   matchSegments,
   includesQuery,
   isSearchShortcut,
   titleNumber,
 } from "./view-search.js";
-export {
-  NEAR_BOTTOM_PX,
-  isNearBottom,
-  conversationTailKey,
-  isOwnSendingItem,
-  type NewMessageCountChange,
-  nextNewMessageCount,
-  enterKeyAction,
-} from "./conversation-scroll.js";
 export {
   type DecisionContent,
   parseDecisionContent,
@@ -113,12 +71,6 @@ export interface ConsoleViewModel {
   waitingTasks: ConsoleTaskItem[];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
   events: ConsoleSnapshot["events"];
-  conversation: ConsoleConversationItem[];
-  conductor: ConductorState | null;
-  conductorText: string;
-  conductorStale: boolean;
-  /** 今日の起こした回数と推定トークン。古い Hub では空 */
-  conductorWakeText: string;
   sidebarProjects: SidebarProject[];
 }
 
@@ -164,7 +116,7 @@ export function mergeFinishedTasks(
   return [...existing, ...incoming.filter((t) => !seen.has(t.id))];
 }
 
-export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleViewModel {
+export function buildViewModel(snapshot: ConsoleSnapshot, _now?: Date): ConsoleViewModel {
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
   );
@@ -206,11 +158,6 @@ export function buildViewModel(snapshot: ConsoleSnapshot, now: Date): ConsoleVie
     waitingTasks,
     tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
     events: filterConsoleEvents(snapshot.events),
-    conversation: (snapshot.conversation ?? []).slice(-50),
-    conductor: snapshot.conductor ?? null,
-    conductorText: conductorStatusText(snapshot.conductor ?? null, now),
-    conductorStale: isConductorStale(snapshot.conductor ?? null, now),
-    conductorWakeText: conductorWakeText(snapshot.conductor_wakes),
     sidebarProjects,
   };
 }
@@ -262,4 +209,14 @@ export function groupTimelineEvents(events: ConsoleEventItem[]): TimelineGroup[]
   }
   flush();
   return groups;
+}
+
+/** Enter の扱い (CN-24 (6)): 変換の確定は無視し、細かいポインタの端末だけ Enter で送る */
+export function enterKeyAction(
+  e: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number },
+  pointerFine: boolean,
+): "send" | "newline" | "ignore" {
+  if (e.isComposing || e.keyCode === 229) return "ignore";
+  if (e.key !== "Enter") return "ignore";
+  return !e.shiftKey && pointerFine ? "send" : "newline";
 }

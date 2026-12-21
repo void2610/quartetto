@@ -1,5 +1,7 @@
 # 接続先と鍵
 
+ここで扱うのは Quartetto を運用する端末と、実際に作業する端末の設定。Dot や Duet などの [対話エージェントをつなぐ](../clients.md) 場合は、[MCP の認証](mcp-events.md#本番の公開口と権限) を設定する。端末鍵や管理鍵をクライアントにコピーする必要はない。
+
 タスクを実行する端末は Console の「リソース」→「端末を追加」から[参加コードで登録](runner-install.md)できる。参加コードは端末名に対応し、端末上で作る中継と実行用の鍵を同時に登録する。個別の鍵の移行や失効にはこのページの管理コマンドを使う。
 
 接続先は `~/.config/quartetto/connection.json` で共有する。`XDG_CONFIG_HOME` を指定した場合はその下の `quartetto/connection.json` を使う。任意の場所を指定するには `QT_CONNECTION_FILE` を使う。
@@ -11,17 +13,16 @@
   "token_files": {
     "hub": "keys/hub",
     "relay": "keys/relay",
-    "runner": "keys/runner",
-    "request": "keys/request"
+    "runner": "keys/runner"
   }
 }
 ```
 
-使う用途だけ設定する。相対パスは設定ファイルの場所を基準に解決する。`~/` は自分のホームを指す。Hub とホスト ID が同じ場合でも、依頼専用 CLI に管理用の鍵は渡さない。別の利用者に依頼権限だけを渡す場合は、その利用者がほかの用途の鍵を読めない環境を使う。
+使う用途だけ設定する。相対パスは設定ファイルの場所を基準に解決する。`~/` は自分のホームを指す。対話エージェントからの起動依頼には [MCP の権限](worker-starts.md#起動許可) を使う。
 
 ## 運用するリポジトリ
 
-Conductor と Runner は `connection.json` の `operations` を参照する。移行先で Runner を使う場合は起動前に `./quartetto init --repo owner/name` で運用リポジトリを指定する。リポジトリは GitHub の `owner/name` で指定する。`runner_owners` は自己ホスト型の GitHub Actions ランナーを監視する組織や個人、`organizer_environment_id` はクラウドで記憶の整理をする場合の環境 ID。どちらも省略できる。
+Runner は `connection.json` の `operations` を参照する。移行先で Runner を使う場合は起動前に `./quartetto init --repo owner/name` で運用リポジトリを指定する。リポジトリは GitHub の `owner/name` で指定する。
 
 ```json
 {
@@ -33,19 +34,19 @@ Conductor と Runner は `connection.json` の `operations` を参照する。�
 }
 ```
 
-GitHub CLI のログインは各ホストで行う。`operations.github_auth_hosts` を指定した場合だけ、配列にある SSH ホスト名同士で認証切れを検知すると、有効な端末からトークンを渡してログインする。受信側の `hosts.yml` にトークンが平文で残るため、同じ人が管理する信頼済みホストに限定する。Hub の登録情報から許可は推測しない。
+GitHub CLI を使う場合は各実行ホストでログインし、対象リポジトリに必要な権限を確認する。
 
-クラウド上では `QT_REPOSITORY` を使う。記憶の整理役の担当は [Console で指定する](memory-review.md)。別のリポジトリを指定したときは元の環境 ID や監視先を引き継がない。`qt-connection export` に運用設定は含めない。
+`qt-connection export` に運用設定は含めない。
 
 ## 手元で設定する
 
 ```sh
 pnpm -s qt:connection init https://hub.example.org mac-a
 pnpm -s qt:connection link hub /run/secrets/quartetto
-pnpm -s qt:connection put request < /path/to/request-token
+pnpm -s qt:connection put runner < /path/to/runner-token
 ```
 
-`link` は sops などで管理するファイルを直接参照する。`put` は標準入力の鍵を設定ディレクトリ下の `keys/<用途>` に本人だけが読める権限で保存する。`put request --replace` はその用途の保存済みファイルを一度に差し替える。外部管理のファイルは元の管理先で更新する。鍵をコマンド引数に含めない。
+`link` は sops などで管理するファイルを直接参照する。`put` は標準入力の鍵を設定ディレクトリ下の `keys/<用途>` に本人だけが読める権限で保存する。`put runner --replace` はその用途の保存済みファイルを一度に差し替える。外部管理のファイルは元の管理先で更新する。鍵をコマンド引数に含めない。
 
 ## 別の端末へ移す
 
@@ -55,7 +56,7 @@ pnpm -s qt:connection export > connection.json
 
 `export` が書き出すのは Hub の URL だけ。移行先では `pnpm -s qt:connection import mac-b < connection.json` で取り込み、移行先の鍵を登録する。ホスト ID とファイルの場所は端末ごとに異なるため持ち込まない。依頼用 CLI だけを使う端末はホスト ID を省略できる。
 
-Runner や Conductor を使う移行先では、取り込んだ後に作業コピーで `./quartetto init --existing` を実行する。Git の `origin` から `operations.repository` を設定する。自動判定できない場合は `--repo owner/name` を指定する。旧端末の信頼設定や管理鍵は持ち込まない。同じ端末内で開発用 Hub に別のプロファイルから参加する場合も手順は同じで、HTTP を使えるのは `http://127.0.0.1:ポート番号` のみ。
+Runner を使う移行先では、取り込んだ後に作業コピーで `./quartetto init --existing` を実行する。Git の `origin` から `operations.repository` を設定する。自動判定できない場合は `--repo owner/name` を指定する。旧端末の信頼設定や管理鍵は持ち込まない。同じ端末内で開発用 Hub に別のプロファイルから参加する場合も手順は同じで、HTTP を使えるのは `http://127.0.0.1:ポート番号` のみ。
 
 ### 稼働中の端末を入れ替える
 
@@ -66,22 +67,19 @@ Runner や Conductor を使う移行先では、取り込んだ後に作業コ�
 
 ## 優先順位
 
-Conductor は接続先を必ず明示する。クラウド上でも `hub_url` か `QT_HUB_URL` を設定する。許可したホストへの接続に必要な Muse の道具と整理用トークンの引き換えには、作業を開始した Hub のオリジンを使う。
-
-`QT_HUB_URL`、`QT_RELAY_HOST`、`QT_HUB_TOKEN_FILE`、`QT_RELAY_TOKEN_FILE`、`QT_RUNNER_TOKEN_FILE`、`QT_REQUEST_TOKEN_FILE` の明示指定を優先する。別の接続先やホストを指定した場合は、設定ファイルの鍵を流用しない。明示した設定ファイルや鍵を読み取れなければエラーにする。
+`QT_HUB_URL`、`QT_RELAY_HOST`、`QT_HUB_TOKEN_FILE`、`QT_RELAY_TOKEN_FILE`、`QT_RUNNER_TOKEN_FILE` の明示指定を優先する。別の接続先やホストを指定した場合は、設定ファイルの鍵を流用しない。明示した設定ファイルや鍵を読み取れなければエラーにする。
 
 ## 接続するツール
 
 | 用途 | 利用箇所 | 鍵を読み直すタイミング |
 | --- | --- | --- |
-| `hub` | ローカルの Claude Conductor、`qt-relay` | Hub リクエスト、接続開始時 |
+| `hub` | Monitor、`qt-relay` | Hub リクエスト、接続開始時 |
 | `relay` | `quartetto-relay-agent` | WebSocket への再接続時 |
 | `runner` | `qt-runner` | Hub リクエストごと |
-| `request` | `qt-request` | 依頼の登録・照会時 |
 
-ファイルの内容を差し替えれば、各ツールで設定を変更する必要はない。端末鍵は用途の異なるツールで共有しない。共通設定がないクラウドの Conductor は既定 URL とプロキシからの認証を使う。
+ファイルの内容を差し替えれば、各ツールで設定を変更する必要はない。端末鍵は用途の異なるツールで共有しない。
 
-Nix の flake は `qt-connection`、`qt-relay`、`relay-agent`、`qt-request`、`qt-runner` を配布する。`nix build --no-link .#qt-connection .#qt-relay .#relay-agent .#qt-request .#qt-runner` でまとめてビルドできる。リポジトリのルートでは `pnpm -s qt:connection` のように呼べる。
+Nix の flake は `qt-connection`、`qt-relay`、`relay-agent`、`qt-runner` を配布する。`nix build --no-link .#qt-connection .#qt-relay .#relay-agent .#qt-runner` でまとめてビルドできる。リポジトリのルートでは `pnpm -s qt:connection` のように呼べる。
 
 ## 端末ごとの権限
 
@@ -89,10 +87,9 @@ Hub は `0055_connection_keys.sql` の `connection_keys` に、端末名と用�
 
 | 用途 | 端末鍵で使える範囲 |
 | --- | --- |
-| `request` | 起動依頼の登録と依頼 ID による照会 |
-| `runner` | `START_RUNNER_HOST` に含まれる自身の登録ホストでの取得と報告。担当中の作業の照会・成果物の登録、配置や CI の確認に必要な情報の読み取り |
+| `runner` | 自分に許可された登録ホストでの取得と報告。担当中の作業の照会・成果物の登録、配置や CI の確認に必要な情報の読み取り |
 | `relay` | 登録したホストの Relay Agent の接続とホスト情報の報告 |
-| `hub` | Conductor の通常操作と中継の利用。接続用の鍵や Muse の鍵の管理、Runner の取得・報告は不可 |
+| `hub` | Monitor の利用量収集など Hub の通常操作と中継の利用。接続用の鍵や Muse の鍵の管理、Runner の取得・報告は不可 |
 
 `GET /v1/connections/self` は接続した鍵の用途を返す。Hub の管理 API での招待の発行、鍵の一覧と失効、Muse の鍵の発行・一覧・取り消しには管理用の `HUB_TOKEN` が必要。旧方式の共通の Relay トークンでもこれらは呼べない。Console は Access の認証後、サービスバインディングから端末名・用途・鍵 ID・発行と有効期限・登録と失効の時刻だけを読み取る。鍵、招待コード、ハッシュは返さない。接続用の鍵の一覧は `GET /api/connections` で取得し、通常のスナップショットやブラウザのキャッシュに含めない。`POST /v1/connections/redeem` は招待を Bearer で受け、15 分以内に一度だけ端末鍵を返す。応答をキャッシュしない。失効時は招待と鍵のハッシュを消し、Relay の接続には鍵 ID をタグとして付けて対象の接続だけを閉じる。旧方式の環境変数で渡した共通の鍵はそれぞれの管理先で失効させる。
 
@@ -118,15 +115,15 @@ qt-connection prepare https://hub.example.org ~/quartetto-invites mac-a/relay ma
 管理端末の `hub` 用の鍵には `HUB_TOKEN` を指定する。新端末に渡すのは招待ファイル 1 つだけでよい。接続先を含むファイルなので、発行元を確認できる経路で本人だけに渡す。招待の有効期限は 15 分で、引き換えは 1 回限り。招待中の鍵も `revoke` で取り消せる。招待の有効期限は引き換え前にだけ適用する。引き換えた鍵は失効させるまで有効。
 
 ```sh
-qt-connection invite request laptop ./request.invite
+qt-connection invite runner laptop ./runner.invite
 qt-connection list
 ```
 
 新端末では次のコマンドを実行する。`join` は接続先が未設定なら招待から設定し、`runner` と `relay` ではホスト ID も設定する。一致しない接続先、ホスト、既存の外部管理の鍵がある場合は引き換える前に止まる。招待ファイルと保存した鍵の権限は `0600`。引き換えた後の招待ファイルは破棄できる。
 
 ```sh
-qt-connection join ./request.invite
-qt-connection check request
+qt-connection join ./runner.invite
+qt-connection check runner
 ```
 
 `link` で設定した外部管理の鍵から端末鍵へ移行する場合は `qt-connection join ./next.invite --migrate` を使う。外部ファイルを変更せず、`keys/<用途>` に新しい鍵を保存してその用途の参照だけを切り替える。保存先が存在する場合は引き換える前に止まる。旧鍵を失効させる前に `check` で用途とホストを確認し、その鍵を使う常駐プロセスを再起動する。
@@ -153,4 +150,5 @@ Hub が `Idempotency-Key` で保存する POST の応答は、認証の種類・
 
 標準の `~/.config/quartetto/connection.json` では、実行記録を `~/.local/share/quartetto` に保存する。
 別の環境を使うときは専用のディレクトリを作り、その中の `connection.json` を `QT_CONNECTION_FILE` に指定する。
-Conductor の通知待ち、通知のログ、記憶整理の進捗、会話の添付ファイル、デプロイ済みの版は、設定ファイルと同じディレクトリの `runtime/` に置く。
+
+配信した版の記録 `deployed.json` は、標準の設定なら `~/.local/share/quartetto/`、それ以外なら設定ファイルと同じディレクトリの `runtime/` に保存する。

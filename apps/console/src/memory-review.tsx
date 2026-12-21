@@ -27,7 +27,6 @@ import {
   memoryDate,
   memoryKindLabel,
   memoryScopeLabel,
-  nextDailyText,
   nextReviewId,
   organizerRelative,
   organizerRunSummary,
@@ -61,7 +60,7 @@ export function organizerChangedText(iso: string): string {
   return `変更 ${time}`;
 }
 
-/** 見直しの列の頭の整理役のカード (OrganizerCard.dc.html)。担当が未設定の間も見直し候補は手動で探せる */
+/** 見直しは Hub で実行する。担当は MCP から追加作業を依頼する場合の設定。 */
 export function OrganizerCard({
   organizer,
   onRun,
@@ -84,7 +83,6 @@ export function OrganizerCard({
   }, [propKey]);
   const choices: ConsoleOrganizerChoice[] = organizer?.choices ?? [];
   const selectedKey = organizerChoiceKey(settings);
-  const assigned = settings.agent_id !== null;
   const selectedChoice = choices.find((c) => organizerChoiceKey(c) === selectedKey);
   const waiting = selectedChoice !== undefined && !selectedChoice.available;
   const runFailed = organizer?.run_failed === true;
@@ -144,7 +142,7 @@ export function OrganizerCard({
   return (
     <section className="mem-card mem-organizer" aria-label="記憶の整理" data-organizer-card>
       <div className="mem-organizer-head">
-        <h2>整理役</h2>
+        <h2>記憶の整理</h2>
         <span className="mem-spacer" />
         {badge ? (
           <span
@@ -211,7 +209,7 @@ export function OrganizerCard({
               前回以降の追加 {organizer.added_since} 件<span aria-hidden="true"> · </span>
             </span>
           ) : null}
-          {assigned ? `次回の自動整理 ${nextDailyText(now)}` : "担当を選ぶと自動で整理します"}
+          担当は MCP から整理を依頼するときの候補です。見直し候補はこの画面で探せます。
         </p>
       </div>
       {waiting && organizer?.waiting_reason ? (
@@ -238,7 +236,7 @@ export function OrganizerCard({
         ) : (
           <Sparkles size={16} strokeWidth={1.8} />
         )}
-        {running ? "洗い出しています" : assigned ? "今すぐ整理" : "見直し候補を探す"}
+        {running ? "洗い出しています" : "見直し候補を探す"}
       </button>
     </section>
   );

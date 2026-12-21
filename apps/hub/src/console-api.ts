@@ -5,11 +5,8 @@ import type {
   ConsoleAgendaChange,
   ConsoleAgendaListQuery,
   ConsoleArtifactQuery,
-  ConsoleConversationCursor,
   ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
-  ConsoleMessage,
-  ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
 import type {
   RunnerChange,
@@ -17,12 +14,6 @@ import type {
   WorkspaceChange,
 } from "@quartetto/core/pure/runner-setup";
 import type { InstructionInput } from "@quartetto/core/pure/worker-instruction";
-import {
-  type PowerAction,
-  relayPowerSend,
-  requestConductorPower,
-  reviveConductorIfDown,
-} from "./conductor-power.js";
 import { consoleInboxClient, notifyConsoleView } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
@@ -34,22 +25,14 @@ import { changeWorkspace } from "./workspace-settings.js";
 
 export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   private service() {
-    // CN-12 (1): 伝言を足したら ConsoleInbox に知らせる (バインディングが無い環境では知らせない)
     const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
-    // CN-23: 台のつながりは D1 の relay_agent_status を読む (RelayHub は呼ばない)
-    // CN-25: Console の長い待ち受けも同じ ConsoleInbox で待つ
     const wait = this.env.CONSOLE_INBOX
-      ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs, "view")
-      : undefined;
-    const send = relayPowerSend(this.env);
-    const power = send
-      ? (action: PowerAction) => requestConductorPower(this.env.DB, action, send)
+      ? (timeoutMs: number) => consoleInboxClient(this.env).wait(timeoutMs)
       : undefined;
     return createConsoleService(this.env.DB, {
       runners: () => readyRunners(this.env),
       notifyInbox: notify,
       waitInbox: wait,
-      conductorPower: power,
       scheduleTaskEvent: createTaskEventScheduler(this.env, this.ctx),
     });
   }
@@ -62,6 +45,9 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   /** 確認事項の画面の1ページ (判断のカード以外、30件ずつ) */
   async agendaList(query: ConsoleAgendaListQuery) {
     return this.service().agendaList(query);
+  }
+  async answerQuestion(id: string, updatedAt: string, answer: string | null) {
+    return this.service().answerQuestion(id, updatedAt, answer);
   }
   async changeAgenda(change: ConsoleAgendaChange) {
     return this.service().changeAgenda(change);
@@ -131,29 +117,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   async snapshot() {
     return this.service().snapshot();
   }
-  async conversationBefore(before: ConsoleConversationCursor, limit: number) {
-    return this.service().conversationBefore(before, limit);
-  }
-  async postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage> {
-    const message = await this.service().postMessage(input);
-    const send = relayPowerSend(this.env);
-    // 起こし直しの失敗で人間の発言を失敗にしない
-    if (send) {
-      await reviveConductorIfDown(this.env.DB, send).catch((err: unknown) => console.error(err));
-    }
-    return message;
-  }
-
-  /** Console の起動・終了ボタン */
-  async conductorPower(action: PowerAction) {
-    return this.service().conductorPower(action);
-  }
-
-  /** CN-29: answer の取り消し */
-  async unanswer(ref: string) {
-    return this.service().unanswer(ref);
-  }
-
   /** FIX-58: プロジェクトの目印と表示名だけを変える */
   async updateProjectLabel(
     id: string,
@@ -265,7 +228,10 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
     return this.service().answerMemoryReview(id, input);
   }
 
-  /** 記憶への指示 (POST /v1/memories/:id/instruction と同じ直し) */
+  async markMemoryApplied(id: string) {
+    return this.service().markMemoryApplied(id);
+  }
+
   async memoryInstruction(memoryId: string, text: string) {
     return this.service().memoryInstruction(memoryId, text);
   }
@@ -281,6 +247,12 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   }
 
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ) */
+  async reopenTask(id: string, expectedUpdatedAt: string) {
+    return this.service().reopenTask(id, expectedUpdatedAt);
+  }
+  async completeHumanTask(id: string, expectedUpdatedAt: string) {
+    return this.service().completeHumanTask(id, expectedUpdatedAt);
+  }
   async cancelTask(id: string) {
     return this.service().cancelTask(id);
   }

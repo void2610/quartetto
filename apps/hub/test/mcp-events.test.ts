@@ -8,6 +8,7 @@ import { fetchHub } from "../src/http.js";
 import { createTaskEventScheduler, deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
 import { scheduled } from "../src/scheduled.js";
 import { writeTask } from "../src/task-write.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { recordReads } from "./read-cost.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
@@ -597,7 +598,7 @@ it("also immediately delivers an authoritative human completion through Console 
   });
   vi.stubGlobal("fetch", mock.fetch);
   try {
-    await service.postMessage({ action: "go", ref: task.id, text: "完了にする" });
+    await service.completeHumanTask(task.id, task.updated_at);
     expect(waiting).toHaveLength(1);
     await Promise.all(waiting);
     expect(mock.bodies).toEqual([
@@ -666,16 +667,17 @@ it("rotates verified signing keys with limited overlap and accepts without consu
 
 it("publishes safe worker transitions and only authoritative needs-input and instruction outcomes", async () => {
   const mock = transport();
-  const topic = "lifecycle-test";
+  const { key: topic, task_id: task } = await startOnMcp(env, {
+    ...input,
+    request_id: "lifecycle-test",
+  });
   for (const name of ["worker.status", "worker.needs_input", "instruction.status"]) {
     const outside = await rpc("events/subscribe", subscribe(name, "game"), mock.fetch);
     expect(outside.result).toBeUndefined();
     expect((await rpc("events/subscribe", subscribe(name), mock.fetch)).result).toBeDefined();
   }
-  const created = await call("starts", { ...input, request_id: topic }, "dot");
   const started = (await call(`${runner}${topic}/claim`, {}, "relay")).body.start;
   expect(started).toHaveProperty("lease_id");
-  const task = created.body.task_id;
   const lease = started.lease_id;
   let version = started.version;
   const report = async (body: Record<string, unknown>, bearer = "relay") => {
@@ -793,8 +795,8 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     (await rpc("events/subscribe", subscribe("task.stalled"), mock.fetch)).result,
   ).toBeDefined();
   const request = { ...input, request_id: "stall-test" };
-  const queued = await call("starts", request, "dot");
-  const found = (await call(`${runner}${request.request_id}/claim`, {}, "relay")).body.start;
+  const queued = await startOnMcp(env, request);
+  const found = (await call(`${runner}${queued.key}/claim`, {}, "relay")).body.start;
   expect(found).toHaveProperty("lease_id");
   const zero = Date.now();
   const activity = {
@@ -804,7 +806,7 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
   let version = found.version;
   const report = async (quiet: boolean, bearer = "relay", patch: Record<string, unknown> = {}) => {
     const next = await call(
-      `${runner}${request.request_id}/report`,
+      `${runner}${queued.key}/report`,
       {
         status: "running",
         lease_id: found.lease_id,
@@ -939,7 +941,7 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
         name: "task.stalled",
         data: {
           project_id: "quartetto",
-          task_id: queued.body.task_id,
+          task_id: queued.task_id,
           lease_id: found.lease_id,
           last_progress_at,
         },
@@ -965,16 +967,6 @@ it("MCP writes require their own narrow start grant and share the existing exter
     },
   ]);
   const alternateKey = "c".repeat(43);
-  env.EXTERNAL_START_CLIENTS_EPHEMERAL = JSON.stringify({
-    id: "app-start",
-    token_sha256: await sha256Hex(alternateKey),
-    projects: ["quartetto"],
-    kinds: ["codex"],
-    issued_at: new Date(Date.now() - 1_000).toISOString(),
-    expires_at: new Date(Date.now() + 60_000).toISOString(),
-  });
-  expect((await control("submit_worker_start", request)).error?.code).toBe(-32001);
-  env.EXTERNAL_START_CLIENTS_EPHEMERAL = undefined;
   env.EXTERNAL_START_CLIENTS = JSON.stringify([
     {
       id: "app-start",
@@ -1025,14 +1017,11 @@ it("MCP writes require their own narrow start grant and share the existing exter
     expect((await control("submit_worker_start", request)).result.structuredContent.status).toBe(
       "pending",
     );
-    expect((await call("external/starts", request, alternateKey)).body.status).toBe("pending");
+    expect((await call("external/starts", request, alternateKey)).status).toBe(401);
     const branchRequest = { ...request, request_id: "with-branch", branch: "feat/feature-only" };
     expect(
       (await control("submit_worker_start", branchRequest)).result.structuredContent.status,
     ).toBe("pending");
-    expect((await call("external/starts", branchRequest, alternateKey)).body.status).toBe(
-      "pending",
-    );
     expect(
       (await control("submit_worker_start", { ...branchRequest, branch: "feat/different" })).error,
     ).toMatchObject({ data: { code: "already_exists" } });

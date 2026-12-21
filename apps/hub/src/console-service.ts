@@ -1,27 +1,18 @@
+import { generateId } from "@quartetto/core";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
-import {
-  type ConductorWakeStats,
-  type ConsoleApiShape,
-  type ConsoleAttachmentData,
-  type ConsoleConversationCursor,
-  type ConsoleEventItem,
-  type ConsolePrItem,
-  type ConsoleSnapshot,
-  jstDayStart,
+import type {
+  ConsoleApiShape,
+  ConsoleAttachmentData,
+  ConsoleEventItem,
+  ConsolePrItem,
+  ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
-import { GUARD_EVENT } from "@quartetto/core/pure/guard-rules";
 import type { RunnerConsole } from "@quartetto/core/pure/runner-setup";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { getConsoleAttachment } from "./attachments.js";
 import { listDevices } from "./connection-keys.js";
 import { agendaQueries } from "./console-agenda.js";
-import {
-  getConductorState,
-  getConversation,
-  getConversationBefore,
-  messageActions,
-} from "./console-conversation.js";
 import { type EventRow, eventOut } from "./console-events.js";
 import { memoryActions } from "./console-memory.js";
 import { resourceQueries } from "./console-resources.js";
@@ -31,7 +22,8 @@ import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
-import { syncHumanWait } from "./task-state.js";
+import { recomputeTaskState, syncHumanWait } from "./task-state.js";
+import { writeTask } from "./task-write.js";
 import { enqueueInstruction } from "./worker-instructions.js";
 export {
   attachmentMetasFor,
@@ -41,60 +33,25 @@ export {
   getConsoleAttachment,
   insertAttachments,
 } from "./attachments.js";
-export {
-  consoleMessageOut,
-  consoleReplyOut,
-  conductorStateOut,
-  getConversation,
-  getConversationBefore,
-  getConductorState,
-  type ConsoleReplyCreateInput,
-  addConsoleReply,
-  finalizeConsoleReply,
-  addConsoleChatMessage,
-  putConductorState,
-  listConsoleMessages,
-  getConsoleMessage,
-  pickConsoleMessage,
-  markConsoleMessageDelivered,
-  markConsoleMessageDeliveryFailed,
-} from "./console-conversation.js";
-
-/** 中継エージェントの接続の有無 (CN-23)。RelayHub には聞かず D1 の relay_agent_status を読む */
-/** 起動・終了ボタンの頼み。中継の口が無い環境では渡さない */
-export type ConductorPowerFn = ConsoleApiShape["conductorPower"];
 
 interface ConsoleOptions {
   runners?: string[] | (() => Promise<import("./runner-hosts.js").RunnerSelection>);
   notifyInbox?: () => Promise<void>;
   waitInbox?: (timeoutMs: number) => Promise<boolean>;
-  conductorPower?: ConductorPowerFn;
   scheduleTaskEvent?: Env["scheduleTaskEvent"];
 }
 
 // 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
 export function createConsoleService(
   db: D1Database,
-  {
-    runners = [],
-    notifyInbox,
-    waitInbox,
-    scheduleTaskEvent,
-    conductorPower = async () => ({
-      ok: false as const,
-      error: "中継の口 (RELAY_HUB) がありません",
-    }),
-  }: ConsoleOptions = {},
+  { runners = [], notifyInbox, waitInbox, scheduleTaskEvent }: ConsoleOptions = {},
 ): Omit<ConsoleApiShape, "media" | keyof RunnerConsole> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
-  const { agenda, decidedAgenda, agendaList, changeAgenda, agendaOpenCount } = agendaQueries(
-    db,
-    notifyInbox,
-  );
+  const { agenda, decidedAgenda, agendaList, answerQuestion, changeAgenda, agendaOpenCount } =
+    agendaQueries(db, notifyInbox, scheduleTaskEvent);
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
   const { projects, pools, hosts, agents, providers, agent, host } = resourceQueries(db, leasesFor);
-  const { postMessage, unanswer } = messageActions(db, notifyInbox, scheduleTaskEvent);
   const {
     updateProjectLabel,
     reorderProjects,
@@ -112,6 +69,7 @@ export function createConsoleService(
     runDreaming,
     updateOrganizerSettings,
     answerReview,
+    markMemoryApplied,
     memoryInstruction,
     addMemory,
     deleteMemory,
@@ -147,23 +105,9 @@ export function createConsoleService(
 
   const events = async (): Promise<ConsoleEventItem[]> => {
     const { results } = await db
-      .prepare(
-        "SELECT * FROM events WHERE type NOT IN ('conductor.wake', ?) ORDER BY seq DESC LIMIT 30",
-      )
-      .bind(GUARD_EVENT)
+      .prepare("SELECT * FROM events ORDER BY seq DESC LIMIT 30")
       .all<EventRow>();
     return results.map(eventOut);
-  };
-
-  const conductorWakes = async (): Promise<ConductorWakeStats> => {
-    const since = jstDayStart(new Date());
-    const row = await db
-      .prepare(
-        "SELECT COUNT(*) AS n FROM events WHERE type = 'conductor.wake' AND created_at >= ? AND json_extract(payload, '$.route') = 'submit'",
-      )
-      .bind(since)
-      .first<{ n: number }>();
-    return { today: row?.n ?? 0, since };
   };
 
   const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
@@ -198,14 +142,11 @@ export function createConsoleService(
       leasesR,
       prsR,
       eventsR,
-      conversationR,
-      conductorR,
       projectsR,
       poolsR,
       agentsR,
       hostsR,
       providersR,
-      wakesR,
       memoryReviewR,
       agendaOpenCountR,
     ] = await Promise.all([
@@ -216,14 +157,11 @@ export function createConsoleService(
       leases(),
       prs(),
       events(),
-      getConversation(db),
-      getConductorState(db),
       projects(),
       pools(),
       agents(),
       hosts(),
       providers(),
-      conductorWakes(),
       memoryReviewCount(),
       agendaOpenCount(),
     ]);
@@ -235,14 +173,11 @@ export function createConsoleService(
       leases: leasesR,
       prs: prsR,
       events: eventsR,
-      conversation: conversationR,
-      conductor: conductorR,
       projects: projectsR,
       pools: poolsR,
       agents: agentsR,
       hosts: hostsR,
       providers: providersR,
-      conductor_wakes: wakesR,
       memory_review_count: memoryReviewR,
       agenda_open_count: agendaOpenCountR,
     };
@@ -252,6 +187,7 @@ export function createConsoleService(
     summary,
     agenda,
     agendaList,
+    answerQuestion,
     changeAgenda,
     tasks,
     finishedTasks,
@@ -274,10 +210,6 @@ export function createConsoleService(
     host,
     searchTasks,
     snapshot,
-    conversationBefore: (before: ConsoleConversationCursor, limit: number) =>
-      getConversationBefore(db, before, limit),
-    postMessage,
-    unanswer,
     updateProjectLabel,
     reorderProjects,
     setProjectHidden,
@@ -293,11 +225,38 @@ export function createConsoleService(
     runDreaming,
     updateOrganizerSettings,
     answerMemoryReview: answerReview,
+    markMemoryApplied,
     memoryInstruction,
     addMemory,
     deleteMemory,
+    async reopenTask(id, expectedUpdatedAt) {
+      await writeTask({ DB: db }, (write) =>
+        write({
+          kind: "reopen-interrupted",
+          id,
+          expectedUpdatedAt,
+          updatedAt: new Date().toISOString(),
+        }),
+      );
+      if (notifyInbox) await notifyInbox().catch(() => undefined);
+      return { ok: true };
+    },
+    async completeHumanTask(id, expectedUpdatedAt) {
+      const env = { DB: db, scheduleTaskEvent };
+      await writeTask(env, async (write) => {
+        await write({
+          kind: "complete-human",
+          id,
+          expectedUpdatedAt,
+          updatedAt: new Date().toISOString(),
+          artifactId: generateId("artifact"),
+        });
+        await recomputeTaskState(env, id, write);
+      });
+      if (notifyInbox) await notifyInbox().catch(() => undefined);
+      return { ok: true };
+    },
     cancelTask,
-    conductorPower,
     artifacts,
   };
 }

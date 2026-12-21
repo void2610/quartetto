@@ -167,7 +167,7 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
     expect(ok.text).toBe("agent-connected");
   });
 
-  it("Conductor 側は HUB_TOKEN か relay トークンが要る (FIX-32)", async () => {
+  it("中継への接続は HUB_TOKEN か relay トークンが要る (FIX-32)", async () => {
     expect((await call("/v1/relay/mac-b/open", { method: "POST" })).status).toBe(401);
     expect((await call("/v1/relay/mac-b/open", { method: "POST" }, "wrong-token")).status).toBe(
       401,

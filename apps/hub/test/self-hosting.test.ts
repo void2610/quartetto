@@ -60,11 +60,11 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
     };
     await run("init", "--hub", hub, "--repo", "test-team/fork");
     env.HUB_TOKEN = (await readFile(join(dir, "private/admin"), "utf8")).trim();
-    expect(await run("setup")).toContain("端末鍵 4 件");
+    expect(await run("setup")).toContain("端末鍵 3 件");
     const keys = async () =>
       await db.prepare("SELECT id,role FROM connection_keys ORDER BY id").all();
     const before = await keys();
-    expect(before.results).toHaveLength(4);
+    expect(before.results.map((key) => key.role).sort()).toEqual(["hub", "relay", "runner"]);
     await db.prepare("UPDATE agents SET sort_order=77,enabled=0 WHERE id='claude'").run();
     expect(await run("setup", "--agents", "claude,codex")).toContain("新規登録 2 件");
     expect(await run("setup", "--agents", "claude,codex")).toContain("新規登録 0 件");
@@ -94,7 +94,7 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
       token(role).then((auth) =>
         app.request(endpoint, { headers: { Authorization: `Bearer ${auth}` } }, env),
       );
-    expect((await request("request")).ok).toBe(false);
+    await expect(token("request")).rejects.toMatchObject({ code: "ENOENT" });
     const snapshot = await (await request("hub")).json<{ candidates: unknown[] }>();
     expect(snapshot.candidates).toContainEqual(
       expect.objectContaining({ agent_id: "codex", host_id: "desk", available: true }),
@@ -133,7 +133,7 @@ it("利用者の空の Hub に CLI で端末を登録し、設定を保ったま
     });
     expect(JSON.parse(browser?.needs ?? "null")).toEqual(["reach:ssh"]);
     const ticket = join(home, "desk.invite");
-    await run("connection", "invite", "request", "second", ticket);
+    await run("connection", "invite", "hub", "second", ticket);
     const id = JSON.parse(await readFile(ticket, "utf8")).id;
     expect(await run("connection", "list")).toContain(id);
     expect(await run("connection", "revoke", id)).toContain("失効");

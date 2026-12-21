@@ -45,8 +45,8 @@ export interface SummaryResponse {
   pools: SummaryPool[];
   prs_needing_attention: SummaryPr[];
   agenda: { open_questions: number; due: SummaryDue[] };
-  /** conductor-memory: 未処理の依頼 (open な followup で ref が発言) の件数 */
+  /** 未処理の依頼 (open な followup で ref が発言) の件数 */
   unprocessed_instructions?: number;
-  /** conductor-memory: active な memory の件数 */
+  /** active な memory の件数 */
   active_memories?: number;
 }

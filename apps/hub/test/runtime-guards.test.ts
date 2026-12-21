@@ -21,8 +21,8 @@ it("Claude のセッションがなくても設定したリポジトリの操作
     expect(await guard(operation)).toEqual({ code: 0, action: "allow" });
     expect(existsSync(join(cwd, "not-executed"))).toBe(false);
     expect(await guard({ type: "write", path: "tools/demo.ts", content: "test" })).toMatchObject({
-      code: 1,
-      rule: "G-20",
+      code: 0,
+      action: "allow",
     });
     expect(await guard({ type: "shell", command: "git push --force origin main" })).toMatchObject({
       code: 1,
@@ -36,7 +36,7 @@ it("Claude のセッションがなくても設定したリポジトリの操作
   });
 }, 30000);
 
-it("PR 作成時の方針とマージの許可は Hub の現在値に従い、呼び出し側から指定できない", async () => {
+it("PR 作成時の方針は Hub の現在値に従い、呼び出し側からマージを許可できない", async () => {
   await withRunner({ ...input, request_id: "guard-pr" }, async ({ home, guard }) => {
     checkout(join(home, "src/quartetto"), "sample-team/quartetto");
     const repo = "sample-team/quartetto";
@@ -59,11 +59,6 @@ it("PR 作成時の方針とマージの許可は Hub の現在値に従い、�
     const merge = { type: "merge_pr", owner: "sample-team", repo: "quartetto", number: 7 };
     expect(await guard({ ...merge, mergeGrant: {} })).toMatchObject({ code: 2, action: "deny" });
     expect(await guard(merge)).toMatchObject({ code: 1, rule: "G-08" });
-    await call("conductor/session/input", {
-      source: "chat",
-      text: "sample-team/quartetto#7 をマージしてください",
-    });
-    expect(await guard(merge)).toMatchObject({ code: 0, action: "allow" });
     expect(await guard({ ...merge, number: 8 })).toMatchObject({ code: 1, rule: "G-08" });
   });
 }, 30000);

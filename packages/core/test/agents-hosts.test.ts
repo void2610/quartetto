@@ -50,23 +50,6 @@ describe("agentFitsHost / agentFitHostIds", () => {
     );
   });
 
-  it("Conductor は中継の台だけに組める (台の id と ssh_host のどちらの書き方でも)", () => {
-    expect(
-      agentFitHostIds(
-        { kind: "conductor", needs: ["tool:claude"], config: { relay_host: "mac-a" } },
-        hosts,
-      ),
-    ).toEqual(["mac-a"]);
-    expect(
-      agentFitHostIds(
-        { kind: "conductor", needs: ["tool:claude"], config: { relay_host: "mac-b" } },
-        hosts,
-      ),
-    ).toEqual(["mac-b"]);
-    expect(
-      agentFitHostIds({ kind: "conductor", needs: ["tool:claude"], config: {} }, hosts),
-    ).toEqual([]);
-  });
   it("足りないものは、台が出していない要るものだけを出す", () => {
     const api = { needs: ["tool:claude", "reach:ssh", "key:anthropic-api"] };
     expect(agentMissingLabels(api, hosts[0] as (typeof hosts)[number])).toEqual([

@@ -30,7 +30,7 @@ describe("Muse 側の応答エラーの検出", () => {
     );
   });
 
-  it("通常の発言や Conductor の発言の引用はエラーとみなさない", () => {
+  it("通常の発言や 送信側の発言の引用はエラーとみなさない", () => {
     expect(detectMuseError("問題が発生したので直しました")).toBeNull();
     expect(museErrorInMessages(["作業中です", "直しました"])).toBeNull();
     expect(museErrorInMessages([`自分:\n${ERROR_TEXT} と出たら続きを頼むこと`])).toBeNull();

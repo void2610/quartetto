@@ -52,7 +52,7 @@ const snapshot = {
   agenda: [],
   events: [],
   prs: [],
-  agents: ["claude", "codex", "antigravity", "muse", "claude-api", "conductor"].map((kind) => ({
+  agents: ["claude", "codex", "antigravity", "muse", "claude-api"].map((kind) => ({
     id: kind,
     kind,
     name: kind,
@@ -212,7 +212,7 @@ it("指示と作業を経過に並べ、長文を開いたまま送信状態を�
   expect(history.textContent).toContain("最後の行");
   fireEvent.click(v.getByRole("button", { name: "閉じる", expanded: true }));
   expect(history.textContent).not.toContain("最後の行");
-  expect(v.getByRole("region", { name: "担当" }).textContent).not.toContain("指示");
+  expect(v.getByRole("region", { name: "担当" }).textContent).not.toContain("確認事項");
 });
 
 it("同じ提供先の担当を区別し、対象に選んだ作業へだけ送る", async () => {
@@ -310,7 +310,7 @@ it("古い Hub、終了処理中、整理役、別タスクの成果物の担当
     { instruction_closed: true },
     { external_ref: { organizer: true } },
     { task_id: "other" },
-    { agent_id: "conductor" },
+    { agent_id: "unknown" },
     { project_id: "other" },
   ]) {
     if (patch) v.update({ ...detail, leases: [{ ...lease, ...patch }] });
@@ -318,4 +318,16 @@ it("古い Hub、終了処理中、整理役、別タスクの成果物の担当
     expect(v.queryByRole("menuitem", { name: /直接指示/ })).toBeNull();
     fireEvent.keyDown(v.getByRole("menu"), { key: "Escape" });
   }
+});
+
+it("担当欄から直接指示でき、閉じると同じボタンにフォーカスが戻る", async () => {
+  const v = setup();
+  const action = v.getByRole("button", { name: "codex に指示を送る" });
+  fireEvent.click(action);
+  const field = v.getByRole("textbox", { name: "codex への指示を書く" });
+  expect(document.activeElement).toBe(field);
+  fireEvent.keyDown(field, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement).toBe(action));
+  v.update({ ...detail, leases: [{ ...lease, instruction_closed: true }] });
+  expect(v.queryByRole("button", { name: "codex に指示を送る" })).toBeNull();
 });

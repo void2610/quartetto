@@ -403,7 +403,7 @@ export const INTERRUPTIBLE_AGENT_KINDS: readonly string[] = Object.entries(WORKE
   .map(([kind]) => kind);
 
 /** 作業ブランチ名の既定 (QT-BRANCH が無い古い指示書向けの fallback)。
- *  FIX-22 / R-33: 命名規則は廃止され、ブランチは Conductor が QT-BRANCH で決める */
+ *  FIX-22 / R-33: 命名規則は廃止され、ブランチは QT-BRANCH で指定する */
 export function qtBranchName(taskId: string, slug: string): string {
   return `qt/${taskId}-${slug}`;
 }

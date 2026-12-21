@@ -6,10 +6,9 @@ import { join, resolve } from "node:path";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { expect, it, vi } from "vitest";
-import { getConsoleMessage, messageActions } from "../src/console-conversation.js";
 import { applyMigrations } from "./read-cost.js";
 
-it("常駐監視が Console の通知を会話側に中継し、終了時に監視権を返す", async () => {
+it("Monitor は対話クライアントなしで計測権を取得し、終了時に返す", async () => {
   const bundle = await build({
     entryPoints: ["src/index.ts"],
     bundle: true,
@@ -32,28 +31,13 @@ it("常駐監視が Console の通知を会話側に中継し、終了時に監�
     const db = await mf.getD1Database("DB");
     await applyMigrations(db);
     const url = (await mf.ready).origin;
-    const inbox = await mf.getDurableObjectNamespace("CONSOLE_INBOX");
-    const messages = inbox.get(inbox.idFromName("conductor"));
-    const notify = async () => {
-      const response = await messages.fetch("https://console-inbox/notify", { method: "POST" });
-      return ((await response.json()) as { woke: number }).woke;
-    };
-    const session = await mf.dispatchFetch(`${url}/v1/conductor/inbox/socket`, {
-      headers: { Authorization: "Bearer hub", Upgrade: "websocket" },
-    });
-    expect(session.status).toBe(101);
-    const socket = session.webSocket;
-    if (!socket) throw new Error("会話の通知に接続できません");
-    const signals: unknown[] = [];
-    socket.accept();
-    socket.addEventListener("message", (event) => signals.push(event.data));
     await writeFile(join(home, "hub"), "hub", { mode: 0o600 });
     await writeFile(
       join(home, "profile.json"),
       JSON.stringify({ hub_url: url, host: "mac-a", token_files: { hub: "hub" } }),
       { mode: 0o600 },
     );
-    const service = spawn(process.execPath, ["--import", "tsx", "mods/conductor/monitor/main.ts"], {
+    const service = spawn(process.execPath, ["--import", "tsx", "apps/runner/monitor/main.ts"], {
       cwd: resolve("../.."),
       env: {
         HOME: home,
@@ -80,35 +64,16 @@ it("常駐監視が Console の通知を会話側に中継し、終了時に監�
       await vi.waitFor(
         async () => {
           expect(service.exitCode, errors).toBeNull();
-          expect(await db.prepare("SELECT version FROM conductor_monitor").first("version")).toBe(
-            1,
-          );
+          expect(
+            await db
+              .prepare("SELECT owner FROM usage_monitor WHERE expires_at>unixepoch()")
+              .first("owner"),
+          ).toBeTruthy();
           expect(await pid()).toBe(service.pid);
-          expect(await notify()).toBe(1);
         },
         { timeout: 10000 },
       );
-      const post = messageActions(db, async () => {
-        await notify();
-      }).postMessage;
-      const msg = await post({ action: "note", text: "見積もりをお願いします" });
-      await vi.waitFor(
-        async () => {
-          expect(signals).toContain("notify");
-          const row = await getConsoleMessage(db, msg.id);
-          expect(row?.picked_at).toBeTruthy();
-          expect(row?.delivered_at).toBeNull();
-        },
-        { timeout: 5000 },
-      );
-      expect(
-        await db
-          .prepare("SELECT COUNT(*) AS n FROM conductor_inbox WHERE message_id=?")
-          .bind(msg.id)
-          .first("n"),
-      ).toBe(1);
     } finally {
-      socket.close(1000, "終了");
       service.kill("SIGTERM");
       const timeout = setTimeout(() => service.kill("SIGKILL"), 5000);
       await closed;
@@ -116,9 +81,7 @@ it("常駐監視が Console の通知を会話側に中継し、終了時に監�
     }
     expect(service.exitCode, errors).toBe(0);
     expect(await pid()).toBe(0);
-    expect(
-      await db.prepare("SELECT owner FROM conductor_owners WHERE role='monitor'").first(),
-    ).toBeNull();
+    expect(await db.prepare("SELECT owner FROM usage_monitor").first()).toBeNull();
   } finally {
     await mf.dispose();
     await rm(home, { recursive: true, force: true });

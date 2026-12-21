@@ -19,7 +19,7 @@ export function configPath(env: NodeJS.ProcessEnv) {
 
 export function roleOf(input: string | undefined) {
   const role = CONNECTION_ROLES.find((item) => item === input);
-  if (!role) throw new Error("用途を hub / relay / runner / request から選んでください");
+  if (!role) throw new Error("用途を hub / relay / runner から選んでください");
   return role;
 }
 

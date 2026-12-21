@@ -11,7 +11,6 @@ import type {
   ConsoleProviderItem,
   ConsoleResourceEventItem,
 } from "@quartetto/core/pure/console";
-import { GUARD_EVENT, GUARD_HISTORY_LIMIT, isGuardId } from "@quartetto/core/pure/guard-rules";
 import type { PoolUsage, UsageFailure } from "@quartetto/core/pure/usage";
 import { type EventRow, eventOut } from "./console-events.js";
 import type { taskQueries } from "./console-tasks.js";
@@ -150,14 +149,12 @@ export function resourceQueries(
   };
 
   const hosts = async (): Promise<ConsoleHostItem[]> => {
-    // 台の active は Conductor の lease を数えない (台で新しく何も起こさず、空きにも数えない)
     const [rows, { results: counts }] = await Promise.all([
       hostRows(),
       db
         .prepare(
           `SELECT l.host_id AS id, COUNT(*) AS n FROM leases l
            WHERE l.status = 'active' AND l.host_id IS NOT NULL
-             AND NOT EXISTS (SELECT 1 FROM agents ca WHERE ca.id = l.agent_id AND ca.kind = 'conductor')
            GROUP BY l.host_id`,
         )
         .all<{ id: string; n: number }>(),
@@ -308,33 +305,18 @@ export function resourceQueries(
     }));
   };
 
-  const guardHistory = async () => {
-    const { results } = await db
-      .prepare(
-        "SELECT payload, created_at FROM events WHERE type = ? ORDER BY created_at DESC, seq DESC LIMIT ?",
-      )
-      .bind(GUARD_EVENT, GUARD_HISTORY_LIMIT)
-      .all<{ payload: string; created_at: string }>();
-    return results.flatMap(({ payload, created_at }) => {
-      const rule = parseJson<{ rule?: unknown } | null>(payload, null)?.rule;
-      return isGuardId(rule) ? [{ rule, created_at }] : [];
-    });
-  };
-
   const agent = async (id: string): Promise<ConsoleAgentDetail> => {
     const row = await db
       .prepare("SELECT * FROM dispatch_agents WHERE id = ?")
       .bind(id)
       .first<AgentRow>();
     if (!row) throw notFound("agent");
-    const [activeLeases, hostList, detailEvents, history] = await Promise.all([
+    const [activeLeases, hostList, detailEvents] = await Promise.all([
       leasesFor("status = 'active' AND agent_id = ?", id),
       hostRows(),
       resourceEvents("agent_id", id),
-      row.kind === "conductor" ? guardHistory() : undefined,
     ]);
     return {
-      ...(history ? { guard_history: history } : {}),
       agent: agentItem(row, activeLeases.length, fitHostList(hostList)),
       leases: activeLeases,
       events: detailEvents,
@@ -344,15 +326,15 @@ export function resourceQueries(
   const host = async (id: string): Promise<ConsoleHostDetail> => {
     const row = await db.prepare("SELECT * FROM hosts WHERE id = ?").bind(id).first<HostRow>();
     if (!row) throw notFound("host");
-    const [activeLeases, { results: conductorRows }, detailEvents] = await Promise.all([
+    const [activeLeases, detailEvents] = await Promise.all([
       leasesFor("status = 'active' AND host_id = ?", id),
-      db.prepare("SELECT id FROM agents WHERE kind = 'conductor'").all<{ id: string }>(),
       resourceEvents("host_id", id),
     ]);
-    // 台の active は一覧と同じく Conductor の lease を数えない (作業中の一覧には出す)
-    const conductorIds = new Set(conductorRows.map((r) => r.id));
-    const active = activeLeases.filter((l) => !(l.agent_id && conductorIds.has(l.agent_id))).length;
-    return { host: await hostItem(row, active), leases: activeLeases, events: detailEvents };
+    return {
+      host: await hostItem(row, activeLeases.length),
+      leases: activeLeases,
+      events: detailEvents,
+    };
   };
 
   return { projects, pools, hosts, agents, providers, agent, host };

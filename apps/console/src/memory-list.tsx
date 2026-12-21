@@ -43,12 +43,30 @@ export function WaitingSection({
   waiting,
   memories,
   onOpen,
+  onApplied,
 }: {
+  onApplied?: (id: string) => Promise<void>;
   waiting: readonly ConsoleMemoryWaitingItem[];
   memories: readonly ConsoleMemoryItem[];
   onOpen: (id: string) => void;
 }) {
   const name = "修正待ち";
+  const [confirm, setConfirm] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState(false);
+  const complete = async (id: string) => {
+    if (!onApplied || saving) return;
+    setSaving(true);
+    setError(false);
+    try {
+      await onApplied(id);
+      setConfirm(null);
+    } catch {
+      setError(true);
+    } finally {
+      setSaving(false);
+    }
+  };
   return (
     <section className="mem-group" aria-label={name} data-memory-waiting>
       <div className="mem-group-head">
@@ -83,6 +101,33 @@ export function WaitingSection({
                 </span>
               </span>
             </button>
+            {onApplied &&
+              (confirm === w.id ? (
+                <fieldset className="mem-apply" aria-label="対応済みの確認">
+                  <span>本文の修正は済みましたか？</span>
+                  <button type="button" disabled={saving} onClick={() => void complete(w.id)}>
+                    完了を記録
+                  </button>
+                  <button type="button" disabled={saving} onClick={() => setConfirm(null)}>
+                    戻る
+                  </button>
+                  {error && (
+                    <span role="alert">保存できませんでした。再読み込みして確認してください。</span>
+                  )}
+                </fieldset>
+              ) : (
+                <button
+                  className="mem-apply"
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    setConfirm(w.id);
+                    setError(false);
+                  }}
+                >
+                  対応済みにする
+                </button>
+              ))}
           </div>
         );
       })}

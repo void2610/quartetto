@@ -36,7 +36,7 @@ export function isSlug(value: string): boolean {
   return SLUG_RE.test(value);
 }
 
-/** タスクの状態ラベルの形式 (6.2)。値は Conductor が自由に決める */
+/** タスクの状態ラベルの形式 */
 export const TASK_STATUS_LABEL_RE = /^[a-z][a-z0-9_-]{0,31}$/;
 
 export function isTaskStatusLabel(value: string): boolean {

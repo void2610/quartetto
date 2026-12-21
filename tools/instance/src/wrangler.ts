@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivate } from "@quartetto/connection/profile";
+import { isSlug } from "@quartetto/core/pure/ids";
+import { RUNNER_KINDS } from "@quartetto/core/pure/worker-profile";
 import { type Env, type Instance, paths, readAdmin, readInstance, root } from "./config.js";
 import { withDistribution } from "./distribution.js";
 
@@ -129,12 +131,40 @@ export function localService(env: Env, target: Surface) {
   return `quartetto-${target}-local-${id}`;
 }
 
-export async function localHub(env: Env, migrateOnly = false) {
+/** One local project and the caller's own Worker runs. No Console-wide or webhook access. */
+export function localMcpGrant(project: string, now = Date.now()) {
+  if (!isSlug(project))
+    throw new Error("--mcp-project に登録するプロジェクトの ID を指定してください");
+  const token = randomBytes(32).toString("base64url");
+  const token_sha256 = createHash("sha256").update(token).digest("hex");
+  const projects = [project];
+  const expires_at = new Date(now + 3_600_000).toISOString();
+  const id = "local-mcp";
+  const principal = {
+    id,
+    token_sha256,
+    projects,
+    expires_at,
+    start_client_id: id,
+    run_permissions: ["read", "instruct", "control", "reuse"],
+    existing_task_start_projects: projects,
+    task_write_projects: projects,
+    review_read_projects: projects,
+  };
+  const grant = { id, projects, kinds: RUNNER_KINDS, expires_at };
+  return {
+    token,
+    vars: `MCP_ENABLED=1\nMCP_EVENTS_CLIENTS='${JSON.stringify([principal])}'\nEXTERNAL_START_CLIENTS='${JSON.stringify([grant])}'\n`,
+  };
+}
+
+export async function localHub(env: Env, migrateOnly = false, project?: string) {
   const config = readInstance(env);
   if (config.mode !== "local")
     throw new Error(
       "dev はローカル専用です。QT_CONNECTION_FILE を別のディレクトリに指定してください",
     );
+  const mcp = project === undefined ? undefined : localMcpGrant(project);
   const dir = paths(env).dir;
   const persist = ["--persist-to", join(dir, "dev-state")];
   const run = command(appDir("hub"), {
@@ -147,28 +177,36 @@ export async function localHub(env: Env, migrateOnly = false) {
   const vars = `HUB_TOKEN=${readAdmin(env)}\nSTART_RUNNER_HOST=${config.host}\n`;
   const file = join(dir, "private", `dev.${randomUUID()}.env`);
   const port = new URL(config.hub_url).port;
-  await withDistribution(env, config, (fragment) =>
-    temporary(
-      join(appDir("hub"), `wrangler.instance.${randomUUID()}.toml`),
-      templateFor("hub").render() + fragment,
-      (conf) =>
-        temporary(file, vars, (path) =>
-          run([
-            "dev",
-            "--config",
-            conf,
-            "--local",
-            "--name",
-            localService(env, "hub"),
-            "--ip",
-            "127.0.0.1",
-            "--port",
-            port,
-            "--env-file",
-            path,
-            ...persist,
-          ]),
-        ),
-    ),
-  );
+  const serve = () =>
+    withDistribution(env, config, (fragment) =>
+      temporary(
+        join(appDir("hub"), `wrangler.instance.${randomUUID()}.toml`),
+        templateFor("hub").render() + fragment,
+        (conf) =>
+          temporary(file, vars + (mcp?.vars ?? ""), (path) =>
+            run([
+              "dev",
+              "--config",
+              conf,
+              "--local",
+              "--name",
+              localService(env, "hub"),
+              "--ip",
+              "127.0.0.1",
+              "--port",
+              port,
+              "--env-file",
+              path,
+              ...persist,
+            ]),
+          ),
+      ),
+    );
+  if (!mcp) return serve();
+  return temporary(join(dir, "private", `mcp-${randomUUID()}.token`), mcp.token, async (path) => {
+    console.log(
+      `ローカル MCP  ${config.hub_url}/mcp  対象 ${project}  Bearer 鍵（1時間有効） ${path}`,
+    );
+    return serve();
+  });
 }

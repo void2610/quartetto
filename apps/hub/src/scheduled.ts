@@ -1,4 +1,3 @@
-import { handleDreamingScheduled } from "./dreaming.js";
 import { deliverMcpEvents } from "./mcp-events.js";
 import { handleScheduled } from "./routes/github.js";
 import { admitExternalStarts } from "./routes/starts.js";
@@ -14,7 +13,6 @@ export const scheduled = async (
   }
   ctx.waitUntil(deliverMcpEvents(env));
   await handleScheduled(event, env as never, ctx);
-  ctx.waitUntil(handleDreamingScheduled(env as never));
   // Runner が止まっていても、許可の無い・切れた外部クライアントの依頼は断って理由を残す。
   ctx.waitUntil(admitExternalStarts(env as never, true).catch(() => undefined));
 };

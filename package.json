@@ -15,10 +15,9 @@
   "scripts": {
     "quartetto": "tsx tools/instance/src/cli.ts",
     "qt:connection": "tsx tools/connection/src/cli.ts",
-    "qt:request": "tsx mods/conductor/runner/request.ts",
-    "qt:runner": "tsx mods/conductor/runner/main.ts",
-    "qt:monitor": "tsx mods/conductor/monitor/main.ts",
-    "qt:guard": "tsx mods/conductor/guard/main.ts",
+    "qt:runner": "tsx apps/runner/runner/main.ts",
+    "qt:monitor": "tsx apps/runner/monitor/main.ts",
+    "qt:guard": "tsx apps/runner/guard/main.ts",
     "build:mods": "tsx scripts/build-mods.ts",
     "check:generated": "tsx scripts/check-generated.ts",
     "check:private": "tsx scripts/check-private-words.ts",

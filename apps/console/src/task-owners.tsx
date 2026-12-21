@@ -9,8 +9,7 @@ import { Inbox } from "lucide-react";
 import { Fragment } from "react";
 import { AgentAvatar } from "./agent-logo.js";
 import { LeaseActivity, leaseChip } from "./lease-activity.js";
-import { TaskWorkerButtons } from "./task-actions.js";
-import { canInterruptLease, relativeText } from "./view.js";
+import { relativeText } from "./view.js";
 
 export function taskOwners(
   detail: ConsoleTaskDetail,
@@ -55,20 +54,18 @@ export function taskOwners(
 
 export function TaskOwners({
   owners,
-  snapshot,
-  taskId,
   now,
+  instruction,
 }: {
   owners: ReturnType<typeof taskOwners>;
-  snapshot: ConsoleSnapshot;
-  taskId: string;
+  instruction?: (leaseId: string) => React.ReactNode;
   now: Date;
 }) {
   return (
     <section className="section-card surface tight task-owners" aria-label="担当">
       <h2 className="section-title">担当</h2>
       {owners.length ? (
-        owners.map(({ lease, agent, name, host, inTimeline }) => {
+        owners.map(({ lease, agent, name, host, inTimeline, timing }) => {
           const chip = leaseChip(lease);
           const sshHost = host?.config?.ssh_host;
           return (
@@ -79,10 +76,10 @@ export function TaskOwners({
                   <div className="owner-name">{name}</div>
                   <div className="owner-sub">
                     {typeof sshHost === "string" && sshHost ? `${sshHost} から操作 · ` : ""}
-                    {relativeText(lease.acquired_at, now)}に開始
+                    開始 {relativeText(lease.acquired_at, now)}
                     {lease.status === "active"
                       ? ""
-                      : ` · ${relativeText(lease.updated_at, now)}に閉じた`}
+                      : ` · 終了 ${relativeText(lease.updated_at, now)}`}
                   </div>
                 </div>
                 <span className={`chip ${chip.tone}`}>
@@ -91,6 +88,7 @@ export function TaskOwners({
                 </span>
               </div>
               {inTimeline ? null : <LeaseActivity lease={lease} now={now} />}
+              {timing ? instruction?.(lease.id) : null}
             </Fragment>
           );
         })
@@ -100,13 +98,6 @@ export function TaskOwners({
           <span>担当はまだいません</span>
         </div>
       )}
-      {owners.length === 1 && owners[0]?.active ? (
-        <TaskWorkerButtons
-          taskId={taskId}
-          canStop={canInterruptLease(owners[0].lease, snapshot.agents)}
-          conversation={snapshot.conversation}
-        />
-      ) : null}
     </section>
   );
 }

@@ -2,17 +2,16 @@ import { parseQtReport } from "@quartetto/core/pure/report";
 import { expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
 async function start(requestId: string, goal = input.goal) {
-  const queued = await call("starts", { ...input, request_id: requestId, goal }, "dot");
-  expect(queued.status).toBe(200);
-  const claimed = await call(`${runner}${requestId}/claim`, {}, "relay");
+  const { key, task_id } = await startOnMcp(env, { ...input, request_id: requestId, goal });
+  const claimed = await call(`${runner}${key}/claim`, {}, "relay");
   const { lease_id, version } = claimed.body.start;
-  const task_id = queued.body.task_id;
   const finish = (artifacts: unknown[], confirmedVersion = version, text_artifact?: string) =>
     call(
-      `${runner}${requestId}/report`,
+      `${runner}${key}/report`,
       {
         lease_id,
         version: confirmedVersion,

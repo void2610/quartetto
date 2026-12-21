@@ -413,7 +413,7 @@ describe("MU-20 状態の変換", () => {
         panelActiveLast: "ビルドを実行中",
       }).state,
     ).toBe("done");
-    // 最後の発言が Conductor のときも、他のスレッドの項目で running に倒さない
+    // 最後の発言が Runner のときも、他のスレッドの項目で running に倒さない
     expect(
       toMuseStatus({
         ...base,
@@ -450,7 +450,7 @@ describe("MU-20 状態の変換", () => {
 
   it("照合できた未完了項目があれば、停止ボタンも busy も無くても running (長いコマンドの実行中)", () => {
     // 2026-12-12 実測: sleep 実行中は stop_visible:false、panel は「リンク済み」、
-    // 最後の発言は Conductor の指示で、照合できた項目だけが実行中を示した
+    // 最後の発言は Runner の指示で、照合できた項目だけが実行中を示した
     const status = toMuseStatus({
       ...base,
       messages: ["自分:\n\nsleep を実行してください。"],
@@ -496,7 +496,7 @@ describe("MU-20 状態の変換", () => {
     expect(status.report?.status).toBe("done");
   });
 
-  it("FIX-51: 最後の発言が Conductor の指示書 (見本の qt-report を含む) なら done にならない", () => {
+  it("FIX-51: 最後の発言が Runner の指示書 (見本の qt-report を含む) なら done にならない", () => {
     const brief =
       '自分:\n\n次の作業をしてください。\n\n# 報告\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"やったことの要約","questions":[],"artifacts":[]}\n```';
     // パネルが作業中なら running
@@ -509,7 +509,7 @@ describe("MU-20 状態の変換", () => {
     expect(waiting.report ?? null).toBeNull();
   });
 
-  it("FIX-51 (取りこぼし): 最後の発言が Conductor でパネルの状態が分からなければ running", () => {
+  it("FIX-51 (取りこぼし): 最後の発言が Runner でパネルの状態が分からなければ running", () => {
     const brief = "自分:\n\n次の作業をしてください。";
     // パネルが読めない (null) ときに needs_input にしない
     expect(toMuseStatus({ ...base, messages: [brief], panelStatus: null }).state).toBe("running");

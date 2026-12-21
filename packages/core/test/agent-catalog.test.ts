@@ -24,7 +24,6 @@ it("すべての働き方から台ごとの操作・旧形式の設定・表示�
   const adapters = new Set<string>();
   for (const kind of AGENT_KINDS) {
     expect(agentDefinition(kind)?.label).toBeTruthy();
-    if (kind === "conductor") continue;
     if (isRunnerKind(kind)) {
       const runner = runnerAdapterKind(kind);
       adapters.add(runner);
@@ -69,7 +68,7 @@ it("追加のプラグインと整理役の認証方式は実際の起動方法�
   expect(organizerUnavailable("muse", null)).toBeNull();
   expect(organizerUnavailable("codex", null)).toContain("ホスト");
   expect(organizerUnavailable("codex", "mac")).toBeNull();
-  for (const kind of ["antigravity", "claude", "claude-cloud", "conductor", "unknown"])
+  for (const kind of ["antigravity", "claude", "claude-cloud", "unknown"])
     expect(organizerUnavailable(kind, "mac")).toContain("対応していません");
 });
 

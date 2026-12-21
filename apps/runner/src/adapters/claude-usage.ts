@@ -1,0 +1,95 @@
+import type { UsageWindow } from "@quartetto/core/pure/usage";
+import type { Caps } from "../caps.js";
+import { clearClaudeEnvironment } from "./claude-headless.js";
+import { UsageReadError, checkUsageCommand } from "./usage-common.js";
+
+const windows = [
+  ["Current session", "five_hour"],
+  ["Current week (all models)", "seven_day"],
+] as const;
+
+function resetTime(text: string, now: Date): string | null {
+  const match =
+    /\bresets ([A-Z][a-z]{2}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm) \((?:UTC|GMT)\)/.exec(
+      text,
+    );
+  if (!match) return null;
+  const month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec"
+    .split(" ")
+    .indexOf(match[1] ?? "");
+  const day = Number(match[2]);
+  const hour = Number(match[3]);
+  const minute = Number(match[4] ?? 0);
+  if (month < 0 || hour < 1 || hour > 12 || minute > 59) return null;
+  // /usage は年を省く。年越しと計測中のリセットだけを許し、不明な時刻で長期間止めない。
+  const year = now.getUTCFullYear();
+  for (const y of [year, year + 1, year - 1]) {
+    const reset = new Date(
+      Date.UTC(y, month, day, (hour % 12) + (match[5] === "pm" ? 12 : 0), minute),
+    );
+    const delta = +reset - +now;
+    if (reset.getUTCMonth() === month && delta >= -60_000 && delta <= 8 * 86400_000)
+      return reset.toISOString();
+  }
+  return null;
+}
+
+export function parseClaudeUsage(stdout: string, now = new Date()): UsageWindow[] {
+  let reply: Record<string, unknown>;
+  try {
+    reply = JSON.parse(stdout);
+  } catch {
+    return [];
+  }
+  if (
+    !reply ||
+    reply.type !== "result" ||
+    reply.local_command !== "usage" ||
+    reply.num_turns !== 0 ||
+    reply.is_error !== false ||
+    typeof reply.result !== "string"
+  )
+    return [];
+  if (/not logged in|please (?:log|sign) in|run \/login/i.test(reply.result))
+    throw new UsageReadError("unauthenticated");
+  const lines = reply.result.split(/\r?\n/).map((s) => s.trim());
+  const out: UsageWindow[] = [];
+  for (const [label, kind] of windows) {
+    const matches = lines.filter((line) => line.startsWith(`${label}:`));
+    if (matches.length === 0) continue;
+    const detail = matches[0]?.slice(label.length + 1) ?? "";
+    const percent = /^\s*(\d+(?:\.\d+)?)% used\b/.exec(detail);
+    if (matches.length !== 1 || !percent || Number(percent[1]) > 100) return [];
+    const resets_at = resetTime(detail, now);
+    if (/\bresets\b/.test(detail) && !resets_at) return [];
+    out.push({ kind, percent_used: Number(percent[1]), resets_at });
+  }
+  return out;
+}
+
+export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
+  const result = await caps.processRun(
+    [
+      "/bin/sh",
+      "-c",
+      `${clearClaudeEnvironment}; exec claude "$@"`,
+      "qt-usage",
+      "-p",
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--tools",
+      "",
+      "--no-session-persistence",
+      "--output-format",
+      "json",
+      "--system-prompt",
+      "Respond to local commands only.",
+      "/usage",
+    ],
+    { env: { TZ: "UTC", LC_ALL: "en_US.UTF-8" }, timeoutMs: 25_000, stdin: "" },
+  );
+  const measured = parseClaudeUsage(result.stdout);
+  checkUsageCommand(result);
+  return measured;
+}

@@ -49,11 +49,6 @@ describe("整理役のトークン (organizer_tokens)", () => {
     const issued = await post("/v1/muse-keys", { name: "test", hosts: ["host-a"] });
     expect(issued.status).toBe(201);
     museKey = issued.body.key as string;
-    const journal = await req("/v1/journal/2026-01-01", {
-      method: "PUT",
-      body: JSON.stringify({ summary: "確かめ" }),
-    });
-    expect(journal.status).toBe(200);
   });
 
   afterAll(async () => {
@@ -116,10 +111,7 @@ describe("整理役のトークン (organizer_tokens)", () => {
       ["/v1/memories?status=deleted&touch=false", {}],
       ["/v1/memory-reviews?status=answered", {}],
       ["/v1/memory-reviews?status=open", {}],
-      ["/v1/utterances?since=2026-01-01T00:00:00.000Z", {}],
-      ["/v1/console/messages", {}],
       ["/v1/agenda", {}],
-      ["/v1/journal/2026-01-01", {}],
       [
         `/v1/memories/${memoryId}/supersede`,
         {
@@ -178,17 +170,12 @@ describe("整理役のトークン (organizer_tokens)", () => {
     const denied: [string, RequestInit][] = [
       ["/v1/agenda", { method: "POST", body: JSON.stringify({}) }],
       ["/v1/agenda/agd_0000000000000000", { method: "PATCH", body: JSON.stringify({}) }],
-      ["/v1/console/messages", { method: "POST", body: JSON.stringify({}) }],
-      ["/v1/console/messages/con_0000000000000000/pick", { method: "POST", body: "{}" }],
       ["/v1/tasks", {}],
       ["/v1/leases/lse_test/release", { method: "POST", body: "{}" }],
       ["/v1/leases", { method: "POST", body: "{}" }],
       ["/v1/dreaming/latest", {}],
       ["/v1/dreaming/run", { method: "POST", body: "{}" }],
       ["/v1/organizer/settings", {}],
-      ["/v1/journal", {}],
-      ["/v1/journal/2026-01-01", { method: "PUT", body: "{}" }],
-      ["/v1/utterances", { method: "POST", body: "{}" }],
       [`/v1/memory-reviews/${review.body.id}/answer`, { method: "POST", body: "{}" }],
       [`/v1/memories/${third.body.id}/instruction`, { method: "POST", body: "{}" }],
       [

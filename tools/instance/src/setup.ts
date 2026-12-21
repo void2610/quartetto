@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { check, enroll } from "@quartetto/connection/devices";
 import { keyDestination, requireProfile } from "@quartetto/connection/profile";
-import { AGENT_CATALOG, AGENT_KINDS, initialAgent } from "@quartetto/core/pure/agent-catalog";
+import { AGENT_KINDS, initialAgent } from "@quartetto/core/pure/agent-catalog";
 import {
   CONNECTION_ROLES,
   type ConnectionProfile,
@@ -28,8 +28,6 @@ export function registrationPlan(
   const plan: Registration[] = [];
   const pools = new Map<string, string>();
   const common = { enabled: true, max_concurrency: null };
-  const conductor = AGENT_CATALOG.claude.usage.poolId;
-  pools.set(conductor, AGENT_CATALOG.claude.label);
   const workers = [...new Set(agents)].map((kind) => {
     const agent = initialAgent(kind, controlHost ?? host);
     if (!agent)
@@ -60,20 +58,6 @@ export function registrationPlan(
       one_lease_per_project: true,
       access_policy: null,
       config: { ssh_host: host, repo_root: config.repo_root, platform: process.platform },
-    },
-  });
-  plan.push({
-    resource: "agents",
-    id: "conductor",
-    data: {
-      ...common,
-      name: "Conductor",
-      kind: "conductor",
-      pool_id: conductor,
-      needs: [],
-      abilities: ["coding", "see:image"],
-      config: { relay_host: host },
-      sort_order: 0,
     },
   });
   for (const [i, agent] of workers.entries())

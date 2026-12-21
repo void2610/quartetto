@@ -46,7 +46,6 @@ describe.skipIf(!OUT)("読み取り行数の計測", () => {
     const workload: [string, () => Promise<unknown>][] = [
       ["snapshot", () => svc.snapshot()],
       ["GET /v1/summary", () => get("/v1/summary")],
-      ["GET /v1/context", () => get("/v1/context")],
       ["GET /v1/agenda?status=open", () => get("/v1/agenda?status=open")],
       ["GET /v1/agenda", () => get("/v1/agenda")],
       ["GET /v1/tasks", () => get("/v1/tasks")],
@@ -55,18 +54,8 @@ describe.skipIf(!OUT)("読み取り行数の計測", () => {
       ["GET /v1/events?after=4990", () => get("/v1/events?after=4990")],
       ["GET /v1/events?lease_id=l199", () => get("/v1/events?lease_id=l199")],
       ["GET /v1/leases?status=active", () => get("/v1/leases?status=active")],
-      ["GET /v1/console/messages?pending=1", () => get("/v1/console/messages?pending=1")],
-      ["GET /v1/console/conversation", () => get("/v1/console/conversation")],
       [
-        "wake: GET /v1/utterances?classification=instruction",
-        () => get("/v1/utterances?classification=instruction"),
-      ],
-      [
-        "wake: GET /v1/utterances?classification=instruction&since",
-        () => get("/v1/utterances?classification=instruction&since=2026-12-03T03:00:00.000Z"),
-      ],
-      [
-        "wake: GET /v1/agenda?refs",
+        "GET /v1/agenda?refs",
         () => get(`/v1/agenda?refs=${["u1960", "u1964", "u1996"].join(",")}`),
       ],
       ["GET /v1/memories", () => get("/v1/memories")],

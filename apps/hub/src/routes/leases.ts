@@ -1,7 +1,6 @@
 // leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)。
 // 配り先はエージェントと台の 2 つから計算し、Claude API は提供先 (providers) ごとに開く。
 import {
-  agentFitHostIds,
   agentFitsHost,
   generateId,
   leaseCreateSchema,
@@ -9,21 +8,17 @@ import {
   leaseReleaseSchema,
   providerKeyLabel,
   satisfiesAll,
-  workerDispatchSchema,
   workerLabels,
 } from "@quartetto/core";
 import { agentPoolId, runsWithoutHost, usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
-import { sharesConductorPool } from "@quartetto/core/pure/worker-guard";
 import {
   isRunnerKind,
   resolveAdapterKind,
   runnerAdapterKind,
   workerOperations,
 } from "@quartetto/core/pure/worker-profile";
-import { runnerProfile } from "@quartetto/core/pure/worker-target";
 import { type Context, Hono } from "hono";
-import { rememberWait } from "../conductor-monitor.js";
 import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import { delegation, exhausted, isBusy } from "../delegation.js";
@@ -34,10 +29,9 @@ import { usesProviderSql } from "../pool-sql.js";
 import { type RunnerSelection, readyRunners, runnerHostFor } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { assertWorkerAdmission } from "../worker-admission.js";
-import { assertStartAllowed, checkBrief } from "../worker-guard.js";
 import { retimeInstructions } from "../worker-instructions.js";
 import type { ProviderRow } from "./agents-hosts.js";
-import { type TaskRow, getTask, openSymptoms, taskOut } from "./tasks.js";
+import { type TaskRow, getTask, taskOut } from "./tasks.js";
 
 export interface LeaseRow {
   id: string;
@@ -180,17 +174,13 @@ async function loadPlacementTables(db: D1Database): Promise<PlacementTables> {
   };
 }
 
-/** エージェント (提供先があればその鍵も) が組める台。Conductor は relay_host の台だけ */
+/** エージェント (提供先があればその鍵も) が組める台 */
 function fitHosts(
   agent: PlacementAgent,
   hosts: PlacementHost[],
   provider: ProviderRow | null,
 ): PlacementHost[] {
   const enabled = hosts.filter((h) => h.enabled);
-  if (agent.kind === "conductor") {
-    const ids = new Set(agentFitHostIds(agent, hosts));
-    return hosts.filter((h) => ids.has(h.id));
-  }
   const needs = provider ? [...agent.needs, providerKeyLabel(provider.api_key_file)] : agent.needs;
   // 旧Claudeクラウドは終了済み。履歴の読み取りは残すが、新規候補・明示指定は通さない。
   return enabled.filter(
@@ -212,14 +202,6 @@ function placementsFor(
   provider: ProviderRow | null,
 ): Placement[] {
   const fit = fitHosts(agent, hosts, provider);
-  if (agent.kind === "conductor" && fit.length === 0) {
-    // relay_host の台が使わない・無いときも、Conductor の候補はその台で出す (台の決まりは受けない)
-    const relay = agent.config.relay_host;
-    if (typeof relay === "string" && relay) {
-      return [{ hostId: relay, labels: workerLabels(agent, null), hostSortOrder: null }];
-    }
-    return [];
-  }
   return [
     ...(agent.hostless
       ? [{ hostId: null, labels: workerLabels(agent, null), hostSortOrder: null }]
@@ -493,7 +475,7 @@ export function projectDefaultRequires(projectId: string, configText: string): s
   return value;
 }
 
-function assertModLease(lease: LeaseRow) {
+function assertManualLease(lease: LeaseRow) {
   if (parseJson<{ runner_request_id?: string }>(lease.external_ref, {}).runner_request_id)
     throw new ApiError("forbidden", "Runner が管理中の lease です");
 }
@@ -541,17 +523,8 @@ export function leaseRoutes() {
   });
 
   // lease の取得 (L-01, L-02, L-03)
-  const acquire = async (
-    c: Context<{ Bindings: Env; Variables: HubVariables }>,
-    dispatch: boolean,
-  ) => {
-    const body = await c.req.json();
-    if (!dispatch && body && typeof body === "object" && "start" in body)
-      throw new ApiError("validation_failed", "起動依頼は /v1/starts/dispatch に登録してください");
-    const input = dispatch
-      ? workerDispatchSchema.parse(body)
-      : { ...leaseCreateSchema.parse(body), start: undefined, monitor_owner: undefined };
-    if (input.start) checkBrief(input.start.acceptance);
+  app.post("/leases", async (c) => {
+    const input = leaseCreateSchema.strict().parse(await c.req.json());
     const db = c.env.DB;
     const project = await db
       .prepare("SELECT config, status FROM projects WHERE id = ?")
@@ -562,25 +535,9 @@ export function leaseRoutes() {
     if (project.status === "archived") {
       throw new ApiError("project_archived", "project is archived");
     }
-    let organizer = false;
     if (input.task_id) {
       const task = await getTask(db, input.task_id);
-      organizer = taskOut(task).data.organizer === true;
-      const principal = c.get("principal");
-      const monitor =
-        principal.kind === "connection_key" && principal.role === "hub" && input.monitor_owner;
-      if (
-        input.start &&
-        organizer &&
-        ((principal.kind !== "hub_token" && !monitor) || input.project_id !== "quartetto")
-      )
-        throw new ApiError("forbidden", "整理役の起動は管理者か監視の担当に限ります");
-      await assertWorkerAdmission(
-        db,
-        input.project_id,
-        taskOut(task),
-        await openSymptoms(db, task.id),
-      );
+      assertWorkerAdmission(input.project_id, task);
     }
     const requires = input.requires ?? projectDefaultRequires(input.project_id, project.config);
 
@@ -593,75 +550,28 @@ export function leaseRoutes() {
       });
     }
 
-    const hosts = input.start ? await readyRunners(c.env, input.project_id) : null;
-    if (input.start && !hosts?.hosts.length)
-      throw new ApiError("agent_offline", "起動先の Runner が設定されていません");
     const acquireFor = async (candidate: Candidate): Promise<LeaseRow> => {
-      if (input.start)
-        await assertStartAllowed(db, sharesConductorPool(candidate), input.start.claude_reason);
       const leaseId = generateId("lease");
       const placement = {
         agentId: candidate.agent_id,
         providerId: candidate.provider_id,
         hostId: candidate.host_id,
       };
-      const host = runnerHostFor(hosts ?? [], candidate);
-      const profile = runnerProfile(candidate.kind);
-      if (input.start && organizer && (!profile?.organizerToken || input.start.from_lease_id))
-        throw new ApiError("validation_failed", "この担当は記憶の整理に対応していません");
-      const reserved =
-        input.start && host && profile
-          ? {
-              requestId: `start_${leaseId}`,
-              host,
-              monitorOwner: organizer ? input.monitor_owner : undefined,
-              input: {
-                ...input.start,
-                origin: "conductor",
-                organizer_delivery: organizer
-                  ? profile.organizerToken === "redeem"
-                    ? "redeem"
-                    : "direct"
-                  : undefined,
-                project_id: input.project_id,
-                kind: candidate.kind,
-                provider_id: candidate.provider_id ?? undefined,
-              },
-            }
-          : undefined;
-      if (input.start && !reserved)
-        throw new ApiError("agent_offline", "指定した担当を起動できる Runner が登録されていません");
-      if (input.start?.from_lease_id && (!reserved || !profile?.reuse))
-        throw new ApiError("validation_failed", "元の Runner が同じ担当で引き継げる作業に限ります");
-      const ok = await tryAcquire(
-        db,
-        leaseId,
-        placement,
-        input.project_id,
-        input.task_id ?? null,
-        reserved,
-      );
-      if (!ok && input.start?.from_lease_id)
-        throw new ApiError("stale_base", "引き継ぎ元か担当の空き状況が変わっています");
-      if (!ok && reserved?.monitorOwner)
-        throw new ApiError("stale_base", "監視の担当、整理役の設定、または空き状況が変わりました");
+      const ok = await tryAcquire(db, leaseId, placement, input.project_id, input.task_id ?? null);
       if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
       // L-06: 取得のたびにイベントを記録する
-      if (!reserved)
-        await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
-          agent_id: candidate.agent_id,
-          provider_id: candidate.provider_id,
-          host_id: candidate.host_id,
-          project_id: input.project_id,
-        });
+      await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
+        agent_id: candidate.agent_id,
+        provider_id: candidate.provider_id,
+        host_id: candidate.host_id,
+        project_id: input.project_id,
+      });
       await recomputeTaskState(c.env, input.task_id);
       return getLease(db, leaseId);
     };
 
-    const candidates = await computeCandidates(db, requires, input.project_id, hosts ?? undefined);
-    const busy = async (id: string) => {
-      if (input.start && input.task_id)
-        await rememberWait(db, input.task_id, input.project_id, input.requires);
+    const candidates = await computeCandidates(db, requires, input.project_id);
+    const busy = (id: string) => {
       return new ApiError(
         "primary_busy",
         "プライマリが使用中です。空きができたら同じタスクで再試行してください",
@@ -697,11 +607,6 @@ export function leaseRoutes() {
           );
         }
       }
-      if (input.start && hostId && !hosts?.hosts.includes(hostId))
-        throw new ApiError(
-          "agent_offline",
-          "指定したホストで Runner を利用できません。接続と作業フォルダを確認してください",
-        );
       if (hostId) await assertHostFits(db, agent, provider, hostId);
       targets = candidates.filter(
         (candidate) =>
@@ -720,8 +625,8 @@ export function leaseRoutes() {
         });
       }
     } else {
-      const plan = delegation(candidates, { ...input, runner: !!input.start });
-      if (plan.waitFor) throw await busy(plan.waitFor);
+      const plan = delegation(candidates, input);
+      if (plan.waitFor) throw busy(plan.waitFor);
       targets = plan.targets;
     }
 
@@ -743,13 +648,11 @@ export function leaseRoutes() {
         failures[key] = err.code;
       }
     }
-    if (waitingFor) throw await busy(waitingFor);
+    if (waitingFor) throw busy(waitingFor);
     throw new ApiError("no_agent_available", "no agent could take the lease", {
       reasons: failures,
     });
-  };
-  app.post("/leases", (c) => acquire(c, false));
-  app.post("/starts/dispatch", (c) => acquire(c, true));
+  });
 
   app.get("/leases", async (c) => {
     const url = new URL(c.req.url);
@@ -820,7 +723,7 @@ export function leaseRoutes() {
   app.patch("/leases/:id", async (c) => {
     const db = c.env.DB;
     const lease = await getLease(db, c.req.param("id"));
-    assertModLease(lease);
+    assertManualLease(lease);
     if (lease.status === "released") {
       throw new ApiError("lease_released", "lease was already released");
     }
@@ -829,12 +732,7 @@ export function leaseRoutes() {
       throw new ApiError("forbidden", "Runner の所有者は変更できません");
     if (input.task_id && input.task_id !== lease.task_id) {
       const task = await getTask(db, input.task_id);
-      await assertWorkerAdmission(
-        db,
-        lease.project_id,
-        taskOut(task),
-        await openSymptoms(db, task.id),
-      );
+      assertWorkerAdmission(lease.project_id, task);
     }
     const mergedRef = {
       ...parseJson<Record<string, unknown>>(lease.external_ref, {}),
@@ -934,7 +832,7 @@ export function leaseRoutes() {
     const lease = await getLease(db, c.req.param("id"));
     const input = leaseReleaseSchema.parse(await c.req.json().catch(() => ({})));
     if (lease.status === "released") return c.json(leaseOut(lease));
-    assertModLease(lease);
+    assertManualLease(lease);
     const ts = now();
     const released = await db
       .prepare(

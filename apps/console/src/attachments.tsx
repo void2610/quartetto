@@ -79,7 +79,7 @@ export function ImageViewerHost() {
 
 export function AttachmentImages({
   attachments,
-  className = "bubble-attachments",
+  className = "qt-question-images",
 }: {
   attachments?: { id: string; mime: string; size: number }[];
   className?: string;

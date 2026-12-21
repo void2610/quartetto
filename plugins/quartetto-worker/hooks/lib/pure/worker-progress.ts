@@ -7,7 +7,7 @@ export interface LeaseActivity {
 
 /**
  * status から Hub へ送る「いまの作業の1行・最後の動き」を決める。
- * - 作業の1行: working のときだけ note から作る (Muse はスレッドの最後の発言、claude-local は最新の発言)。
+ * 作業の表示には working のときの note を使う。
  *   note が無いときは前回の1行を保つ (消さない)。
  * - 最後の動き: アダプターが last_activity_at を返せばそれ。無くて1行が変わったら、いま変わったとみなす。
  *   muse の停滞検知が持つ since (中身が変わらなくなった時刻) があればそれを優先する。

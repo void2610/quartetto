@@ -45,9 +45,7 @@ export function resourceCards(
   }
   if (remaining.length) groups.set("", { pools: [], members: remaining });
   const cards = [...groups.values()].map((group) => {
-    // 共有契約では、順位を持たない Conductor が先頭にいても Worker の優先順位に合わせる。
-    const first =
-      group.members.find((a) => a.enabled && a.kind !== "conductor") ?? group.members[0];
+    const first = group.members.find((a) => a.enabled) ?? group.members[0];
     return { ...group, order: first ? agents.indexOf(first) : Number.POSITIVE_INFINITY };
   });
   cards.sort(
@@ -152,17 +150,11 @@ export function poolStatusChip(
   );
 }
 
-export function isConductorLeaseOf(snapshot: ConsoleSnapshot, lease: ConsoleLeaseItem): boolean {
-  return (snapshot.agents ?? []).find((a) => a.id === lease.agent_id)?.kind === "conductor";
-}
-
-/** 作業中の数。Conductor の lease は台で何も起こさないので数えない (agents-hosts.md) */
 export function workingLeaseCount(snapshot: ConsoleSnapshot): number {
-  return snapshot.leases.filter((l) => l.status === "active" && !isConductorLeaseOf(snapshot, l))
-    .length;
+  return snapshot.leases.filter((l) => l.status === "active").length;
 }
 
-/** サイドバーの台のチップの色と文 (Resources.dc.html)。接続中は緑、切断は赤、それ以外は灰 */
+/** サイドバーの台のチップの色と文。接続中は緑、切断は赤、それ以外は灰 */
 export function hostStateOf(host: ConsoleHostItem): { label: string; color: string } {
   if (!host.enabled) return { label: "無効", color: "var(--faint)" };
   if (host.connected === true) return { label: "接続中", color: "var(--green)" };

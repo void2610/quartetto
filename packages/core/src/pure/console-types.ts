@@ -1,16 +1,6 @@
 import type { ArtifactGroup } from "./artifact-view.js";
 import type { ConnectionKeyInfo } from "./connection.js";
-import type {
-  ConductorState,
-  ConsoleAttachmentData,
-  ConsoleAttachmentMeta,
-  ConsoleConversationCursor,
-  ConsoleConversationItem,
-  ConsoleConversationPage,
-  ConsoleMessage,
-  ConsoleMessageCreate,
-} from "./console-conversation.js";
-import type { GuardId } from "./guard-rules.js";
+import type { ConsoleAttachmentData, ConsoleAttachmentMeta } from "./console-content.js";
 import type { RunnerConsole } from "./runner-setup.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
@@ -28,7 +18,8 @@ export interface ConsoleAgendaItem {
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
-  /** Conductor からの画像: 添付のメタ。古い Hub では届かないので任意 */
+  resolution?: Record<string, string> | null;
+  /** 添付のメタ。古い Hub では届かないので任意 */
   attachments?: ConsoleAttachmentMeta[];
 }
 
@@ -41,7 +32,7 @@ export type ConsoleAgendaChange = { id: string; updated_at: string } & (
   | { action: "clear" }
 );
 
-/** 確認事項の画面の1行 (Agenda.dc.html)。判断のカード (question_to_human) は含まない */
+/** 確認事項の画面の1行。判断のカード (question_to_human) は含まない */
 export interface ConsoleAgendaListItem {
   id: string;
   kind: string;
@@ -54,10 +45,6 @@ export interface ConsoleAgendaListItem {
   resolved_at: string | null;
   /** ref が tsk_… のときのタスクの題。引けなければ null */
   ref_title: string | null;
-  /** ref が con_… / utt_… のときの、その発言の原文。引けなければ null */
-  ref_text: string | null;
-  /** 会話のその発言へ送るための発言の id (con_…)。utt_… は元の Console の発言。無ければ null */
-  ref_message_id: string | null;
 }
 
 /** 確認事項の画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
@@ -253,7 +240,7 @@ export interface ConsoleAgentItem {
   updated_at: string;
 }
 
-/** Hub の providers の1件。Claude API の行の下に一段下げて並べる (Resources.dc.html) */
+/** Hub の providers の1件。Claude API の行の下に一段下げて並べる */
 export interface ConsoleProviderItem {
   id: string;
   name: string;
@@ -272,7 +259,7 @@ export interface ConsoleProviderItem {
   updated_at: string;
 }
 
-/** Hub の hosts の1件。active は Conductor の lease を除く active な lease の数 (ホストの空きに数えない) */
+/** Hub の hosts の1件。active は active な lease の数 (ホストの空きに数えない) */
 export interface ConsoleHostItem {
   id: string;
   name: string;
@@ -329,13 +316,12 @@ export interface ConsoleResourceEventItem extends ConsoleEventItem {
 
 /** agent(id) の中身。エージェント本体と active な lease・経過 (新しい順、上限50件) */
 export interface ConsoleAgentDetail {
-  guard_history?: { rule: GuardId; created_at: string }[];
   agent: ConsoleAgentItem;
   leases: ConsoleLeaseItem[];
   events: ConsoleResourceEventItem[];
 }
 
-/** host(id) の中身。ホスト本体と active な lease (Conductor のものを含む)・経過 (新しい順、上限50件) */
+/** host(id) の中身。ホスト本体と active な lease・経過 (新しい順、上限50件) */
 export interface ConsoleHostDetail {
   host: ConsoleHostItem;
   leases: ConsoleLeaseItem[];
@@ -369,22 +355,15 @@ export interface ConsoleEventItem {
   created_at: string;
 }
 
-/** CN-05 の読み取りをまとめた画面用のスナップショット。conversation と conductor は CN-18、projects / agents / pools は CN-23 で追加 */
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   agenda: ConsoleAgendaItem[];
-  /**
-   * FIX-59: 今回の判断の束で決めたもの (kind: question_to_human で status: done、
-   * resolved_at が open の question_to_human の最古の created_at 以降。resolved_at 順)。
-   * open が無ければ空。古い Hub では届かないので任意
-   */
+  /** 直近の回答済みの質問（最大20件）。最後の回答も訂正できる */
   decided_agenda?: ConsoleAgendaItem[];
   tasks: ConsoleTaskItem[];
   leases: ConsoleLeaseItem[];
   prs: ConsolePrItem[];
   events: ConsoleEventItem[];
-  conversation: ConsoleConversationItem[];
-  conductor: ConductorState | null;
   projects: ConsoleProjectItem[];
   pools: ConsolePoolItem[];
   /** エージェントとホスト (リソース画面)。古い Hub では届かない */
@@ -392,8 +371,6 @@ export interface ConsoleSnapshot {
   hosts?: ConsoleHostItem[];
   /** API 提供先 (リソース画面)。古い Hub では届かない */
   providers?: ConsoleProviderItem[];
-  /** Conductor を起こした回数 (イベント conductor.wake の route: submit)。古い Hub では届かない */
-  conductor_wakes?: ConductorWakeStats;
   /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
   memory_review_count?: number;
   /** 未完了の確認事項 (判断のカード以外) の件数。左の一覧の「確認事項」に出す。古い Hub では届かない */
@@ -465,9 +442,6 @@ export interface ConsoleOrganizerInfo {
   run_error?: string | null;
 }
 
-/** Console の起動・終了ボタン。結果は中継エージェントの返事として会話に出るので、頼めたかだけを返す */
-export type ConsoleConductorPowerResult = { ok: true; host: string } | { ok: false; error: string };
-
 /** 「いま整理する」(POST /v1/dreaming/run) の結果 */
 export interface ConsoleDreamingRunResult {
   ref: string;
@@ -525,30 +499,6 @@ export interface ConsoleMemoryReviewAnswer {
   selected_ids?: string[] | null;
 }
 
-export interface ConductorWakeStats {
-  /** 日本時間の今日 0 時からの回数 */
-  today: number;
-  /** 数え始めの時刻 (ISO) */
-  since: string;
-}
-
-/** 起こされるたびに Conductor が読み直す文脈の推定 (トークン) */
-export const CONDUCTOR_TOKENS_PER_WAKE = 420_000;
-
-/** 日本時間の今日 0 時 (ISO) */
-export function jstDayStart(now: Date): string {
-  const offset = 9 * 60 * 60_000;
-  const day = Math.floor((now.getTime() + offset) / 86_400_000) * 86_400_000;
-  return new Date(day - offset).toISOString();
-}
-
-/** Conductor の欄に出す1日の起こした回数と推定トークン */
-export function conductorWakeText(stats: ConductorWakeStats | undefined | null): string {
-  if (!stats) return "";
-  const man = Math.round((stats.today * CONDUCTOR_TOKENS_PER_WAKE) / 10_000);
-  return `今日の起こし ${stats.today} 回（推定 ${man.toLocaleString("ja-JP")} 万トークン）`;
-}
-
 /** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */
 export interface ConsoleFinishedTasksPage {
   tasks: ConsoleTaskItem[];
@@ -572,6 +522,7 @@ export interface ConsoleApiShape extends RunnerConsole {
   summary(): Promise<SummaryResponse>;
   agenda(): Promise<ConsoleAgendaItem[]>;
   /** 確認事項の画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
+  answerQuestion(id: string, updatedAt: string, answer: string | null): Promise<{ ok: true }>;
   changeAgenda(change: ConsoleAgendaChange): Promise<{ ok: true }>;
   agendaList(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage>;
   tasks(): Promise<ConsoleTaskItem[]>;
@@ -599,14 +550,6 @@ export interface ConsoleApiShape extends RunnerConsole {
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
-  /** 会話の before より古い発言を limit 件、古い順に返す */
-  conversationBefore(
-    before: ConsoleConversationCursor,
-    limit: number,
-  ): Promise<ConsoleConversationPage>;
-  postMessage(input: ConsoleMessageCreate): Promise<ConsoleMessage>;
-  /** CN-29: answer の取り消し。送った伝言を消し、agenda を open に戻す */
-  unanswer(ref: string): Promise<{ ok: boolean }>;
   /** FIX-58: プロジェクトの目印と表示名だけを変える。id と repo は変えない */
   updateProjectLabel(
     id: string,
@@ -652,6 +595,7 @@ export interface ConsoleApiShape extends RunnerConsole {
     host_id: string | null;
   }): Promise<ConsoleOrganizerSettingsResult>;
   /** 見直しに答える。選択肢で決まる直しは Hub がその場で行う */
+  markMemoryApplied(id: string): Promise<{ ok: boolean }>;
   answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer): Promise<{ ok: boolean }>;
   /** 記憶を開いて整理役に指示を出す */
   memoryInstruction(memoryId: string, text: string): Promise<{ ok: boolean }>;
@@ -660,9 +604,9 @@ export interface ConsoleApiShape extends RunnerConsole {
   /** 記憶を消す (PATCH /v1/memories/:id {status: "deleted"} と同じ) */
   deleteMemory(id: string): Promise<{ ok: boolean }>;
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
+  reopenTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;
+  completeHumanTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;
   cancelTask(id: string): Promise<{ ok: boolean }>;
   /** 成果物の画面: 人間向けの成果物を作った順の新しい順に1ページ返す */
   artifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage>;
-  /** Conductor の稼働ホストの中継エージェントに起動 (start) か終了 (stop) を頼む (POST /v1/console/conductor/power と同じ) */
-  conductorPower(action: "start" | "stop"): Promise<ConsoleConductorPowerResult>;
 }

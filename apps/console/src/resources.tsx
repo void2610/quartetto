@@ -5,7 +5,6 @@ import {
   type ConsoleLeaseItem,
   type ConsoleProviderItem,
   type ConsoleSnapshot,
-  isConductorStale,
   leaseOwner,
   routeHash,
 } from "@quartetto/core/pure/console";
@@ -20,7 +19,7 @@ import {
   useAgentSettings,
   useSettingsControls,
 } from "./resource-settings.js";
-import { isConductorLeaseOf, resourceCards, workingLeaseCount } from "./resource-status.js";
+import { resourceCards, workingLeaseCount } from "./resource-status.js";
 import { AddDevice } from "./runner-invite.js";
 import { PoolHeader } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
@@ -29,10 +28,6 @@ function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
   const def = agentDefinition(agent.kind);
   const timing = instructionTiming(agent.kind);
   const send = timing === "midway" ? "実行中も指示可能" : "追加指示は次のターンに渡します";
-  if (agent.kind === "conductor")
-    return ["タスクの割り当てと進捗管理", agent.abilities.includes("see:image") ? "画像対応" : null]
-      .filter((p) => p !== null)
-      .join(" · ");
   if (def?.profile?.session === "browser") {
     const control = hosts.find((h) => h.id === agent.config?.control_host);
     const where = control ? `${control.name} のブラウザから操作` : "ブラウザから操作";
@@ -44,7 +39,7 @@ function agentSub(agent: ConsoleAgentItem, hosts: ConsoleHostItem[]): string {
   return timing ? `${command} で起動 · ${send}` : `${command} で起動`;
 }
 
-function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string {
+function hostSub(host: ConsoleHostItem): string {
   const labels = host.labels ?? [];
   const parts: string[] = [];
   if (labels.includes("os:macos")) parts.push("macOS");
@@ -60,7 +55,6 @@ function hostSub(host: ConsoleHostItem, conductorHostId: string | null): string 
   }
   const desc = typeof host.config?.description === "string" ? host.config.description : null;
   if (desc) parts.push(desc);
-  else if (host.id === conductorHostId) parts.push("Conductor");
   if (host.start === "container") parts.push("タスクごとにコンテナを作成");
   return parts.reduce(
     (out, part) => (out === "" ? part : `${out}${out.endsWith("）") ? "· " : " · "}${part}`),
@@ -85,23 +79,9 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
   const hosts = hostControls.view;
   const pools = snapshot.pools ?? [];
   const hostById = new Map(hosts.map((h) => [h.id, h] as const));
-  const isConductorLease = (lease: ConsoleLeaseItem): boolean =>
-    isConductorLeaseOf(snapshot, lease);
   const activeLeases = snapshot.leases.filter((l) => l.status === "active");
   const connected = hosts.filter((h) => h.enabled && h.connected === true).length;
   const working = workingLeaseCount(snapshot);
-  const conductorAgent = agents.find((a) => a.kind === "conductor");
-  const conductorHostId =
-    conductorAgent?.fit_host_ids[0] ??
-    (typeof conductorAgent?.config?.relay_host === "string"
-      ? conductorAgent.config.relay_host
-      : null);
-  const conductorRunning =
-    snapshot.conductor !== null &&
-    snapshot.conductor !== undefined &&
-    !snapshot.conductor.stopped_by_human_at &&
-    !isConductorStale(snapshot.conductor, now);
-
   const cards = resourceCards(agents, providers, pools);
   const agentRow = (agent: ConsoleAgentItem) => {
     const workingHostIds = new Set(
@@ -109,8 +89,6 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
         .filter((l) => l.agent_id === agent.id && l.host_id)
         .map((l) => l.host_id as string),
     );
-    if (agent.kind === "conductor" && conductorRunning && conductorHostId)
-      workingHostIds.add(conductorHostId);
     return (
       <div key={agent.id} className="res-agent-wrap">
         <div className={agent.enabled ? "res-agent" : "res-agent res-dim"} data-agent={agent.id}>
@@ -141,45 +119,24 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
             ) : null}
           </div>
           <div className="res-side">
-            {agent.kind === "conductor" ? (
-              conductorRunning ? (
-                <span className="chip chip-green">
-                  <span className="dot" />
-                  動作中
-                </span>
-              ) : snapshot.conductor?.stopped_by_human_at ? (
-                <span className="chip chip-gray">
-                  <span className="dot" />
-                  終了中
-                </span>
-              ) : (
-                <span className="chip chip-amber">
-                  <span className="dot" />
-                  停止中
-                </span>
-              )
+            {!agent.enabled ? (
+              <span className="chip chip-gray">
+                <span className="dot" />
+                無効
+              </span>
             ) : (
-              <>
-                {!agent.enabled ? (
-                  <span className="chip chip-gray">
-                    <span className="dot" />
-                    無効
-                  </span>
-                ) : (
-                  <span className="res-count">
-                    {agent.active === 0 && agent.max_concurrency === null
-                      ? "実行中のタスクはありません"
-                      : `${agent.active} / ${agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}`}
-                  </span>
-                )}
-                <SettingsMenu
-                  name={agent.name}
-                  enabled={agent.enabled}
-                  max={agent.max_concurrency}
-                  controls={agentControls.controlsFor(agent)}
-                />
-              </>
+              <span className="res-count">
+                {agent.active === 0 && agent.max_concurrency === null
+                  ? "実行中のタスクはありません"
+                  : `${agent.active} / ${agent.max_concurrency === null ? "上限なし" : agent.max_concurrency}`}
+              </span>
             )}
+            <SettingsMenu
+              name={agent.name}
+              enabled={agent.enabled}
+              max={agent.max_concurrency}
+              controls={agentControls.controlsFor(agent)}
+            />
           </div>
         </div>
         {usesApiProvider(agent.kind) ? providers.map(providerRow) : null}
@@ -223,7 +180,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
   );
 
   const hostCard = (host: ConsoleHostItem) => {
-    const leases = activeLeases.filter((l) => l.host_id === host.id && !isConductorLease(l));
+    const leases = activeLeases.filter((l) => l.host_id === host.id);
     const menuItems: CtxMenuItem[] = [
       {
         label: "詳細を開く",
@@ -264,7 +221,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
               <div className="res-name">
                 <a href={routeHash({ kind: "host", hostId: host.id })}>{host.name}</a>
               </div>
-              <div className="res-sub">{hostSub(host, conductorHostId)}</div>
+              <div className="res-sub">{hostSub(host)}</div>
             </div>
             {!host.enabled ? (
               <span className="chip chip-gray">

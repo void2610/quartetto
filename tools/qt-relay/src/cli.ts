@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-// qt-relay (6.13, RL-03)。Conductor のコンテナで ssh の ProxyCommand として使う。
+// qt-relay (6.13, RL-03)。ssh の ProxyCommand として使う。
 // 使い方: qt-relay connect <host>
 // 共通設定と QT_HUB_TOKEN_FILE (FIX-32)、QT_HUB_TOKEN、HUB_TOKEN を扱う。
 // 標準出力は SSH のバイト列そのものなので、診断は全て標準エラーへ書く。

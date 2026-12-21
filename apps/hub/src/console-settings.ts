@@ -100,7 +100,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     const result = await db
       .prepare(
         `INSERT INTO primary_agent (singleton,agent_id)
-       SELECT 1,id FROM agents WHERE id = ? AND kind <> 'conductor' AND enabled = 1
+       SELECT 1,id FROM agents WHERE id = ? AND enabled = 1
        ON CONFLICT(singleton) DO UPDATE SET agent_id = excluded.agent_id`,
       )
       .bind(id)

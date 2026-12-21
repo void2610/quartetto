@@ -1,12 +1,14 @@
 # Hub への登録の値
 
-Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わない。書き込みでは値をすべて明示させ、欠けていれば 400 `validation_failed` で断る。メッセージと `details`（`issues` または `missing`）に欠けた項目の名前を載せる。「無し」は `null` や `[]` で明示する。読む側（アダプター・mod）も、値が無いときに補わず誤りとして扱う。
+登録の入口は [管理端末の CLI](self-hosting.md#端末の登録)、Console、管理用の API。MCP で管理する場合は [Console 全体の権限](mcp-events.md#console-全体の操作) が別途必要になる。通常の起動依頼には、登録済みのリソースを使う。
 
-型の本体は `packages/core/src/schemas.ts`（zod）と `packages/core/src/pure/json-schemas.ts`（道具の引数）、エージェントの config の鍵は `packages/core/src/pure/worker.ts` の `WORKER_CONFIG_KEYS`。
+以下では Hub の登録 API が受け取る値を示す。書き込みでは値をすべて明示させ、欠けていれば 400 `validation_failed` で断る。メッセージと `details`（`issues` または `missing`）に欠けた項目の名前を載せる。「無し」は `null` や `[]` で明示する。読む側（Runner や Mod のアダプター）も、値が無いときに補わず誤りとして扱う。
+
+型の本体は `packages/core/src/schemas.ts`（zod）、エージェントの config の鍵は `packages/core/src/pure/worker.ts` の `WORKER_CONFIG_KEYS`。
 
 ## projects
 
-`PUT /v1/projects/:id`（`qt_project_put`）は行をまるごと置き換える。`POST /v1/projects` は status を `active` で作る（新規登録の意味そのもの）。
+`PUT /v1/projects/:id`は行をまるごと置き換える。`POST /v1/projects` は status を `active` で作る（新規登録の意味そのもの）。
 
 | 項目 | 必須 | 「無し」の書き方 |
 |---|---|---|
@@ -27,17 +29,17 @@ Hub を呼ぶのは AI だけなので、Hub は動きを変える値を補わ�
 
 ## agents・hosts・providers
 
-Worker のもとはエージェントと台の2つで、組の行は持たない（[agents-hosts.md](agents-hosts.md)）。どれも行をまるごと置き換え、項目はすべて必須（「無し」は `null` や `[]`）。
+[AI とホスト](agents-hosts.md) は個別に登録し、組み合わせは Hub が計算する。`agents` は Worker に使う AI の実行設定を持つ。外から接続する対話エージェントの一覧はここに登録しない。どれも行をまるごと置き換え、項目はすべて必須（「無し」は `null` や `[]`）。
 
-- `PUT /v1/agents/:id`（`qt_agent_put`）: `kind`・`name`・`pool_id`・`needs`（台に要るラベル）・`abilities`（できること）・`max_concurrency`・`config`・`enabled`・`sort_order`（優先の順。小さいほど先）。エージェントを1つ足すのはこの1行だけで、組める台は `needs` と台の `labels` の計算で決まる。Codex は `kind: codex`・`needs: ["tool:codex"]`・`abilities: ["coding"]`・`config: {cli_path, model}`（`model` が `null` なら既定のモデル）。
-- `PUT /v1/hosts/:id`（`qt_host_put`）: `name`・`start`（`relay` / `container`）・`max_concurrency`・`one_lease_per_project`・`access_policy`・`config`・`enabled`・`sort_order`。`labels` は台の報告が書くので受けない。
-- `PUT /v1/providers/:id`（`qt_provider_put`）: Claude API エージェントの下の API 提供先。`name`・`pool_id`・`base_url`（`null` は Anthropic 本体。あれば `model` 必須）・`auth_env`・`api_key_file`（鍵のファイルの名前。値は台の `~/.config/quartetto/providers/` に置く）・`model`・`max_concurrency`・`enabled`・`sort_order`。提供先を1つ足すのは鍵のファイルとこの1行だけ。
+- `PUT /v1/agents/:id`: `kind`・`name`・`pool_id`・`needs`（台に要るラベル）・`abilities`（できること）・`max_concurrency`・`config`・`enabled`・`sort_order`（優先の順。小さいほど先）。エージェントを1つ足すのはこの1行だけで、組める台は `needs` と台の `labels` の計算で決まる。Codex は `kind: codex`・`needs: ["tool:codex"]`・`abilities: ["coding"]`・`config: {cli_path, model}`（`model` が `null` なら既定のモデル）。
+- `PUT /v1/hosts/:id`: `name`・`start`（`relay` / `container`）・`max_concurrency`・`one_lease_per_project`・`access_policy`・`config`・`enabled`・`sort_order`。`labels` は台の報告が書くので受けない。
+- `PUT /v1/providers/:id`: Claude API エージェントの下の API 提供先。`name`・`pool_id`・`base_url`（`null` は Anthropic 本体。あれば `model` 必須）・`auth_env`・`api_key_file`（鍵のファイルの名前。値は台の `~/.config/quartetto/providers/` に置く）・`model`・`max_concurrency`・`enabled`・`sort_order`。提供先を1つ足すのは鍵のファイルとこの1行だけ。
 
 `config` の必須の鍵は kind ごとに [agents-hosts.md](agents-hosts.md) の表のとおり。台の `config` は `relay` なら `ssh_host`・`platform`・`repo_root`、`container` なら `environment_id`。SSH の準備（証明書の principal・known_hosts）に使う `ssh_user`・`ssh_host_key` も台の行から引く。
 
 ## pools
 
-`PUT /v1/pools/:id`（`qt_pool_put`）は、新しく作る pool では `capacity`（上限なしは `null`）・`paused_until`（止めていなければ `null`）・`description` が必須。既にある pool では渡した項目だけを変える。使用量の報告（監視プロセス）が `usage` と `paused_until` だけを書き、容量の設定を上書きしないため。`usage` は測った値で、作るときに無ければ未計測（`null`）。道具の `qt_pool_put` では `capacity`・`paused_until`・`description` を毎回渡す。
+`PUT /v1/pools/:id`は、新しく作る pool では `capacity`（上限なしは `null`）・`paused_until`（止めていなければ `null`）・`description` が必須。既にある pool では渡した項目だけを変える。使用量の報告（監視プロセス）が `usage` と `paused_until` だけを書き、容量の設定を上書きしないため。`usage` は測った値で、作るときに無ければ未計測（`null`）。道具の `qt_pool_put` では `capacity`・`paused_until`・`description` を毎回渡す。
 
 ## memories
 

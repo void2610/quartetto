@@ -8,7 +8,6 @@ export * from "./deploy.js";
 export * from "./dreaming.js";
 export * from "./worker.js";
 export * from "./ids.js";
-export * from "./json-schemas.js";
 export * from "./labels.js";
 export * from "./project-order.js";
 export * from "./relay.js";

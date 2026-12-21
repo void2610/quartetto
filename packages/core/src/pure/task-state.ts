@@ -1,4 +1,4 @@
-// タスクの状態は Conductor が手で付けず、出来事を古い順にたどって Hub が決める (docs/design/task-state.md)
+// タスクの状態は 出来事を古い順にたどって Hub が決める (docs/design/task-state.md)
 import { isHumanDoneArtifact } from "./deliverable.js";
 import { DEPLOY_SURFACE_NAMES, type DeploySurface, isDeploySurface } from "./deploy.js";
 
@@ -84,7 +84,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
     gated = true;
     return "interrupted";
   };
-  // 人間の言った症状のうち取り下げていないもの。残るうちは、Conductor の受け取りまで完了・レビューに移さない
+  // 人間の言った症状のうち取り下げていないもの。残るうちは、依頼元の受け取りまで完了・レビューに移さない
   const openSymptoms = new Set<string>();
   let accepted = false;
   // 受け取りを待って進行中に留めたとき、受け取ったら移る先

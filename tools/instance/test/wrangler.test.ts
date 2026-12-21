@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import type { Instance } from "../src/config.js";
-import { localService, temporary, workerConfig } from "../src/wrangler.js";
+import { localMcpGrant, localService, temporary, workerConfig } from "../src/wrangler.js";
 it("別の接続設定で起動したローカルの Hub が同じ名前で見つからない", () => {
   const env = { HOME: "/home/test" };
   const name = localService(env, "hub");
@@ -65,4 +66,32 @@ it("失敗しても一時ファイルを消し、先にあるファイルは触�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("ローカルの MCP 鍵は1時間・1プロジェクトに限定し、秘密の値を Wrangler へ渡さない", () => {
+  expect(() => localMcpGrant("x\nHUB_TOKEN=bad")).toThrow("--mcp-project");
+  const { vars, token } = localMcpGrant("game", 0);
+  expect(token).toMatch(/^[a-zA-Z0-9_-]{43}$/);
+  expect(vars).not.toContain(token);
+  expect(localMcpGrant("game", 0).token).not.toBe(token);
+  const entry = (key: string) =>
+    JSON.parse(
+      vars
+        .split("\n")
+        .find((line) => line.startsWith(`${key}=`))
+        ?.split("'")[1] ?? "[]",
+    )[0];
+  const principal = entry("MCP_EVENTS_CLIENTS");
+  expect(principal).toMatchObject({
+    projects: ["game"],
+    expires_at: "1970-01-01T01:00:00.000Z",
+    token_sha256: createHash("sha256").update(token).digest("hex"),
+  });
+  expect(principal.console_tools).toBeUndefined();
+  expect(principal.wake_webhook).toBeUndefined();
+  expect(entry("EXTERNAL_START_CLIENTS")).toMatchObject({
+    id: principal.start_client_id,
+    projects: ["game"],
+    expires_at: principal.expires_at,
+  });
 });

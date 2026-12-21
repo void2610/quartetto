@@ -1,7 +1,6 @@
 import { beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
-import { hasHumanOrigin } from "../src/worker-admission.js";
 import { env } from "./runner-fixture.js";
 
 const readKey = "r".repeat(43);
@@ -103,7 +102,6 @@ it("creates one canonical open task across concurrent retries and never forges h
     .bind(task?.task_id)
     .first<{ data: string; notes: string; status: string; parent_id: string | null }>();
   expect(row).toMatchObject({ data: "{}", notes: "", status: "open", parent_id: null });
-  expect(await hasHumanOrigin(env.DB, "game", { data: {} })).toBe(false);
   expect((await tool("create_task", { ...request, title: "Another input" })).error?.code).toBe(
     -32009,
   );

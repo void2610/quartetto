@@ -1,5 +1,3 @@
-// ConsoleInbox: Console の伝言を Conductor へ即時に渡す Durable Object (CN-12)。
-// RelayHub と同じく DurableObject 基底クラスは継承しない (vitest で解決できないため)。
 import { PING_MESSAGE, PONG_MESSAGE, notifySockets, waitOnSocket } from "./console-inbox-core.js";
 import type { Env } from "./env.js";
 
@@ -33,9 +31,8 @@ export class ConsoleInbox {
     const url = new URL(request.url);
     const parts = url.pathname.split("/").filter(Boolean);
     const action = parts[parts.length - 1];
-    if ((action === "notify" || action === "notify-view") && request.method === "POST") {
-      const sockets =
-        action === "notify-view" ? this.ctx.getWebSockets("view") : this.ctx.getWebSockets();
+    if (action === "notify" && request.method === "POST") {
+      const sockets = this.ctx.getWebSockets();
       return Response.json({ ok: true, woke: notifySockets(sockets) });
     }
     if (action === "socket" && request.method === "GET") {
@@ -44,7 +41,7 @@ export class ConsoleInbox {
       }
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-      this.ctx.acceptWebSocket(server, url.searchParams.has("view") ? ["view"] : []);
+      this.ctx.acceptWebSocket(server);
       return new Response(null, { status: 101, webSocket: client });
     }
     return Response.json(
@@ -66,61 +63,41 @@ export class ConsoleInbox {
   }
 }
 
-// 進捗の変更だけで Conductor の受信処理まで起こさない。
 export async function notifyConsoleView(env: Pick<Env, "CONSOLE_INBOX">) {
   if (!env.CONSOLE_INBOX) return;
   await consoleInboxStub(env)
-    .fetch(new Request("https://console-inbox/notify-view", { method: "POST" }))
+    .fetch(new Request("https://console-inbox/notify", { method: "POST" }))
     .catch(() => undefined);
 }
 
 /** ConsoleInbox の stub への薄いクライアント。routes と ConsoleApi が使う */
 export interface ConsoleInboxClient {
   notify(): Promise<void>;
-  wait(timeoutMs: number, audience?: "view"): Promise<boolean>;
-  /** Conductor の長命の接続を DO へ渡す。閉じるのは Conductor 側の都合だけ */
-  socket(): Promise<Response>;
+  wait(timeoutMs: number): Promise<boolean>;
 }
 
-type Channel = "conductor" | "notifications";
-export function consoleInboxStub(
-  env: Pick<Env, "CONSOLE_INBOX">,
-  channel: Channel = "conductor",
-): DurableObjectStub {
+export function consoleInboxStub(env: Pick<Env, "CONSOLE_INBOX">): DurableObjectStub {
   if (!env.CONSOLE_INBOX) throw new Error("CONSOLE_INBOX is not configured");
-  return env.CONSOLE_INBOX.getByName(channel);
+  return env.CONSOLE_INBOX.getByName("resources");
 }
 
-export function consoleInboxClient(
-  env: Pick<Env, "CONSOLE_INBOX">,
-  channel: Channel = "conductor",
-): ConsoleInboxClient {
+export function consoleInboxClient(env: Pick<Env, "CONSOLE_INBOX">): ConsoleInboxClient {
   return {
     async notify() {
-      const res = await consoleInboxStub(env, channel).fetch(
+      const res = await consoleInboxStub(env).fetch(
         new Request("https://console-inbox/notify", { method: "POST" }),
       );
       if (!res.ok) throw new Error(`ConsoleInbox notify failed: ${res.status}`);
     },
-    async wait(timeoutMs: number, audience?: "view") {
+    async wait(timeoutMs: number) {
       if (timeoutMs <= 0) return false;
-      const res = await consoleInboxStub(env, channel).fetch(
-        new Request(
-          audience === "view"
-            ? "https://console-inbox/socket?view"
-            : "https://console-inbox/socket",
-          { headers: { Upgrade: "websocket" } },
-        ),
+      const res = await consoleInboxStub(env).fetch(
+        new Request("https://console-inbox/socket", { headers: { Upgrade: "websocket" } }),
       );
       const ws = res.webSocket;
       if (!ws) throw new Error(`ConsoleInbox socket failed: ${res.status}`);
       ws.accept();
       return waitOnSocket(ws, timeoutMs);
-    },
-    async socket() {
-      return consoleInboxStub(env, channel).fetch(
-        new Request("https://console-inbox/socket", { headers: { Upgrade: "websocket" } }),
-      );
     },
   };
 }

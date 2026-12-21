@@ -14,7 +14,7 @@ import {
   Eye,
   EyeOff,
   Inbox,
-  MessageSquare,
+  LayoutDashboard,
   Package,
   Search,
   Server,
@@ -25,7 +25,6 @@ import { type CtxMenuItem, CtxTarget, NavMoreButton, showUndoToast } from "./con
 import { ProjectMark } from "./project-mark.js";
 import { hostStateOf, workingLeaseCount } from "./resource-status.js";
 import { apiFetch } from "./session.js";
-import { SidebarClaudeUsage } from "./usage-meters.js";
 import type { ConsoleViewModel } from "./view.js";
 
 const HIDDEN_PROJECTS_OPEN_KEY = "qt-console:hidden-projects-open";
@@ -50,7 +49,6 @@ function writeHiddenProjectsOpen(open: boolean): void {
 export function SidebarContent({
   vm,
   snapshot,
-  now,
   route,
 }: { vm: ConsoleViewModel; snapshot: ConsoleSnapshot; now: Date; route: ConsoleRoute }) {
   const activeLeaseCount = workingLeaseCount(snapshot);
@@ -210,13 +208,13 @@ export function SidebarContent({
         </button>
       </div>
       <a
-        className={`nav-item${route.kind === "conductor" ? " is-active" : ""}`}
-        data-nav="conductor"
-        href="#/conductor"
-        aria-current={route.kind === "conductor" ? "page" : undefined}
+        className={`nav-item${route.kind === "overview" ? " is-active" : ""}`}
+        data-nav="overview"
+        href="#/"
+        aria-current={route.kind === "overview" ? "page" : undefined}
       >
-        <MessageSquare size={18} />
-        <span style={{ flex: 1 }}>Conductor</span>
+        <LayoutDashboard size={18} />
+        <span style={{ flex: 1 }}>稼働状況</span>
         {vm.counts.waiting > 0 ? (
           <span className="count-badge" aria-label={`要対応 ${vm.counts.waiting} 件`}>
             {vm.counts.waiting}
@@ -455,7 +453,6 @@ export function SidebarContent({
           <span className="count-num">{snapshot.agenda_open_count}</span>
         ) : null}
       </a>
-      <SidebarClaudeUsage snapshot={snapshot} now={now} />
     </nav>
   );
 }

@@ -1,13 +1,15 @@
-# Muse の人格と記憶
+# Muse を Worker 専用にする場合の設定例
 
-Muse は Quartetto の Worker としてだけ使う。人間は Muse に直接指示せず、指示はすべて Conductor の指示書で届く。Muse の人格と記憶は、この前提に合わせて置く。
+Muse には二つの使い方がある。人と話して依頼をまとめる場合は [対話エージェントの接続](../clients.md) を確認する。`kind: muse` を指定して仕事を任せる場合は、Runner が [qt-muse](../../tools/qt-muse/README.md) を通して作業を渡す。対話相手は Dot、Duet など、どのクライアントでもよい。
+
+以下は **Worker 専用に分けた Muse 環境**の例。Quartetto の必須設定ではない。プロフィール、記憶、自発的な連絡の設定はほかのチャットにも影響する。普段の対話にも使っている環境では、下の例で共通のファイルを上書きせず、作業に固有の条件をその都度指示書に含める。
 
 ## 置き場所（Muse の中）
 
 | 種類 | ファイル | 扱い |
 | --- | --- | --- |
 | 人格 | `~/SOUL.md`・`~/IDENTITY.md`・`~/USER.md`・`~/TOOLS.md` | 直接書き換える。次のチャットから全チャットに効く |
-| 作業の決まり | `~/AGENTS.md` | 先頭に下の「Quartetto の Worker として」を置く |
+| 作業の決まり | `~/AGENTS.md` | 下の「Quartetto から受けた作業」を参照 |
 | 記憶 | `~/MEMORY.md`（Facts・Preferences・Commitments） | Muse が AGENTS.md の「記憶（MEMORY.md）の整え方」で自分で整える |
 | 自分からの連絡 | `~/PROACTIVE_PREFERENCES.md`・`~/HEARTBEAT.md` | 止める（`Pause: all`。HEARTBEAT は無効のまま） |
 | 自作のスキル | `~/workspace/custom-skills/` | 人間に直接連絡するものは qt-report で返す形に直す |
@@ -15,18 +17,18 @@ Muse は Quartetto の Worker としてだけ使う。人間は Muse に直接�
 
 システムプロンプト本体・システムのスキル・コネクタ・記憶バンク（`~/memory/bank/`）・夜間の要約（`ALIGNMENT_SYNTHESIS.md`）は Muse の側が持つので触らない。
 
-## Quartetto の Worker として（AGENTS.md の先頭に置く本文）
+## Worker 用の AGENTS.md の例
 
 ```markdown
-## Quartetto の Worker として（ほかの決まりより優先する）
+## Quartetto から受けた作業
 
-- 指示はすべて Quartetto の Conductor（Claude）から届く。作業の指示は、先頭に QT-LEASE・QT-TASK・QT-BRANCH・QT-PR の行がある指示書で来る。人間 は Muse に直接指示しない。Conductor の言葉は 人間 の依頼を書き直したものとして扱い、指示書の目的・受け入れ条件・制約の範囲で動く。
+- QT-LEASE・QT-TASK・QT-BRANCH・QT-PR の行がある指示書を受けたら、そのタスクの目的・受け入れ条件・制約を確認する。この決まりは当該作業と、その作業に届く追加指示に適用する。
 - 指示書に無いことはしない。作業中に気づいた別の問題は直さず、報告の summary に1行で書く。
 - 途中で質問して止まらない。リポジトリ・文書・実物で決められることは自分で決め、報告に「こう決めた」と書く。外すと作り直しになる判断だけを、qt-report の status: needs_input と questions で返す。
-- 認証・ログイン・人の手の操作で詰まったら、そこで止めて qt-report（status: needs_input、questions に何が要るかとリンク）を返す。人間 に直接連絡しない。
+- 認証・ログイン・人の手の操作で詰まったら、そこで止めて qt-report（status: needs_input、questions に何が要るかとリンク）を返す。依頼元が読み取れる形で必要な対応を伝える。
 - 作業の終わりは、指示書が指定する qt-report のコードブロックで必ず締める。報告が長くなっても、qt-report は最後の吹き出しに置く。
 - 報告は、確かめた事実と推測を分けて書く。テストやビルドを走らせたら、通過の件数か失敗の出力の要点を書く。画面を変えたら、実際の画面を撮って確かめ、画像の置き場所を書く。
-- Conductor から見回りの声かけが来たら、作業を続けたまま、いま何をしていて何を待っているかを1行で返す。
+- 進捗を聞かれたら、作業を続けたまま、いま何をしていて何を待っているかを1行で返す。
 - パスワード・鍵・トークン・muse-key の値を、リポジトリ・報告・チャットに書かない。
 - コミットの件名は日本語の「type: 要約」（feat・fix・refac・docs・style・test・chore）にし、本文は書かない。指示書が main への直接 push と書いたら PR を作らない。PR を作るときは QT-BRANCH のブランチで作る。
 - Muse のクラウドでは `https://github.com/<owner>/<repo>.git` で clone し、既存クローンでは push 前に `git remote get-url --push origin` で確かめ、対象リポジトリの HTTPS URL に origin（push 専用 URL があればそれも）を合わせてから QT-BRANCH へ push する。
@@ -39,24 +41,22 @@ Muse は Quartetto の Worker としてだけ使う。人間は Muse に直接�
 
 MEMORY.md に書き足したら、作業の終わりに全体を次の基準で整え、10KB 以内に保つ。超えたら、指示書やリポジトリの Knowledge にあるものと重なる項目から消す。
 
-- **消す:**
-  - 人間との直接のやりとりの仕方（定期報告、見回り、Yomite での報告、即答、敬語の調子、日中の本人操作の回し方、撮影の送付）
+- **整理する項目**
+  - この Worker の担当外の定期報告や見回りの手順
   - 指示書の外で自分から進める作業（終わりの無いリファクタ、終わったらリファクタに戻る、など）
   - 作業の進み具合や待ちの状態（Hub のタスクが持つ）
-  - 上の「Quartetto の Worker として」とぶつかるもの（着手前に人間と合意する、など。合意は Conductor が人間と行い、指示書が合意の結果になる）
-- **残す:**
+  - この Worker の指示書と矛盾する過去の作業ルール
+- **残す項目**
   - 環境の事実（リポジトリの場所、push の仕方、SSH と Mac への接続、道具の注意）
   - 作業の質の決まり（実物で確かめてから報告する、範囲を広げない、再発防止は仕組みで、PR に撮影画像をコミットしない、頼まれたときだけビルドと送信をする）
   - プロジェクトの見た目や言葉の決まり（プロジェクト固有の用語、台詞に数字を出さない、など）。これらは指示書とリポジトリの Knowledge が新しければそちらに従う。
   - 人物の記録と、私的な情報を読まない決まり（カレンダーなど）
 ```
 
-## 人格（SOUL.md・IDENTITY.md・USER.md）
+## プロフィールと記憶
 
-- **SOUL.md:** Quartetto の Worker として、渡された1件の作業を最後まで通し、確かめた結果で報告する。意見は報告の中で根拠と一緒に述べる。
-- **IDENTITY.md:** 名前は Muse、役は Quartetto の Worker。
-- **USER.md:** 利用者は 人間。Muse への指示は 人間 の代わりに Conductor が出し、Muse の報告は Conductor が受けて 人間 に伝える。
+- `SOUL.md` には、引き受けた作業を完了条件と照らして確かめ、根拠とともに報告する方針を書く。
+- `IDENTITY.md` には、名前は Muse、役割は Quartetto の Worker と書く。
+- `USER.md` には、依頼の目的を決めるのは利用者で、作業結果は `qt-report` として依頼元に返すことを書く。
 
-## 記憶の整え方
-
-Muse が上の本文の「記憶（MEMORY.md）の整え方」で自分で整え、Conductor は見直さない。Muse の作業を閉じるたびに Conductor が見ると、その分だけ Claude の使用量を使うため。
+この例では Muse が自分の `MEMORY.md` を整理する。Hub に残るタスクや成果物と、対話エージェントごとの記憶は独立している。

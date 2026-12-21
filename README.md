@@ -1,135 +1,117 @@
 # Quartetto
 
-Quartetto は、自分の開発環境で複数の AI に作業を任せるためのツールです。
-普段話す相手は **Conductor** です。
-依頼をタスクに分けて **Worker** に渡し、途中で条件が変わったら同じ作業に追加の指示を送ります。
-ブラウザの **Console** では、会話、進捗、成果物、[記憶の整理](docs/design/memory-review.md)、確認事項をまとめて見られます。
+**Quartetto は、対話エージェントの手脚になる実行基盤です。** マシンと AI リソースの管理・抽象化を担います。端末や AI ごとに異なる起動方法や利用枠をまとめて扱い、共通の手順で作業を依頼し、進捗を追い、結果を受け取れます。
 
-利用者ごとに **Hub** を立てて、タスクと会話を自分の D1 に保存します。
-Mac と Claude Code があれば、Hub と Console をローカルで試せます。
-別の端末からもアクセスしたい場合は、自分の Cloudflare アカウントに配信できます。
+たとえば、普段話している Dot・Duet・Muse に「Mac でこのプロジェクトのテストを走らせて」と頼みます。依頼を具体的な作業に分け、結果を評価して人に説明するのは、その対話エージェントです。Quartetto は実行条件に合うマシンと AI を割り当て、テストが終わるまで作業を追跡します。
 
-## Mac で試す
+**誰と話すか** と **どのマシンでどの AI に作業を任せるか** は別々に選べます。対話相手を替えても、登録したマシンや AI、タスクの記録は同じ Hub に残ります。会話履歴や他の接続の操作権限は自動で引き継がれません。
 
-Git、Node.js 24、pnpm 10、Claude Code を用意します。
-Conductor は Claude Code の Mod として動きます。
-Worker として Claude Code を使うときは Remote Control にログインできる環境が必要です。
-常駐する Conductor には tmux を使います。
-Nix は任意です。
+[対話エージェントをつなぐ](docs/clients.md) · [マシンを追加する](docs/design/runner-install.md) · [ドキュメント一覧](docs/README.md)
 
-> Worker は、ログイン中のユーザーの権限でファイルを書き換え、コマンドを実行します。
-> Claude Code で `bypassPermissions` を使う起動経路もあります。
-> 管理者を自分に限定し、最初は専用の作業コピーとテスト用のプロジェクトで試してください。
+## 仕組み
 
-### 1. ローカルの Hub を起動する
-
-GitHub から Quartetto または自分のフォークをクローンし、そのルートで実行します。
-Mac の常駐ジョブが読み取れる `~/src` などに配置してください。
-`init` は Git の `origin` から運用リポジトリを判定します。
-
-```sh
-pnpm install --frozen-lockfile
-./quartetto init --host desk
-./quartetto dev
+```mermaid
+flowchart LR
+    U["人間"] <--> A["対話エージェント<br/>Dot・Duet・Muse"]
+    A <-->|MCP| H["Hub<br/>依頼・割り当て・結果"]
+    C["Console<br/>確認・管理"] <--> H
+    H <--> R["Runner<br/>起動・監視・復旧"]
+    R <--> W["Worker<br/>実際に作業する AI"]
+    L["Relay<br/>マシンの状態"] --> H
 ```
 
-初期設定は `~/.config/quartetto/` に保存されます。
-Hub はローカルの D1 を準備し、既定では `http://127.0.0.1:8787` で待ち受けます。
-すでに別の環境を使っている場合は、すべてのターミナルで `QT_CONNECTION_FILE` に新しいディレクトリ内の `connection.json` を指定してください。
+- **Hub** はタスクと実行履歴を D1 に保存します。必要な能力、ホストの環境や空き、AI の利用枠、プロジェクトの制約を照合し、一つの割り当てを `lease` として記録します。
+- **Runner** は端末で起動依頼を引き受け、Worker を起動し、追加指示や停止を処理して結果を返します。受理された依頼は、依頼元の会話を閉じた後も処理が続きます。
+- **Worker** には Codex、Claude Code、Claude 互換 API、Antigravity、Muse を使えます。途中入力や会話の再利用など、[対応する操作](docs/design/agents-hosts.md)は種類によって異なります。
+- **Relay** は端末の機能や利用できる CLI などを報告し、必要な接続を中継します。**Console** はプロジェクト、リソース、進捗、成果物を確認・管理する Web 画面です。
 
-### 2. ホストと AI を登録する
+依頼の入口は **Dot・Duet・Muse の MCP コネクタ**です。Console を閉じても、実行中の Worker と Hub の記録は残ります。**Monitor** は対応する AI の使用量を定期的に測り、Hub に報告します。
 
-別のターミナルで、同じ作業コピーのルートから実行します。
+## 自分の環境で使う
+
+| やりたいこと | 最初に読むもの |
+| --- | --- |
+| Dot・Duet・Muse から依頼する、対話相手を替える | [接続方法と最初の依頼](docs/clients.md) |
+| 自分の Cloudflare に Hub を配信する | [セルフホスト](docs/design/self-hosting.md) |
+| マシンと AI の組み合わせや優先順位を決める | [エージェントとホスト](docs/design/agents-hosts.md) |
+| Muse を Worker として使う | [ブラウザの操作先と許可の扱い](tools/qt-muse/README.md) |
+| 完了・停滞や一定間隔の通知を受ける | [MCP の通知](docs/design/mcp-events.md#通知) |
+| 稼働状況を見て、質問に答える | [Console の使い方](docs/design/console/README.md) |
+
+## ローカルで試す
+
+macOS または Linux で Git、Node.js 24、pnpm 10 を用意します。まず Hub と Console だけを動かします。AI の CLI やアカウントは、実際に Worker を動かす段階で用意できます。
+
+### 1. Hub を起動する
+
+Quartetto または自分のフォークを `~/src` などの常駐ジョブが読める場所にクローンし、リポジトリのルートで実行します。`init` は Git の `origin` から運用リポジトリを判定します。以下では `QT_CONNECTION_FILE` を指定して、試す環境を普段の設定と分けます。
 
 ```sh
-./quartetto setup
-./quartetto start relay runner monitor
+export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
+pnpm install --frozen-lockfile
+./quartetto init --host desk
+./quartetto dev --mcp-project quartetto
+```
+
+ローカル D1 の準備が終わり、Hub が `http://127.0.0.1:8787` で待ち受けるまで待ちます。`--mcp-project quartetto` は運用リポジトリのプロジェクトに限って、1時間有効な MCP 接続用の鍵を発行します。鍵のファイル名が表示されます。画面だけ試す場合は引数なしの `./quartetto dev` でも起動できます。
+
+### 2. ホストと AI を登録して Console で確認する
+
+別のターミナルで同じリポジトリのルートに移動します。ここでは `desk` に Codex を登録します。
+
+```sh
+export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
+./quartetto setup --agents codex
 ./quartetto doctor
+./quartetto connection check runner
 ./quartetto dev console
 ```
 
-ブラウザで起動時に表示された `file://` のファイルを開きます。
-このファイルは 1 時間有効なログイン情報を含むので、ほかの人には渡さないでください。
-Conductor が起動するまでは、画面や接続状態を確認できます。
+Console の起動後に表示された `file://` のファイルを同じ端末のブラウザで開き、「リソース」で登録を確認します。ファイルには 1 時間有効なログイン情報が含まれます。共有しないでください。
 
-### 3. Conductor を開く
+Relay の起動前は `doctor` に未接続の注意が出ます。ここまでで Console の「稼働状況」と「リソース」を確認できます。
 
-もう一つのターミナルで実行します。
+### 3. ローカルの MCP を確かめる
 
-```sh
-./quartetto conductor
-```
-
-ログインと作業コピーの確認を済ませ、Console から「いま利用できる担当を教えて」と送ってみてください。
-Conductor を常駐させたい場合は、手元で開いたセッションを終了してから `./quartetto start conductor` を実行します。
-`./quartetto attach` でそのセッションを開けます。
-
-試用を終えたら `./quartetto stop` で常駐ジョブの起動登録を解除し、開いたままの開発サーバーはそれぞれ `Ctrl+C` で終了します。
-端末鍵とローカルのデータは残ります。
-
-## 自分の環境に合わせる
-
-| 目的 | 操作 |
-| --- | --- |
-| 作業するプロジェクトを増やす | `./quartetto setup --project owner/repo`。既定では Quartetto と同じ親ディレクトリに作業コピーを置きます |
-| Codex や Antigravity を加える | `./quartetto setup --agents claude,codex,antigravity`。使う CLI だけをインストールしてログインします |
-| Muse を加える | [ブラウザの操作先](docs/design/self-hosting.md)と [qt-muse](tools/qt-muse/README.md) を設定します |
-| Claude 互換 API を使う | 管理端末の `provider add` と実行端末の `provider put` で[接続先と鍵を別々に登録](docs/design/self-hosting.md)します |
-| 優先順位や利用状況を確認する | Console の「リソース」を開きます。ホストの詳細に負荷の判定基準、タスクの詳細に判定結果を表示します |
-| ほかの端末を追加する | Console の「リソース」→「端末を追加」で[参加コードを発行](docs/design/runner-install.md)します。追加する端末で表示されたコマンドを実行し、参加コードと作業先を入力します |
-| 実行する端末や作業先を選ぶ | 「リソース」でホスト名を開きます。「この端末でタスクを実行」で実行を許可し、親フォルダとプロジェクト別の作業先を指定できます |
-
-`setup` は不足している登録だけを作ります。
-登録済みの AI の優先順位や有効状態は維持します。
-
-## Cloudflare に配信する
-
-ローカルとは別の環境を用意します。
-Cloudflare アカウント、Workers のサブドメイン、Wrangler の認証が必要です。
-Console を使う場合は、自分だけがログインできるように対象のホスト名で Cloudflare Access のアプリケーションと許可ポリシーを設定します。
+Hub と同じ端末で、表示されたファイルのパスを環境変数に指定します。次の例は `list_projects` を読み取ります。ファイルの内容はチャットやリポジトリに貼らないでください。
 
 ```sh
-export QT_CONNECTION_FILE="$HOME/.config/quartetto-cloud/connection.json"
-./quartetto init --host desk --account "$CLOUDFLARE_ACCOUNT_ID" \
-  --subdomain "$WORKERS_SUBDOMAIN" --access-team "$ACCESS_TEAM" --access-aud "$ACCESS_AUD"
-./quartetto deploy --dry-run
-./quartetto deploy
-./quartetto setup
-./quartetto doctor
+export QT_MCP_TOKEN_FILE="/path/to/mcp-xxx.token"
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+const key = readFileSync(process.env.QT_MCP_TOKEN_FILE, "utf8").trim();
+const res = await fetch("http://127.0.0.1:8787/mcp", {
+  method: "POST",
+  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "list_projects", arguments: {} }
+  })
+});
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+const { result, error } = await res.json();
+if (error) throw new Error(error.message);
+console.log(result.structuredContent.projects);
+JS
 ```
 
-`deploy` は D1 の作成とマイグレーション、Hub と Console の配信を行います。
-Cloudflare のリソースや AI の利用には契約に応じて費用が発生します。
-管理鍵の保管、既存の配信先への接続、Linux での常駐は[セルフホストの手順](docs/design/self-hosting.md)を参照してください。
+`project_id` が `quartetto` の行が表示されます。ローカルのアドレスは同じ端末からのみ使えます。クラウド上の Dot・Duet・Muse には、[自分の Hub を配信](docs/design/self-hosting.md)してから [MCP コネクタを設定](docs/clients.md)します。
 
-## 依頼が実行されるまで
+### 4. Worker に依頼する
 
-- Conductor は [Hub の候補](docs/design/agents-hosts.md)から、必要な操作ができる Worker と実行先を選びます。`lease` がタスクと担当を結び付けます。
-- Worker は[作業の準備と後片付け](docs/design/worker-lifecycle.md)を行い、進捗と結果を記録します。Conductor は `qt_exec_send` で[同じ会話に追加指示](docs/design/worker-instructions.md)を送れます。途中入力に対応していない場合は、ターンの終了後に同じ会話で作業を再開します。
-- **Relay** はホストから Hub に接続して、利用できる CLI や API キーの名前を報告します。
-- **Runner** は Conductor または `./quartetto request` からの[起動依頼](docs/design/worker-starts.md)を受け取り、Worker の起動、追加指示、停止、終了報告を担当します。依頼元のセッションを閉じても実行を続けられます。タスクを登録しただけでは起動しません。
+> Worker はログインユーザーの権限でファイルの変更やコマンドの実行ができます。Claude Code の `bypassPermissions` や Muse の許可カードの自動承認を使う経路があります。最初は自分だけが管理する専用の作業コピーとテスト用プロジェクトで試してください。
 
-[記憶の整理役](docs/design/memory-review.md)を自動で動かすには、Console の「記憶」で担当を選びます。未設定の間は自動整理を保留します。
+この例では実行端末で Codex CLI を使えるようにし、Git の作業コピーと認証を用意します。別のターミナルで次を実行します。Mac ではログイン中のユーザーの launchd、Linux では systemd のユーザーサービスを使います。
 
-## Conductor との通信
+```sh
+export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
+./quartetto start relay runner
+./quartetto status relay runner
+```
 
-[監視プロセス](docs/design/conductor-inbox.md)が Console の発言を受け取り、Hub に通知を保存します。「現状確認」と「一時停止」は Conductor の会話が閉じている間も操作できます。通常の発言は、`/v1/conductor/inbox` を通じて会話に届きます。
+「リソース」で実行許可、利用枠、作業先を確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
 
-会話側は `/v1/conductor/session` に入力、返答、ターンの確定、稼働状態を送ります。Hub は `in_reply_to` で元の発言に返答を関連付け、添付を含めて Console に表示します。
-
-別の実行環境から [Conductor の操作を判定](docs/design/conductor-guards.md)するには、運用リポジトリのルートで `./quartetto guard` に操作の JSON を渡します。実行可否と理由を返し、操作自体は実行しません。
-
-## 構成
-
-| 場所 | 役割 |
-| --- | --- |
-| `packages/core` | Hub、Console、Mod、Runner が共有する型、検証、Worker の定義。`src/pure/` は外部依存を持たない |
-| `apps/hub` | Cloudflare Worker `quartetto-hub` と D1。スキーマの変更は `migrations/` に追加する |
-| `apps/console` | Cloudflare Worker `quartetto-console` と [Web 画面](docs/design/console/README.md) |
-| `mods/conductor`、`mods/worker` | Claude Code の Mod。`mods/conductor/runner` と `mods/conductor/monitor` は Claude Code のセッションを使わずに実行できる |
-| `plugins/` | `pnpm build:mods` で生成する配布用ファイル |
-| `tools/instance` | 初期設定、配信、常駐、診断を行う `./quartetto` の実装 |
-| `tools/` | `qt-connection`、`qt-relay`、`qt-muse`、`qt-gui-run` などの CLI |
+試用後は実行中の作業がないことを確認し、同じ設定で `./quartetto stop relay runner` を実行します。Hub と Console はそれぞれ `Ctrl+C` で終了します。端末鍵とローカルデータは残ります。
 
 ## 開発と配布
 
@@ -139,9 +121,9 @@ pnpm verify
 ./quartetto audit
 ```
 
-`pnpm verify` は型検査、静的解析、テスト、生成物の照合を行います。
-`QT_PRIVATE_WORDS` または `~/.config/quartetto/private-words` があれば、指定した語も検査します。
-履歴を含めた検査と配布ファイルの作成は[公開前の確認](docs/design/release.md)、日々の保守は[運用手順](docs/operations.md)を参照してください。
+`pnpm verify` は型検査、静的解析、テスト、生成物の照合を行います。`QT_PRIVATE_WORDS` または `~/.config/quartetto/private-words` があれば、指定した語も検査します。
+
+[ソースの構成](docs/README.md#ソースの構成) · [公開前の検査](docs/design/release.md) · [運用手順](docs/operations.md)
 
 ## ライセンス
 

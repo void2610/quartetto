@@ -17,7 +17,11 @@ import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { putOrganizerSettings } from "./organizer-settings.js";
 import { computeCandidates } from "./routes/leases.js";
-import { addMemoryInstruction, answerMemoryReview } from "./routes/memory-reviews.js";
+import {
+  addMemoryInstruction,
+  answerMemoryReview,
+  markMemoryApplied as markApplied,
+} from "./routes/memory-reviews.js";
 import { createMemory, patchMemory } from "./routes/records.js";
 
 type OrganizerTriple = Pick<ConsoleOrganizerSettings, "agent_id" | "provider_id" | "host_id">;
@@ -244,8 +248,18 @@ export function memoryActions(
       const failure = runFailure(runData);
       organizer.last_run_at = organizerRun.created_at;
       organizer.trigger = typeof runData.trigger === "string" ? runData.trigger : null;
-      organizer.changed = Array.isArray(runData.changed) ? runData.changed.length : 0;
-      organizer.reviews = Array.isArray(runData.reviews) ? runData.reviews.length : 0;
+      organizer.changed =
+        typeof runData.merged === "number"
+          ? runData.merged
+          : Array.isArray(runData.changed)
+            ? runData.changed.length
+            : 0;
+      organizer.reviews =
+        typeof runData.review_count === "number"
+          ? runData.review_count
+          : Array.isArray(runData.reviews)
+            ? runData.reviews.length
+            : 0;
       organizer.added_since = added?.n ?? 0;
       organizer.run_agent = runAgentLabel(runData, names);
       organizer.run_failed = failure.failed;
@@ -259,7 +273,16 @@ export function memoryActions(
     };
   };
 
-  const runDreaming = async () => runDreamingOnDemand({ DB: db } as Env);
+  const runDreaming = async () => {
+    const result = await runDreamingOnDemand({ DB: db } as Env);
+    if (!result.already && notifyInbox) await notifyInbox().catch(() => undefined);
+    return result;
+  };
+  const markMemoryApplied = async (id: string) => {
+    await markApplied({ DB: db }, id);
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true };
+  };
 
   // 検証と書き込みは organizer-settings.ts の判定をそのまま使い、断られた理由は結果で返す
   const updateOrganizerSettings = async (
@@ -315,6 +338,7 @@ export function memoryActions(
     runDreaming,
     updateOrganizerSettings,
     answerReview,
+    markMemoryApplied,
     memoryInstruction,
     addMemory,
     deleteMemory,

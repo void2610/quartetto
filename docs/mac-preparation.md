@@ -1,61 +1,24 @@
-# Mac で SSH 中継と Runner を使う準備
+# Mac を実行端末にする
 
-## 1. モジュールを有効にする
+Mac で Worker を実行するときは、[端末を登録](design/runner-install.md) し、Console の「リソース」で実行を許可する。作業を依頼する Dot・Duet・Muse には [MCP コネクタ](clients.md) を設定する。Runner を動かす Mac の接続用の鍵は渡さない。
 
-nix-config で `darwin-rebuild switch --flake .#server` (Conductor の Mac) または `.#game` (Runner の Mac) を実行します。`nix-darwin/modules/quartetto-relay.nix` が SSH 中継を設定します。
+## ログインユーザーで準備する
 
-- リモートログイン (sshd) を有効にし、22 番ポートの接続を確かめる
-- CA の公開鍵 `/etc/ssh/quartetto_ca.pub` と sshd の設定 `/etc/ssh/sshd_config.d/200-quartetto.conf` (TrustedUserCAKeys) を置く
-- 中継エージェントをログインユーザーの LaunchAgent として常駐させる
+1. 実行する AI の CLI、Git、プロジェクトの依存関係を同じユーザーで準備する。常駐ジョブからアクセスできる作業フォルダを選ぶ。Claude Code は `claude auth status --json` で契約のログイン状態を確認する。
+2. 参加コードを使う場合は [インストーラー](design/runner-install.md) の手順に従う。管理端末で作業コピーから動かす場合は [セルフホスト](design/self-hosting.md#端末の登録) の設定を使う。
+3. 管理端末の作業コピーでは `./quartetto doctor`、`./quartetto connection check relay`、`./quartetto connection check runner` で接続と鍵の用途を確認する。必要なサービスだけ [常駐させる](design/self-hosting.md#relay-と-runner-を常駐させる)。
+4. Console の「稼働状況」でマシンと AI を確認する。MCP の [起動例](clients.md#2-何をどこで実行するかを決める) にその Mac の `host_id` を指定し、`get_worker_start` の `host_confirmed` と Worker の報告を照合する。
 
-## 2. 接続先と用途別の鍵を登録する
+## SSH 中継を使う場合
 
-[接続先と鍵](design/connections.md) の手順でホストごとに招待を発行し、該当する Mac で引き換えます。中継には `relay`、Conductor や `qt-relay` には `hub` を使います。
+別のホストや Muse の VM から SSH で入る場合だけ設定する。自分の Mac にある Runner がローカルで CLI を動かす際には不要。
 
-```sh
-qt-connection join ./relay.invite
-qt-connection join ./hub.invite
-qt-connection check relay
-qt-connection check hub
-```
+- Mac の「システム設定」→「一般」→「共有」から「リモートログイン」を有効にし、接続を許すユーザーを指定する。
+- SSH サーバーで信頼する CA とユーザーを設定する。サーバーには CA の公開鍵を置く。ホストの `ssh_user`、`ssh_host_key` と中継先を照合する。
+- 中継用の鍵は `relay`、接続元で `qt-relay` を使うときの鍵は `hub`。既存の端末で個別に入れ替える場合は [接続先と鍵](design/connections.md) を参照する。Muse の VM から使う場合は [許可先を限定した鍵](operations.md#muse-を-mac-に入れる鍵) を発行する。
+- `~/Documents` など保護された場所に SSH 経由でアクセスするには、macOS のプライバシー設定が影響する。作業フォルダを変えるか、必要な場合だけ「リモートログイン」の詳細でリモートユーザーのフルディスクアクセスを設定してから接続し直す。
+- Mac の画面操作や署名が必要なビルドはログイン済みの GUI セッションで行う。[qt-gui-run](../tools/qt-gui-run/README.md) と [署名を伴うビルド](operations.md#mac-で署名を伴うビルド) を参照。
 
-Runner の Mac は同じ手順で `runner` の招待を引き換え、`qt-connection check runner` で確認します。`qt-request` を使う端末には別途 `request` を発行します。共通設定が外部の鍵を参照している場合は `join <招待ファイル> --migrate` を使います。接続を確認したら、招待ファイルを削除します。
+## Muse のブラウザを操作する場合
 
-## 3. CA の公開鍵を差し替える
-
-`nix-darwin/files/quartetto_ca.pub` は仮の鍵 (placeholder) です。CA を作ったら
-(12.1: 自分の Mac で `ssh-keygen -t ed25519` で作り、秘密鍵は Workers の
-シークレット SSH_CA_PRIVATE_KEY に登録して手元のファイルは消す)、その公開鍵で
-このファイルを差し替えて darwin-rebuild switch を実行します。
-
-## 4. リモートユーザにフルディスクアクセスを許可する (FIX-19)
-
-SSH で入ったセッションは、macOS のプライバシー保護 (TCC) により
-`~/Documents` などの保護されたフォルダを読めません。quartetto のリポジトリは
-`~/Documents/GitHub` にあるため、この許可が無いと SSH 越しの作業が失敗します。
-GUI の設定が要るため、darwin-rebuild では自動化できません。各 Mac で一度だけ行います。
-
-1. システム設定を開き、「一般」→「共有」を開く
-2. 「リモートログイン」の右にある ⓘ を押す
-3. 「リモートユーザにフルディスクアクセスを許可」をオンにする
-4. SSH で入り直し、`ls ~/Documents` が通ることを確かめる
-
-## 5. 確認
-
-- `ssh <Mac の名前>`（Conductor と Runner の各 Mac）が証明書で入れること (Conductor 側の RL-07 が証明書を用意する)
-- 中継エージェントのログ `~/Library/Logs/quartetto-relay-agent.log` に接続の記録があること
-
-## 6. claude-local (M7) の前提
-
-Conductor の claude-local アダプター (9.3) が Worker を起動できるよう、各 Mac で
-次を用意します。Worker は普段のフォルダ `~/Documents/GitHub/<repo>` でそのまま
-作業します (R-38。worktree は作りません)。起動そのもの (作業ブランチの用意、LaunchAgent
-の登録と解除、作業フォルダの信頼の事前承認) はアダプターが SSH 越しに行うため、
-人間の作業はこの前提だけです。
-
-- claude CLI にログインしておくこと。認証は GUI セッションのキーチェーンにあり、
-  SSH セッションでは `claude auth status` が未ログインになるため、ターミナルで
-  `claude auth login` を済ませておく
-- 4 節のリモートユーザへのフルディスクアクセス許可 (SSH 越しに `~/Documents/GitHub`
-  のリポジトリを操作するため)
-- 対象リポジトリが `~/Documents/GitHub/<repo>` にチェックアウトされていること
+`control_host` はブラウザを開くホストで、作業先の `host_id` と異なる場合がある。[操作ホストの準備](../tools/qt-muse/README.md#muse-を操作するホストの準備) と [Runner の設定](design/worker-starts.md#muse-の操作先) を確認する。

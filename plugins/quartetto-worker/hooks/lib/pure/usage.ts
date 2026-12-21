@@ -21,7 +21,7 @@ export interface UsageWindow {
   remaining?: string | null;
 }
 
-/** 水準は各契約で共通。作業を止めるかどうかは Conductor が決める。 */
+/** 水準は各契約で共通。 */
 export type UsageLevel = "ok" | "save" | "stop";
 
 export const USAGE_REPORT_EVERY_MS = 15 * 60_000;
@@ -186,34 +186,4 @@ export function usageWindowText(w: UsageWindow, now: Date): string {
   }
   const reset = resetsInLabel(w.resets_at, now);
   return `${usageWindowLabel(w.kind)} ${Math.round(w.percent_used)}%${reset ? `（${reset}に戻る）` : ""}`;
-}
-
-export function usageRestrictions(level: UsageLevel, grant: number | null, now: number) {
-  const waived = grant !== null && now < grant;
-  return {
-    restrictStart: level !== "ok" && !waived,
-    pause: level === "stop" && !waived,
-    waived: level === "stop" && waived,
-  };
-}
-
-export function workerUsagePolicy(
-  shared: boolean,
-  level: UsageLevel,
-  grant: number | null,
-  now: number,
-) {
-  // 使用量の例外で G-15 を通しても、Claude が必要な理由は G-17 で必要。
-  return {
-    restrictStart: shared && usageRestrictions(level, grant, now).restrictStart,
-    needsReason: shared,
-  };
-}
-
-export function activeUsage(usage: PoolUsage | null | undefined, now: number) {
-  if (!usage) return null;
-  const windows = usage.windows.filter((w) => !w.resets_at || Date.parse(w.resets_at) > now);
-  return windows.length === usage.windows.length
-    ? usage
-    : { ...usage, windows, level: usageLevelOf(windows) };
 }

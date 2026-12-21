@@ -1,7 +1,6 @@
 import type { ConsoleSnapshot, ConsoleTaskDetail } from "@quartetto/core/pure/console";
 import { act, fireEvent, waitFor } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { requestAction } from "../src/console-actions.js";
 
 const now = new Date("2026-11-29T03:00:00.000Z");
 
@@ -152,8 +151,6 @@ const snapshot: ConsoleSnapshot = {
       created_at: now.toISOString(),
     },
   ],
-  conversation: [],
-  conductor: null,
 };
 
 function jsonResponse(body: unknown): Response {
@@ -187,14 +184,12 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     });
   });
 
-  const messages: unknown[] = [];
   beforeAll(async () => {
     document.body.innerHTML = '<div id="app"></div>';
     // スマホ幅 (390px) として扱う。作業パネルのボタンがシートを開く側になる
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === "/api/messages") messages.push(JSON.parse(String(init?.body)));
       // /api/wait は長い待ち受け。テストでは返さない
       if (url.includes("/api/wait")) return new Promise<Response>(() => {});
       if (url.includes("/api/snapshot")) return Promise.resolve(jsonResponse(snapshot));
@@ -223,23 +218,6 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     });
   });
 
-  it("送信後は描き直した入力欄へフォーカスを戻す", async () => {
-    const input = document.querySelector<HTMLTextAreaElement>("[data-note-text]");
-    const button = document.querySelector<HTMLButtonElement>("[data-send-note]");
-    if (!input || !button) throw new Error("入力欄がありません");
-    fireEvent.change(input, { target: { value: "質問" } });
-    await act(async () => {
-      fireEvent.click(button);
-    });
-    expect(messages.at(-1)).toEqual({ action: "note", ref: null, text: "質問" });
-    await waitFor(() => {
-      const next = document.querySelector<HTMLTextAreaElement>("[data-note-text]");
-      expect(next).not.toBe(input);
-      expect(next?.value).toBe("");
-      expect(document.activeElement).toBe(next);
-    });
-  });
-
   it("サイドバーのシートでプロジェクトのリンクを押すとシートが閉じる", async () => {
     const hamburger = document.querySelector("[data-hamburger]");
     if (!hamburger) throw new Error("ハンバーガーがありません");
@@ -258,7 +236,7 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
   });
 
   it("作業パネルのシートでタスクのリンクを押すとシートが閉じてタスクが見える", async () => {
-    window.location.hash = "#/conductor";
+    window.location.hash = "#/";
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -289,37 +267,5 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     fireEvent.click(link);
     await waitFor(expectSheetClosed);
     expect(window.location.hash).toBe("#/projects/demo");
-  });
-  it("同じタスクの入力欄が他にもあっても送信ボタンと同じフォームの返信を送る", async () => {
-    const section = document.createElement("section");
-    section.innerHTML =
-      '<form><textarea data-task-note-input="task-a">別の画面</textarea></form><form><textarea data-task-note-input="task-a">今の返信</textarea><button type="button" data-action="task-note" data-ref="task-a">送る</button></form>';
-    document.body.appendChild(section);
-    try {
-      await act(async () => {
-        fireEvent.click(section.querySelector("button") as HTMLButtonElement);
-      });
-      expect(messages.at(-1)).toEqual({ action: "note", ref: "task-a", text: "今の返信" });
-      expect(section.querySelector("textarea")?.value).toBe("別の画面");
-    } finally {
-      section.remove();
-    }
-  });
-
-  it("同じタスクをメニューとボタンの両方から済ませても一度だけ送る", async () => {
-    const button = document.createElement("button");
-    button.dataset.action = "go";
-    button.dataset.ref = "same-task";
-    document.body.appendChild(button);
-    try {
-      const count = messages.length;
-      await act(async () => {
-        requestAction({ action: "go", ref: "same-task", text: "済んだ" });
-        fireEvent.click(button);
-      });
-      expect(messages.slice(count)).toEqual([{ action: "go", ref: "same-task", text: "済んだ" }]);
-    } finally {
-      button.remove();
-    }
   });
 });

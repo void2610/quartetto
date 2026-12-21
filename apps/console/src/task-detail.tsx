@@ -16,6 +16,7 @@ import { NavMoreButton } from "./context-menu.js";
 import { FoldedNotes } from "./full-text.js";
 import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
+import { TaskActions } from "./task-actions.js";
 import { useTaskInstructions } from "./task-instructions.js";
 import { TaskOwners, taskOwners } from "./task-owners.js";
 import { StatusChipLg } from "./task-status.js";
@@ -23,7 +24,7 @@ import { ArtifactRow, TimelineList, taskTimeline } from "./timeline.js";
 import { formatHm, formatJst, projectDisplayName, relativeText, titleNumber } from "./view.js";
 import { WorkloadHistory } from "./workload.js";
 
-/** タスク詳細の読み込み中の形 (Loading.dc.html) */
+/** タスク詳細の読み込み中の形 */
 export function TaskSkeleton() {
   return (
     <div className="page-wrap" aria-busy="true" aria-label="読み込み中">
@@ -70,17 +71,23 @@ export function TaskSkeleton() {
   );
 }
 
-/** タスクの詳細 (Task.dc.html の値) */
+/** タスクの詳細 */
 export function TaskDetailView({
   detail,
   snapshot,
   now,
   onSubmitInstruction,
+  onReopenTask,
+  onCompleteHumanTask,
+  onAnswerQuestion,
 }: {
   detail: ConsoleTaskDetail;
   snapshot: ConsoleSnapshot;
   now: Date;
   onSubmitInstruction?: AppProps["onSubmitInstruction"];
+  onReopenTask?: AppProps["onReopenTask"];
+  onCompleteHumanTask?: AppProps["onCompleteHumanTask"];
+  onAnswerQuestion?: AppProps["onAnswerQuestion"];
 }) {
   const { task } = detail;
   // FIX-61 (14): 要約があれば先に出し、メモの全文は「全文を見る」で開く
@@ -186,6 +193,18 @@ export function TaskDetailView({
             </p>
           </div>
         </header>
+        <TaskActions
+          task={task}
+          snapshot={snapshot}
+          running={activeLeases.length > 0}
+          onReopenTask={
+            detail.start?.status === "queued" || detail.start?.status === "starting"
+              ? undefined
+              : onReopenTask
+          }
+          onCompleteHumanTask={onCompleteHumanTask}
+          onAnswerQuestion={onAnswerQuestion}
+        />
         <div className="detail-grid">
           <div className="detail-left">
             <section className="section-card surface" aria-label="メモ">
@@ -223,7 +242,11 @@ export function TaskDetailView({
             </section>
           </div>
           <div className="detail-right">
-            <TaskOwners owners={owners} snapshot={snapshot} taskId={task.id} now={now} />
+            <TaskOwners
+              owners={owners}
+              now={now}
+              instruction={(id) => instructions.actions.get(id)}
+            />
             {instructions.dialogs}
             <section className="section-card bordered tight" aria-label="成果物">
               <h2 className="section-title">成果物</h2>

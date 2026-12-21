@@ -28,6 +28,8 @@ export const formatHm = jst({});
 /** 最後の更新からの経過時間 */
 export function elapsedText(updatedAt: string, now: Date): string {
   const mins = Math.max(0, Math.floor((now.getTime() - Date.parse(updatedAt)) / 60_000));
+  if (!Number.isFinite(mins)) return "時刻不明";
+  if (mins === 0) return "たった今";
   if (mins < 60) return `${mins}分前`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}時間${mins % 60}分前`;
@@ -64,6 +66,8 @@ export function prNumber(ref: string): string | null {
 /** 手本の相対表記 (2時間前) */
 export function relativeText(isoStr: string, now: Date): string {
   const mins = Math.max(0, Math.floor((now.getTime() - Date.parse(isoStr)) / 60_000));
+  if (!Number.isFinite(mins)) return "時刻不明";
+  if (mins === 0) return "たった今";
   if (mins < 60) return `${mins}分前`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}時間前`;

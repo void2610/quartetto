@@ -1,4 +1,4 @@
-// console_attachments の共通処理 (CN-26 と Conductor からの画像)。
+// console_attachments の共通処理。
 // 持ち主は message / reply / agenda のいずれかで、実体は D1 に置く。
 import { generateId } from "@quartetto/core";
 import {

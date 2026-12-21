@@ -12,11 +12,7 @@ import {
 export function checkG10(call: ToolCallLike): GuardDecision | null {
   if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
   const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
-  if (
-    path.includes("/plugins/quartetto-conductor/") ||
-    path.includes("/plugins/quartetto-worker/") ||
-    path.includes("/plugins/")
-  ) {
+  if (/(^|\/)plugins\//.test(path)) {
     return deny(
       "生成物は直接編集できません。mods/ のソースを直して pnpm build:mods を実行すること (G-10, MR-01)",
     );
@@ -40,15 +36,12 @@ export function checkG12(call: ToolCallLike): GuardDecision | null {
   return null;
 }
 
-// --- G-16: エージェントを下ろした時点で子ごと殺され当てる途中で止まるので、Conductor の子として走らせない ---
+// G-16: 実行中のサービスを巻き込む停止操作を防ぐ。
 const REBUILD_ACTIONS = ["switch", "activate"];
 const UNLOAD_ACTIONS = ["bootout", "unload", "remove", "disable"];
 const G16_REASON =
-  "Conductor から常駐プロセスを停止すると、作業の途中で監視や Worker の管理が止まります。自分の再起動は qt_conductor_restart_request で予約し、タスクの中断は対象の Worker を指定してください (G-16)";
-const G16_KICKSTART_REASON =
-  "Conductor のターンの中で自分のジョブ (org.nixos.quartetto-conductor) を launchctl kickstart すると、ターンが途中で殺されて止まったままになります。ssh 越し、ラベルを変数で渡す形、その中身を持つスクリプトを書いて流す形も同じです。起動し直すときは qt_conductor_restart_request で予約し、ターンを終えること。見張りがターンの終わりの後に起動し直します (G-16)";
+  "Runner や中継を停止すると実行中の作業が中断されます。作業終了後に対象ホストで操作してください (G-16)";
 
-/** ssh 越しや引用符の中でも launchctl を見つけられるよう、語の前後の引用符などを外す */
 function bareWord(word: string): string {
   return word.replace(/^['"`(]+/, "").replace(/['"`);]+$/, "");
 }
@@ -76,13 +69,11 @@ function unloadsQuartettoAgent(line: string): boolean {
   if (systemctl >= 0) {
     const args = words.slice(systemctl + 1);
     const jobs = args.filter((w) =>
-      /^(?:org\.nixos\.quartetto-|io\.quartetto\.[\w-]+\.)(?:conductor|runner|monitor|relay(?:-agent)?)(?:\.service)?$/.test(
+      /^(?:org\.nixos\.quartetto-|io\.quartetto\.[\w-]+\.)(?:runner|monitor|relay(?:-agent)?)(?:\.service)?$/.test(
         w,
       ),
     );
     if (jobs.length && args.some((w) => ["stop", "disable", "mask", "kill"].includes(w)))
-      return true;
-    if (jobs.some((w) => /conductor(?:\.service)?$/.test(w)) && args.includes("restart"))
       return true;
   }
   const targets = launchctlAction(line, UNLOAD_ACTIONS);
@@ -90,17 +81,6 @@ function unloadsQuartettoAgent(line: string): boolean {
   // 各作業の終了処理で、リースに紐づくジョブだけを下ろす必要がある
   return (
     targets.replace(/\bio\.quartetto\.host-[\w-]+(?=\s|$)/g, "").includes("quartetto") ||
-    targets.includes("$")
-  );
-}
-
-/** kickstart が Conductor 本体を指すか、ラベルが変数で読めないものか。別のラベルは通す */
-function kickstartsConductor(line: string): boolean {
-  const targets = launchctlAction(line, ["kickstart"]);
-  if (targets === null) return false;
-  // -watch のような別のラベルまで止めないよう、本体のラベルの直後で区切る
-  return (
-    /(?:org\.nixos\.quartetto-|io\.quartetto\.[\w-]+\.)conductor(?![-\w])/.test(targets) ||
     targets.includes("$")
   );
 }
@@ -120,11 +100,9 @@ export function checkG16(call: ToolCallLike): GuardDecision | null {
     const rebuild = words.findIndex((w) => w.split("/").pop() === "darwin-rebuild");
     const rebuilds =
       rebuild >= 0 && words.slice(rebuild + 1).some((w) => REBUILD_ACTIONS.includes(w));
-    if (kickstartsConductor(segment)) return deny(G16_KICKSTART_REASON);
     if (rebuilds || unloadsQuartettoAgent(segment)) return deny(G16_REASON);
   }
   const written = writtenText(call).split("\n");
-  if (written.some(kickstartsConductor)) return deny(G16_KICKSTART_REASON);
   if (written.some(unloadsQuartettoAgent)) return deny(G16_REASON);
   return null;
 }

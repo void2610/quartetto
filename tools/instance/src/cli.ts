@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { connectionCommand } from "@quartetto/connection/commands";
-import { attach } from "./conductor.js";
 import { type Env, adminFile, init, paths, readAdmin, readInstance, root } from "./config.js";
 import { deploy } from "./deploy.js";
 import { doctor } from "./doctor.js";
@@ -22,17 +21,14 @@ const usage = `Quartetto
     --name で Worker 名の接頭辞を変更できます（既定は quartetto）。
   ./quartetto setup [--agents claude,codex] [--control-host ID] [--project owner/name]  端末と AI の初期登録
   ./quartetto doctor [--offline]  接続、鍵、実行環境の診断
-  ./quartetto start|stop|status [relay|runner|monitor|conductor ...]  ログイン時の自動起動を管理
-  ./quartetto attach  常駐中の Conductor を開く
-  ./quartetto conductor  この端末で Conductor を直接開く
+  ./quartetto start|stop|status [relay|runner|monitor ...]  ログイン時の自動起動を管理
   ./quartetto provider add ID [--name 名前] [--base-url URL --model モデル] [--auth-env 環境変数名]
   ./quartetto provider put ID [--replace]  この端末に API キーを保存（標準入力）
   ./quartetto connection --help  端末鍵の管理
-  ./quartetto request submit|status  起動依頼の登録と照会
-  ./quartetto guard  Conductor の操作を実行前に判定（標準入力）
+  ./quartetto guard  リポジトリへの操作を実行前に判定（標準入力）
   ./quartetto deploy [hub|console] [--dry-run]  Cloudflare に配信
   ./quartetto dev console [--port 8788]  ローカルのコンソールを開くためのログインファイルを発行
-  ./quartetto dev [--migrate-only]  ローカルの D1 と Hub
+  ./quartetto dev [--migrate-only | --mcp-project ID]  ローカルの D1 と Hub。指定したプロジェクトの MCP を1時間有効にする
   ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行
   設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
 
@@ -75,14 +71,10 @@ async function run([action, ...args]: string[]) {
   }
   if (action === "dev" && (!args.length || (args.length === 1 && args[0] === "--migrate-only")))
     return localHub(env, args.length === 1);
+  if (action === "dev" && args[0] === "--mcp-project" && args.length === 2 && args[1])
+    return localHub(env, false, args[1]);
   if (action === "dev" && args[0] === "console") return localConsole(env, args.slice(1));
-  if (action === "attach" && !args.length) return attach(env);
-  if (
-    action === "start" ||
-    action === "stop" ||
-    action === "status" ||
-    (action === "conductor" && !args.length)
-  )
+  if (action === "start" || action === "stop" || action === "status")
     return services(env, action, args);
   if (action === "setup") return setup(env, args);
   if (action === "deploy") return deploy(env, args);

@@ -3,7 +3,7 @@ import {
   type ConsoleTaskItem,
   taskStatusLabel,
 } from "@quartetto/core/pure/console";
-import { CornerDownLeft, MessageSquare, SearchX, Server } from "lucide-react";
+import { CornerDownLeft, LayoutDashboard, SearchX, Server } from "lucide-react";
 import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
 import {
@@ -28,7 +28,7 @@ import { includesQuery, matchSegments, projectDisplayName, projectsInOrder } fro
 
 /** 画面全体 (手本の形)。帯は置かない */
 
-/** 検索で一致した部分を太字にする (Search.dc.html) */
+/** 検索で一致した部分を太字にする */
 function Highlight({ text, query }: { text: string; query: string }) {
   return (
     <>
@@ -68,7 +68,7 @@ function SearchStatusChip({ status }: { status: string }) {
   );
 }
 
-/** 検索のコマンドパレット (Search.dc.html)。⌘K・Ctrl+K・検索ボタンで開く */
+/** 検索のコマンドパレット。⌘K・Ctrl+K・検索ボタンで開く */
 export function SearchPalette({
   snapshot,
   open,
@@ -124,7 +124,7 @@ export function SearchPalette({
     (e) => includesQuery(e.name, q) || includesQuery(kindLabel(e.kind), q),
   );
   const navItems = [
-    { hash: "#/conductor", label: "Conductor との会話", icon: <MessageSquare size={16} /> },
+    { hash: "#/", label: "稼働状況", icon: <LayoutDashboard size={16} /> },
     { hash: "#/resources", label: "すべてのリソース", icon: <Server size={16} /> },
   ].filter((n) => includesQuery(n.label, q));
   const go = (hash: string) => {

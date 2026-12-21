@@ -5,20 +5,19 @@ import { controlRunnerStart } from "../src/routes/starts.js";
 import { call, env, fakeMuse, input, runner, withRunner } from "./runner-fixture.js";
 
 it("Muse activity reports preserve an exact cancel fence without weakening later control", async () => {
-  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
     faults.muse = true;
     await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
-    const started = await conductor("start", {
+    const started = await launch({
       project_id: "quartetto",
-      agent_id: "muse",
+      kind: "muse",
       host_id: "mac-a",
       goal: "監視の進捗と停止版を別に扱う",
       acceptance: ["停止対象を変えない"],
     });
-    const lease_id = started.lease.id;
-    const key = started.request_id;
+    const lease_id = started.lease_id;
+    const key = started.key;
     const path = `starts/${key}`;
-    await poll();
     const base = (await call(path)).body;
     expect(base.status).toBe("running");
     const activity = {

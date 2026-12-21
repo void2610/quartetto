@@ -9,6 +9,7 @@ import { afterAll, beforeAll, expect } from "vitest";
 import { createApp } from "../src/app.js";
 import type { Env } from "../src/env.js";
 import { projectBody } from "./fixtures.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { applyMigrations } from "./read-cost.js";
 
 const app = createApp();
@@ -33,7 +34,11 @@ export async function call(
     },
     env,
   );
-  return { status: res.status, body: JSON.parse(await res.text()) };
+  const text = await res.text();
+  return {
+    status: res.status,
+    body: res.headers.get("Content-Type")?.includes("json") ? JSON.parse(text) : text,
+  };
 }
 beforeAll(async () => {
   const db = await mf.getD1Database("DB");
@@ -41,7 +46,6 @@ beforeAll(async () => {
   env = {
     DB: db,
     HUB_TOKEN: "hub",
-    START_REQUEST_TOKEN: "dot",
     START_RUNNER_HOST: "mac-a",
     RELAY_AGENT_TOKENS: JSON.stringify({ "mac-a": "relay", other: "other" }),
   } as Env;
@@ -149,20 +153,10 @@ interface RunnerTest {
   guard: (
     operation: unknown,
   ) => Promise<{ code: number | null; action: string; rule?: string; reason?: string }>;
-  conductor: (
-    name: string,
-    args: Record<string, unknown>,
-    toolId?: string,
-  ) => Promise<{
-    lease: { id: string; task_id: string; status: string; external_ref: Record<string, unknown> };
-    request_id: string;
-    pending?: boolean;
-    state?: string;
-    reason?: string;
-    runner_status?: string;
-    error?: unknown;
-  }>;
-  submit: () => Promise<{ task_id: string }>;
+  launch: (
+    work: Parameters<typeof startOnMcp>[1],
+  ) => Promise<Awaited<ReturnType<typeof startOnMcp>> & { lease_id: string }>;
+  submit: () => ReturnType<typeof startOnMcp>;
   status: () => Promise<{
     lease_id: string;
     task_id: string;
@@ -188,7 +182,7 @@ interface RunnerTest {
 }
 
 export async function withRunner(
-  request: typeof input & { kind?: string; provider_id?: string; claude_reason?: string },
+  request: typeof input & { kind?: string; provider_id?: string },
   run: (test: RunnerTest) => Promise<void>,
 ) {
   const home = await mkdtemp(join(tmpdir(), "qt-runner-"));
@@ -280,7 +274,7 @@ export async function withRunner(
     if (!addr || typeof addr === "string") throw new Error("テスト用のポートがありません");
     await mkdir(join(home, "src/quartetto"), { recursive: true });
     await mkdir(join(home, ".local/bin"), { recursive: true });
-    for (const role of ["runner", "request"]) {
+    for (const role of ["runner"]) {
       const invite = await call("connections/invite", { role, device: "mac-a" });
       expect(invite.status).toBe(201);
       const key = await call("connections/redeem", {}, invite.body.invitation);
@@ -304,7 +298,6 @@ export async function withRunner(
           ...(isolated
             ? { QT_HUB_TOKEN_FILE: join(home, "hub") }
             : {
-                QT_REQUEST_TOKEN_FILE: join(home, "request"),
                 QT_RUNNER_TOKEN_FILE: join(home, "runner"),
               }),
           ...(request.kind === "claude"
@@ -326,35 +319,29 @@ export async function withRunner(
       child.stderr.on("data", (b) => {
         stderr += b;
       });
-      child.stdin.end(args.includes("submit") ? JSON.stringify(request) : undefined);
+      child.stdin.end();
       const [code, signal] = await once(child, "close");
       if (kill) {
-        const failure =
-          signal === "SIGKILL" ? null : (await call(`starts/${request.request_id}`)).body;
+        const failure = signal === "SIGKILL" ? null : await status();
         expect(signal, failure?.reason ?? stderr).toBe("SIGKILL");
       } else expect(code, stderr).toBe(0);
       return stdout;
     };
-    const command = "mods/conductor/runner/request.ts";
-    const submit = async () => JSON.parse(await exec([command, "submit"]));
-    const status = async () => JSON.parse(await exec([command, "status", request.request_id]));
-    const poll = (kill = false) => exec(["mods/conductor/runner/main.ts", "--once"], kill);
-    // Conductor にプロセス操作を渡さず、Hub への依頼だけで完結することを確かめる。
-    const conductor: RunnerTest["conductor"] = async (name, params, toolId) =>
-      JSON.parse(
-        await exec([
-          "--input-type=module",
-          "-e",
-          `
-        import {runExecTool} from "./mods/conductor/src/exec-tools.ts";
-        const caps = {fetch:async (url,init) => {
-          const res = await fetch(url,{...init,headers:{...init.headers,Authorization:"Bearer hub"}});
-          return {status:res.status,ok:res.ok,text:await res.text()};
-        }};
-        const result=await runExecTool(caps,process.env.QT_HUB_URL,...${JSON.stringify([`qt_exec_${name}`, params, toolId])});
-        console.log(JSON.stringify(result));`,
-        ]),
-      );
+    let key = "";
+    const submit = async () => {
+      const job = await startOnMcp(env, request);
+      key = job.key;
+      return job;
+    };
+    const status = async () => (await call(`starts/${key}`)).body;
+    const poll = (kill = false) => exec(["apps/runner/runner/main.ts", "--once"], kill);
+    const launch: RunnerTest["launch"] = async (work) => {
+      const job = await startOnMcp(env, work);
+      await poll();
+      const state = await job.read();
+      expect(state.lease_id, JSON.stringify(state)).toBeTruthy();
+      return { ...job, lease_id: String(state.lease_id) };
+    };
     const bridge = async (source: string) =>
       exec(["--input-type=module", "-e", source], false, true);
     const monitor = async () => {
@@ -362,7 +349,7 @@ export async function withRunner(
       const key = await call("connections/redeem", {}, invite.body.invitation);
       expect(key.status).toBe(200);
       await writeFile(join(home, "hub"), key.body.token, { mode: 0o600 });
-      return exec(["mods/conductor/monitor/main.ts", "--once"], false, true);
+      return exec(["apps/runner/monitor/main.ts", "--once"], false, true);
     };
     const guard = async (operation: unknown) => {
       await writeFile(join(home, "guard-hub"), "hub", { mode: 0o600 });
@@ -390,7 +377,7 @@ export async function withRunner(
       if (!output) throw new Error(err);
       return { code, ...JSON.parse(output) };
     };
-    await run({ home, submit, status, poll, faults, conductor, monitor, bridge, guard });
+    await run({ home, submit, status, poll, faults, launch, monitor, bridge, guard });
   } finally {
     server.close();
     await writeFile(join(home, "done"), "");

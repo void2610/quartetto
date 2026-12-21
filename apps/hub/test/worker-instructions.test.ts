@@ -19,7 +19,6 @@ beforeAll(async () => {
   env = {
     DB: db,
     HUB_TOKEN: "operator",
-    START_REQUEST_TOKEN: "submit",
     START_RUNNER_HOST: "mac-a",
   };
   await db

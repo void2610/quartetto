@@ -1,7 +1,7 @@
 import { generateId, leasePatchSchema, slugSchema, workerBriefSchema } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
-import { sharesConductorPool, workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
+import { workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import {
   canInterruptRunner,
@@ -15,13 +15,7 @@ import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import {
-  type ExternalGrant,
-  authenticateExternalClient,
-  clientsWithEphemeral,
-  externalRefusal,
-  externalStartId,
-} from "../external-clients.js";
+import { type ExternalGrant, externalRefusal, externalStartId } from "../external-clients.js";
 import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
 import { mcpOwners, mcpStartGrants } from "../mcp-oauth.js";
@@ -35,17 +29,9 @@ import {
 } from "../runner-hosts.js";
 import { recomputeTaskState } from "../task-state.js";
 import { writeTask } from "../task-write.js";
-import { hasHumanOrigin } from "../worker-admission.js";
 import { readApprovalObservation, recordApprovalObservation } from "../worker-approvals.js";
 import { workerBranch } from "../worker-branch.js";
-import {
-  assertStartAllowed,
-  checkBrief,
-  recordGuard,
-  requiresSharedPool,
-  reservedSharedPool,
-  startRefusal,
-} from "../worker-guard.js";
+import { checkBrief } from "../worker-guard.js";
 import { retimeInstructions } from "../worker-instructions.js";
 import { computeCandidates, projectDefaultRequires } from "./leases.js";
 
@@ -57,7 +43,7 @@ const queueCursor = z
   .refine(([through, after]) => after <= through);
 const claimBatch = z.object({ keys: z.array(id).min(1).max(CLAIM_LIMIT) }).strict();
 const request = workerBriefSchema
-  .pick({ goal: true, acceptance: true, claude_reason: true })
+  .pick({ goal: true, acceptance: true })
   .extend({
     request_id: id,
     project_id: id,
@@ -66,10 +52,6 @@ const request = workerBriefSchema
     host_id: slugSchema.optional(),
     branch: workerBranch.optional(),
     acceptance: workerBriefSchema.shape.acceptance.min(1),
-    human_message_id: z
-      .string()
-      .regex(/^con_[0-9a-f]{16}$/)
-      .optional(),
   })
   .strict()
   .refine((v) => !v.provider_id || usesApiProvider(v.kind ?? DEFAULT_RUNNER_KIND), {
@@ -124,23 +106,6 @@ interface Row {
   updated_at: string;
 }
 
-/** 依頼用の鍵ごとの区別。管理用トークンと Conductor は区別せず、すべての依頼を見られる */
-function requesterOf(principal: HubVariables["principal"] | undefined): string | null {
-  if (principal?.kind === "request_token") return "request_token";
-  if (principal?.kind === "connection_key" && principal.role === "request")
-    return `key:${principal.id}`;
-  return null;
-}
-
-// 移行前の依頼は登録元を控えていないので、従来の共通トークンからだけ見えるようにする。
-function visibleTo(row: Row, requester: string | null) {
-  return (
-    requester === null ||
-    row.requester === requester ||
-    (row.requester === null && requester === "request_token")
-  );
-}
-
 const select = `SELECT s.*,t.status AS task_status,t.project_id,p.status AS project_status,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at
  FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN projects p ON p.id=t.project_id LEFT JOIN leases l ON s.lease_id=l.id`;
 const find = (db: D1Database, key: string) =>
@@ -148,7 +113,7 @@ const find = (db: D1Database, key: string) =>
 function view(row: Row | null) {
   if (!row) throw notFound("start");
   const input = JSON.parse(row.input) as z.infer<typeof request> & {
-    origin?: "conductor" | "external";
+    origin?: "external";
     organizer_delivery?: "direct" | "redeem";
   };
   const { requester: _requester, ...rest } = row;
@@ -234,24 +199,16 @@ async function reusableSource(
 async function register(
   env: Env,
   input: z.infer<typeof request>,
-  requester: string | null,
-  origin?: "external",
+  requester: string,
   binding?: ExistingTaskBinding,
 ) {
   const db = env.DB;
   const key = input.request_id;
-  if (input.host_id && !origin)
-    throw new ApiError("validation_failed", "host_id は MCP の起動依頼専用です");
-  if (!origin && key.startsWith("external-"))
-    throw new ApiError("validation_failed", "external- は外部受付の内部 ID に予約されています");
-  // 外部からの依頼には、人間の発言の代わりに設定された許可で受けたことを残す。
-  const brief = origin
-    ? {
-        ...input,
-        origin,
-        ...(binding?.source_lease_id ? { from_lease_id: binding.source_lease_id } : {}),
-      }
-    : input;
+  const brief = {
+    ...input,
+    origin: "external",
+    ...(binding?.source_lease_id ? { from_lease_id: binding.source_lease_id } : {}),
+  };
   const body = JSON.stringify(brief);
   const existing = (row: Row) => {
     if (
@@ -259,7 +216,7 @@ async function register(
         ? JSON.stringify({ ...JSON.parse(row.input), provider_id: undefined }) !== body
         : row.input !== body) ||
       (binding && row.task_id !== binding.task_id) ||
-      !visibleTo(row, requester)
+      row.requester !== requester
     )
       throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
     return view(row);
@@ -278,11 +235,6 @@ async function register(
     throw new ApiError("project_archived", "保管済みのプロジェクトです");
   const requires = projectDefaultRequires(input.project_id, project.config);
   await assertProjectRepository(db, input.project_id, input.goal, [input.project_id]);
-  if (!origin && !(await hasHumanOrigin(db, input.project_id, { data: input })))
-    throw new ApiError(
-      "validation_failed",
-      "依頼元の人間の発言を human_message_id に指定してください",
-    );
   if (binding?.source_request_id) {
     const client = mcpStartGrants(env).find((entry) => entry.id === binding.client_id);
     if (!client) throw notFound("start");
@@ -311,7 +263,6 @@ async function register(
     );
     if (!target || !source.host_id || binding.source_version == null)
       throw new ApiError("stale_base", "元の担当・提供先・Runner が利用できません");
-    await assertStartAllowed(db, sharesConductorPool(target), input.claude_reason);
     const reserved = await tryAcquire(
       db,
       generateId("lease"),
@@ -356,11 +307,6 @@ async function register(
     if (!candidates.some((candidate) => candidate.host_id === input.host_id))
       throw new ApiError("agent_offline", "指定した作業ホストはこの依頼で利用できません");
   }
-  await assertStartAllowed(
-    db,
-    await requiresSharedPool(db, input.kind ?? DEFAULT_RUNNER_KIND, input.provider_id),
-    input.claude_reason,
-  );
   if (binding) {
     // Keep the original task; queue only while it is the same open, unassigned version.
     await db
@@ -420,16 +366,9 @@ async function register(
 const EXTERNAL_BATCH = 8;
 const externalOwner = (clientId: string) => `external:${clientId}`;
 
-function parseExternalInput(value: unknown) {
-  const input = request.parse(value);
-  if (input.human_message_id)
-    throw new ApiError("validation_failed", "外部受付に human_message_id は書けません");
-  return input;
-}
-
 const readExternalBody = (body: string) => {
   try {
-    return parseExternalInput(JSON.parse(body));
+    return request.parse(JSON.parse(body));
   } catch {
     return null;
   }
@@ -437,15 +376,15 @@ const readExternalBody = (body: string) => {
 
 export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean) {
   const db = env.DB;
-  const clients = mcpStartGrants(env, true);
+  const clients = mcpStartGrants(env);
   if (!clients.some((entry) => Date.parse(entry.expires_at) > Date.now()) && !refuseWithoutGrant)
     return 0;
   const { results } = await db
     .prepare(
-      "SELECT client_id,request_id,input FROM external_start_inbox WHERE status='pending' ORDER BY created_at,client_id,request_id LIMIT ?",
+      "SELECT client_id,request_id,input,mcp_owner FROM external_start_inbox WHERE status='pending' ORDER BY created_at,client_id,request_id LIMIT ?",
     )
     .bind(EXTERNAL_BATCH)
-    .all<{ client_id: string; request_id: string; input: string }>();
+    .all<{ client_id: string; request_id: string; input: string; mcp_owner: string | null }>();
   let changed = 0;
   for (const row of results) {
     const input = readExternalBody(row.input);
@@ -453,7 +392,8 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
     let status: "accepted" | "refused" = "refused";
     let taskId: string | null = null;
     let reason: string | null;
-    if (!input || input.request_id !== row.request_id) reason = "外部依頼の形式が不正です";
+    if (!row.mcp_owner || !input || input.request_id !== row.request_id)
+      reason = "外部依頼の形式が不正です";
     else {
       reason = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
       if (!reason) {
@@ -473,7 +413,6 @@ export async function admitExternalStarts(env: Env, refuseWithoutGrant: boolean)
               env,
               { ...input, request_id: key },
               externalOwner(row.client_id),
-              "external",
               existingTask ?? undefined,
             )
           ).task_id;
@@ -565,7 +504,7 @@ export async function submitExternalStart(
   env: Env,
   client: ExternalGrant,
   body: unknown,
-  mcpOwner?: string,
+  mcpOwner: string,
   binding?: Pick<
     ExistingTaskBinding,
     | "task_id"
@@ -576,9 +515,13 @@ export async function submitExternalStart(
     | "source_version"
   >,
 ) {
-  const input = parseExternalInput(body);
-  if (input.host_id && !mcpOwner)
-    throw new ApiError("validation_failed", "host_id は MCP の起動依頼専用です");
+  const input = request.parse(body);
+  checkBrief(input.acceptance);
+  if (binding?.source_request_id && input.provider_id)
+    throw new ApiError(
+      "validation_failed",
+      "引き継ぎ時は元の実行と同じ提供先を使用します。provider_id は省いてください",
+    );
   const refusal = externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND);
   if (refusal) throw new ApiError("forbidden", refusal);
   const db = env.DB;
@@ -589,8 +532,8 @@ export async function submitExternalStart(
     .prepare(
       "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at,mcp_owner) VALUES (?,?,?,'pending',?,?,?) ON CONFLICT(client_id,request_id) DO NOTHING",
     )
-    .bind(client.id, input.request_id, serialized, at, at, mcpOwner ?? null);
-  if (binding && mcpOwner) {
+    .bind(client.id, input.request_id, serialized, at, at, mcpOwner);
+  if (binding) {
     const run = await externalStartId(client.id, input.request_id);
     if (binding.source_request_id)
       await reusableSource(
@@ -657,7 +600,7 @@ export async function submitExternalStart(
     )
     .bind(client.id, input.request_id)
     .first<{ input: string; status: string; mcp_owner: string | null }>();
-  if (mcpOwner && row?.mcp_owner && row.mcp_owner !== mcpOwner) throw notFound("start");
+  if (row?.mcp_owner !== mcpOwner) throw notFound("start");
   if (row?.input !== serialized)
     throw new ApiError("already_exists", "同じ依頼 ID に別の内容が登録されています");
   return { request_id: input.request_id, status: row.status };
@@ -667,29 +610,20 @@ export async function externalStartStatus(
   env: Env,
   client: ExternalGrant,
   key: string,
-  project?: string,
-  mcpOwner?: string,
+  project: string,
+  mcpOwner: string,
 ) {
   const row = await env.DB.prepare(
     "SELECT input,status,reason,mcp_owner FROM external_start_inbox WHERE client_id=? AND request_id=?",
   )
     .bind(client.id, key)
     .first<{ input: string; status: string; reason: string | null; mcp_owner: string | null }>();
-  if (
-    !mcpOwner &&
-    (await env.DB.prepare(
-      "SELECT 1 FROM mcp_existing_task_starts WHERE client_id=? AND request_id=?",
-    )
-      .bind(client.id, key)
-      .first())
-  )
-    throw notFound("start");
   const input = row ? readExternalBody(row.input) : null;
   if (
     !row ||
     !input ||
-    (!!mcpOwner && !!row.mcp_owner && row.mcp_owner !== mcpOwner) ||
-    (project !== undefined && input.project_id !== project) ||
+    row.mcp_owner !== mcpOwner ||
+    input.project_id !== project ||
     externalRefusal(client, input.project_id, input.kind ?? DEFAULT_RUNNER_KIND)
   )
     throw notFound("start");
@@ -697,7 +631,7 @@ export async function externalStartStatus(
     row.status === "accepted" ? await find(env.DB, await externalStartId(client.id, key)) : null;
   const owned = start?.requester === externalOwner(client.id) ? start : null;
   // 依頼者が指定済みのホストだけを照合する。Runner やブラウザの操作先とは区別する。
-  const hostId = mcpOwner && row.mcp_owner === mcpOwner ? input.host_id : undefined;
+  const hostId = input.host_id;
   const confirmed =
     hostId &&
     owned?.lease_id &&
@@ -756,45 +690,6 @@ export async function ownedExternalRun(
     .first();
   if (!lease) throw notFound("start");
   return view(row);
-}
-
-export function externalStartRoutes() {
-  const app = new Hono<{ Bindings: Env }>();
-  const auth = async (env: Env, header: string | undefined) => {
-    const client = await authenticateExternalClient(
-      clientsWithEphemeral(env.EXTERNAL_START_CLIENTS, env.EXTERNAL_START_CLIENTS_EPHEMERAL),
-      header,
-    );
-    if (!client) throw new ApiError("unauthorized", "外部依頼用の鍵が必要です");
-    if (Date.parse(client.expires_at) <= Date.now())
-      throw new ApiError("forbidden", "外部クライアントの許可が期限切れです");
-    return client;
-  };
-  app.post(
-    "/external/starts",
-    bodyLimit({
-      maxSize: 16384,
-      onError: () => {
-        throw new ApiError("payload_too_large", "外部依頼は 16 KiB 以下にしてください");
-      },
-    }),
-    async (c) => {
-      const client = await auth(c.env, c.req.header("Authorization"));
-      const body: unknown = await c.req.json().catch(() => {
-        throw new ApiError("validation_failed", "外部依頼は JSON にしてください");
-      });
-      return c.json(await submitExternalStart(c.env, client, body), 202);
-    },
-  );
-
-  app.get("/external/starts/:key", async (c) => {
-    const client = await auth(c.env, c.req.header("Authorization"));
-    const key = id.parse(c.req.param("key"));
-    const result = await externalStartStatus(c.env, client, key);
-    const { task_id: _task, ...body } = result;
-    return c.json(body);
-  });
-  return app;
 }
 
 async function claim(
@@ -865,16 +760,6 @@ async function claim(
             ? "project_archived"
             : null;
     if (blocked) return reject(blocked);
-    const refusal = await startRefusal(
-      db,
-      await reservedSharedPool(db, row.lease_id),
-      input.claude_reason,
-    );
-    if (refusal) {
-      await recordGuard(db, refusal.rule);
-      // 予約で他の仕事を塞がないよう、担当が動き始める前に返す。
-      return reject(refusal.rule === "G-15" ? "usage_restricted" : "reason_required");
-    }
     // 予約した lease はすでに容量に数えている。起動権だけを一度渡す。
     const taken = await db
       .prepare(`UPDATE worker_starts SET status='starting',reason=NULL,updated_at=?
@@ -934,16 +819,8 @@ async function claim(
   const candidates = input.host_id
     ? choices.filter((candidate) => candidate.host_id === input.host_id)
     : choices;
-  const candidate =
-    candidates.find(
-      (c) => c.available && (!sharesConductorPool(c) || !!input.claude_reason?.trim()),
-    ) ?? candidates.find((c) => c.available);
+  const candidate = candidates.find((c) => c.available);
   if (!candidate) return wait(candidates[0]?.reason ?? `no_${kind}_candidate`);
-  const refusal = await startRefusal(db, sharesConductorPool(candidate), input.claude_reason);
-  if (refusal) {
-    if (row.reason !== "usage_restricted") await recordGuard(db, refusal.rule);
-    return refusal.rule === "G-15" ? wait("usage_restricted") : reject("reason_required");
-  }
   const leaseId = generateId("lease");
   const placement = {
     agentId: candidate.agent_id,
@@ -1278,19 +1155,8 @@ export async function controlRunnerStart(
 
 export function startRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
-  app.post("/starts", async (c) =>
-    c.json(
-      await register(c.env, request.parse(await c.req.json()), requesterOf(c.get("principal"))),
-    ),
-  );
   app.get("/starts/:key", async (c) => {
-    const row = await find(c.env.DB, c.req.param("key"));
-    const requester = requesterOf(c.get("principal"));
-    // 依頼用の鍵には、自分が登録した依頼だけを見せる。Conductor の依頼は見せない
-    if (row && requester !== null && !visibleTo(row, requester)) throw notFound("start");
-    const start = view(row);
-    if (start.input.origin === "conductor" && requester !== null) throw notFound("start");
-    return c.json(start);
+    return c.json(view(await find(c.env.DB, c.req.param("key"))));
   });
   app.post("/starts/:key/control", async (c) =>
     c.json(
@@ -1323,11 +1189,7 @@ export function startRoutes() {
   app.get("/runner/:host/poll", async (c) => {
     const db = c.env.DB;
     // 許可が設定されている場合だけ、Runner の取得時に外部受付を確認する。
-    if (
-      c.env.EXTERNAL_START_CLIENTS ||
-      c.env.EXTERNAL_START_CLIENTS_EPHEMERAL ||
-      c.env.MCP_ACCESS_OPERATOR
-    )
+    if (c.env.EXTERNAL_START_CLIENTS || c.env.MCP_ACCESS_OPERATOR)
       await admitExternalStarts(c.env, false);
     const kinds = JSON.stringify(supported(c.req.query("kinds")));
     // 設定を失っても担当済みの作業と未送信の終了報告は同じホストに残る。

@@ -3,9 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requireProfile, storeProfile, writePrivate } from "@quartetto/connection/profile";
 import { afterEach, expect, it, vi } from "vitest";
-import { conductorCommand } from "../src/conductor.js";
 import { paths } from "../src/config.js";
-import { assignedHere, configured, selected } from "../src/services.js";
+import { configured, selected } from "../src/services.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -28,48 +27,22 @@ function sample() {
 
 it("指定したサービスは重複を除き、不明な名前を拒む", () => {
   expect(selected(["runner", "runner", "relay"])).toEqual(["runner", "relay"]);
-  expect(() => selected(["other"])).toThrow("conductor");
-  expect(
-    assignedHere([{ enabled: false, kind: "conductor", config: { relay_host: "desk" } }], "desk"),
-  ).toBe(false);
-});
-it("他のホストに割り当てた Conductor は起動しない", async () => {
-  const { env, profile } = sample();
-  const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    const role = new Headers(init.headers).get("Authorization")?.slice(7);
-    if (url.includes("/agents"))
-      return Response.json({
-        items: [
-          { id: "conductor", kind: "conductor", enabled: true, config: { relay_host: "other" } },
-        ],
-      });
-    return Response.json({ role, device: "desk", id: "dev_0123456789abcdef" });
-  });
-  vi.stubGlobal("fetch", fetch);
-  expect(await configured(env, profile, [])).toEqual(["relay", "runner"]);
-  await expect(configured(env, profile, ["conductor"])).rejects.toThrow("割り当て");
-  expect(await configured(env, profile, ["runner"])).toEqual(["runner"]);
-  expect(await configured(env, profile, ["relay"])).toEqual(["relay"]);
-  await expect(configured(env, { ...profile, token_files: {} }, ["runner"])).rejects.toThrow(
-    "端末鍵",
-  );
-  expect(() => conductorCommand(env, false)).toThrow("origin");
+
+  expect(() => selected(["other"])).toThrow("relay / runner / monitor");
 });
 
-it("見回りだけを起動でき、既定では Conductor と同じ場所で実行する", async () => {
+it("監視と実行を独立して起動でき、他の担当や対話の設定を参照しない", async () => {
   const { env, profile } = sample();
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    expect(url).not.toContain("/agents");
     const role = new Headers(init.headers).get("Authorization")?.slice(7);
-    if (url.includes("/agents"))
-      return Response.json({
-        items: [
-          { id: "conductor", kind: "conductor", enabled: true, config: { relay_host: "desk" } },
-        ],
-      });
     return Response.json({ role, device: "desk", id: "dev_0123456789abcdef" });
   });
   expect(await configured(env, profile, ["monitor"])).toEqual(["monitor"]);
-  expect(await configured(env, profile, [])).toEqual(["relay", "runner", "monitor", "conductor"]);
+  expect(await configured(env, profile, [])).toEqual(["relay", "runner", "monitor"]);
+  const runnerOnly = { ...profile, token_files: { relay: "keys/relay" } };
+  expect(await configured(env, runnerOnly, [])).toEqual(["relay", "runner"]);
+  await expect(configured(env, runnerOnly, ["monitor"])).rejects.toThrow("hub の端末鍵");
 });
 
 it("別の鍵やホストが環境にあれば Hub に送らない", async () => {

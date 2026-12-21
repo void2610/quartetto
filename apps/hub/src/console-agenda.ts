@@ -9,7 +9,9 @@ import {
 import { z } from "zod";
 import { attachmentMetasFor } from "./attachments.js";
 import { now } from "./db/helpers.js";
+import type { Env } from "./env.js";
 import { agendaOut } from "./routes/records.js";
+import { syncHumanWait } from "./task-state.js";
 import { AGENDA_LIST_KINDS_SQL, writeWaiting } from "./waiting-write.js";
 
 interface AgendaRowFull {
@@ -38,7 +40,31 @@ const changeSchema = z.discriminatedUnion("action", [
   z.object({ ...version, action: z.literal("clear") }).strict(),
 ]);
 
-export function agendaQueries(db: D1Database, notifyInbox?: () => Promise<void>) {
+export function agendaQueries(
+  db: D1Database,
+  notifyInbox?: () => Promise<void>,
+  scheduleTaskEvent?: Env["scheduleTaskEvent"],
+) {
+  const answerQuestion = async (id: string, updatedAt: string, answer: string | null) => {
+    const parsed = z
+      .object({ ...version, answer: z.string().min(1).nullable() })
+      .safeParse({ id, updated_at: updatedAt, answer });
+    if (!parsed.success) throw new Error("質問の指定または回答が不正です。");
+    const question = await db
+      .prepare(
+        "SELECT ref FROM agenda WHERE id = ? AND kind = 'question_to_human' AND updated_at = ?",
+      )
+      .bind(id, updatedAt)
+      .first<{ ref: string | null }>();
+    if (!question) throw new Error("質問が更新または削除されています。再読み込みしてください。");
+    const next = new Date(Math.max(Date.now(), Date.parse(updatedAt) + 1)).toISOString();
+    await writeWaiting({ DB: db }, async (write) => {
+      await write({ kind: "answer-question", id, version: updatedAt, updatedAt: next, answer });
+      await syncHumanWait({ DB: db, scheduleTaskEvent }, question.ref);
+    });
+    if (notifyInbox) await notifyInbox().catch(() => undefined);
+    return { ok: true as const };
+  };
   const changeAgenda = async (input: ConsoleAgendaChange) => {
     const parsed = changeSchema.safeParse(input);
     if (!parsed.success) throw new Error("確認事項の操作または日時が不正です。");
@@ -82,21 +108,14 @@ export function agendaQueries(db: D1Database, notifyInbox?: () => Promise<void>)
     }));
   };
 
-  // FIX-59: 今回の判断の束で決めたもの。open の question_to_human の最古の
-  // created_at 以降に resolved_at がある done の question_to_human を、resolved_at 順に返す。
-  // open が無ければ束は無いので空
+  // 最後の未回答項目を閉じた後も、最近の回答を確認・訂正できる。
   const decidedAgenda = async (): Promise<ConsoleAgendaItem[]> => {
-    const oldest = await db
-      .prepare(
-        "SELECT MIN(created_at) AS min_created FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
-      )
-      .first<{ min_created: string | null }>();
-    if (!oldest?.min_created) return [];
     const { results } = await db
       .prepare(
-        "SELECT * FROM agenda WHERE kind = 'question_to_human' AND status = 'done' AND resolved_at IS NOT NULL AND resolved_at >= ? ORDER BY resolved_at ASC, created_at ASC",
+        `SELECT * FROM agenda WHERE kind = 'question_to_human' AND status = 'done'
+        AND resolved_at IS NOT NULL AND resolution IS NOT NULL
+        ORDER BY resolved_at DESC, id DESC LIMIT 20`,
       )
-      .bind(oldest.min_created)
       .all<AgendaRowFull>();
     const metas = await attachmentMetasFor(
       db,
@@ -108,7 +127,7 @@ export function agendaQueries(db: D1Database, notifyInbox?: () => Promise<void>)
     }));
   };
 
-  // 確認事項の画面 (Agenda.dc.html): 判断のカード以外の確認事項を状態ごとに30件ずつ返す。
+  // 確認事項の画面: 判断のカード以外の確認事項を状態ごとに30件ずつ返す。
   // open は「期限が過ぎた (due_at の古い順) → 期限つき (due_at の近い順) →
   // 期限なし (created_at の新しい順)」。区切りごとに agenda_open_list の索引の順で
   // 31件まで読み、並べ直さずに頭から取るので、読む行は区切りごとの31件までに収まる
@@ -165,58 +184,18 @@ export function agendaQueries(db: D1Database, notifyInbox?: () => Promise<void>)
     return parsed as AgendaListCursor;
   };
 
-  // 1ページ分の ref を種類ごとにまとめて IN で1回ずつ引く (行ごとに問い合わせない)
+  // 参照先のタスク名だけをページ単位でまとめて取得する。
   const agendaListItems = async (rows: AgendaListRow[]): Promise<ConsoleAgendaListItem[]> => {
-    const refsOf = (prefix: string) => [
-      ...new Set(rows.flatMap((r) => (r.ref?.startsWith(prefix) ? [r.ref] : []))),
-    ];
-    const taskRefs = refsOf("tsk_");
-    const consoleRefs = refsOf("con_");
-    const utteranceRefs = refsOf("utt_");
-    const marks = (refs: string[]) => refs.map(() => "?").join(", ");
-    const [taskRows, consoleRows, utteranceRows] = await Promise.all([
-      taskRefs.length > 0
-        ? db
-            .prepare(`SELECT id, title FROM tasks WHERE id IN (${marks(taskRefs)})`)
-            .bind(...taskRefs)
-            .all<{ id: string; title: string }>()
-            .then((r) => r.results)
-        : Promise.resolve([] as { id: string; title: string }[]),
-      consoleRefs.length > 0
-        ? db
-            .prepare(`SELECT id, text FROM console_messages WHERE id IN (${marks(consoleRefs)})`)
-            .bind(...consoleRefs)
-            .all<{ id: string; text: string | null }>()
-            .then((r) => r.results)
-        : Promise.resolve([] as { id: string; text: string | null }[]),
-      utteranceRefs.length > 0
-        ? db
-            .prepare(
-              `SELECT id, text, console_message_id FROM utterances WHERE id IN (${marks(utteranceRefs)})`,
-            )
-            .bind(...utteranceRefs)
-            .all<{ id: string; text: string; console_message_id: string | null }>()
-            .then((r) => r.results)
-        : Promise.resolve([] as { id: string; text: string; console_message_id: string | null }[]),
-    ]);
-    const taskTitle = new Map(taskRows.map((r) => [r.id, r.title]));
-    const consoleText = new Map(consoleRows.map((r) => [r.id, r.text]));
-    const utterance = new Map(utteranceRows.map((r) => [r.id, r]));
-    return rows.map((r) => {
-      const ref = r.ref;
-      const utt = ref ? utterance.get(ref) : undefined;
-      return {
-        ...r,
-        ref_title: ref ? (taskTitle.get(ref) ?? null) : null,
-        // rule_candidate の本文には要約が付くので、本文を切り分けず ref の発言の原文を返す
-        ref_text: ref ? (consoleText.get(ref) ?? utt?.text ?? null) : null,
-        ref_message_id: ref
-          ? consoleText.has(ref)
-            ? ref
-            : (utt?.console_message_id ?? null)
-          : null,
-      };
-    });
+    const refs = [...new Set(rows.flatMap((r) => (r.ref?.startsWith("tsk_") ? [r.ref] : [])))];
+    const titles = new Map<string, string>();
+    if (refs.length) {
+      const tasks = await db
+        .prepare(`SELECT id, title FROM tasks WHERE id IN (${refs.map(() => "?").join(",")})`)
+        .bind(...refs)
+        .all<{ id: string; title: string }>();
+      for (const task of tasks.results) titles.set(task.id, task.title);
+    }
+    return rows.map((r) => ({ ...r, ref_title: r.ref ? (titles.get(r.ref) ?? null) : null }));
   };
 
   const agendaList = async (query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage> => {
@@ -330,5 +309,5 @@ export function agendaQueries(db: D1Database, notifyInbox?: () => Promise<void>)
     return row?.n ?? 0;
   };
 
-  return { changeAgenda, agenda, decidedAgenda, agendaList, agendaOpenCount };
+  return { answerQuestion, changeAgenda, agenda, decidedAgenda, agendaList, agendaOpenCount };
 }

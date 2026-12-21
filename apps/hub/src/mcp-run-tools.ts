@@ -36,6 +36,7 @@ const instruction = guarded.extend({
 const actionSchema = z.discriminatedUnion("action", [
   guarded.extend({ action: z.literal("cancel") }),
   guarded.extend({ action: z.literal("close") }),
+  guarded.extend({ action: z.literal("interrupt") }),
   guarded.extend({
     action: z.literal("set_branch"),
     branch: workerBranch,
@@ -118,11 +119,11 @@ const definitions = {
   control_worker_run: {
     permission: "control",
     description:
-      "Request close, cancel, or a branch change on your owned Worker at the observed lease and version. A request is not confirmation of completion.",
+      "Request close, cancel, interrupt, or a branch change on your owned Worker at the observed lease and version. A request is not confirmation of completion.",
     inputSchema: schema(
       {
         ...fenced,
-        action: { enum: ["cancel", "close", "set_branch"] },
+        action: { enum: ["cancel", "close", "interrupt", "set_branch"] },
         branch: { type: "string", maxLength: 240 },
       },
       [...Object.keys(fenced), "action"],

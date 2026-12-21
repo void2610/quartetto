@@ -2,7 +2,9 @@
 
 ## 1. 会話を引き継ぐ条件
 
-`qt_exec_assign` は Runner の終了済みの会話を同じプロジェクトの別タスクで使う。候補の `operations.reuse` を確認し、`from_lease_id` に正常終了して返却済みの lease、残りに `qt_exec_start` と同じ指示を指定する。元のタスクに条件を足すときは、稼働中に `qt_exec_send` で渡す。
+終了した Worker の会話を、同じプロジェクト内の別のタスクで再び使える。実行中のタスクに条件を足すときは [追加指示](worker-instructions.md)、人が話すエージェントを替えるときは [対話相手の引き継ぎ](../clients.md#対話相手を替えるとき) を参照。
+
+- MCP は [`reuse_worker_run`](mcp-events.md#既存タスクへの起動) を使う。自分で作成した行き先のタスクとその作成記録に加え、元の実行の `source_request_id`、`source_lease_id`、`source_version` を指定する。同じ主体が所有する、互換性がある実行に限る。元の実行先や提供先を変更することはできない。
 
 ## 2. Hub での予約
 
@@ -16,7 +18,7 @@ Runner は前回の実行記録の依頼 ID、lease、タスク、種別、提�
 
 ## 4. 一体プロセス（companion processes）
 
-`mods/conductor/src/companion-processes.ts` に、Worker と一体のプロセスの種類の定義を集める。
+`apps/runner/src/companion-processes.ts` に、Worker と一体のプロセスの種類の定義を集める。
 
 ### 4.1 種類の定義
 
@@ -42,4 +44,4 @@ Runner は前回の実行記録の依頼 ID、lease、タスク、種別、提�
 
 `closeCompanionProcesses(run, workdir)` が ps を1回読み、種類ごとに該当を集め、種類ごとの猶予で TERM → 猶予 → KILL のスクリプトを流す。止めた `{kind, pids}` を返す。
 
-`unity-close.ts` は Unity 専用の入口（`uloopUnityPids` / `unityCloseScript` / `closeUloopUnity` は companion 側の実装へ委譲）。`closeCompanionProcesses` は後片付けの段 `companion-processes` が呼ぶ（docs/design/worker-lifecycle.md）。claude-local の lease を閉じても止めても Unity 以外の一体プロセスも止まり、止められなくても close 全体は止めない（失敗は結果の `cleanup` に残る）。
+[後片付け](worker-lifecycle.md) の `companion-processes` で対象を閉じる。失敗は `cleanup` に残し、ほかの後片付けを続ける。

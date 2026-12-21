@@ -179,7 +179,7 @@ export function recentEventIconNode(icon: RecentEventIcon, size = 18): React.Rea
   }
 }
 
-/** 経過の1行 (Task.dc.html)。文・アイコン・色は「最近」と同じ describeRecentEvent で作る */
+/** 経過の1行。文・アイコン・色は「最近」と同じ describeRecentEvent で作る */
 function timelineRow(
   ev: TaskEvent,
   leases: ConsoleLeaseItem[],

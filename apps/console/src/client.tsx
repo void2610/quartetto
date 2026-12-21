@@ -1,5 +1,4 @@
 // ブラウザ側 (CN-09, CN-24)。React で描き、/api/snapshot を読み直す (CN-05)。
-// CN-14: note は送ったら読み直しを待たずに一覧へ足し、失敗したらその場で失敗と理由を出す。
 // CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
   ConsoleAgendaChange,
@@ -9,8 +8,6 @@ import type {
   ConsoleApiShape,
   ConsoleArtifactPage,
   ConsoleArtifactQuery,
-  ConsoleConversationCursor,
-  ConsoleConversationPage,
   ConsoleFinishedTasksPage,
   ConsoleHostDetail,
   ConsoleMemoryCreate,
@@ -20,33 +17,20 @@ import type {
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
-import {
-  CONVERSATION_PAGE_SIZE,
-  MAX_ATTACHMENTS_PER_MESSAGE,
-  parseRoute,
-} from "@quartetto/core/pure/console";
+import { parseRoute } from "@quartetto/core/pure/console";
 import type { InstructionInput, WorkerInstruction } from "@quartetto/core/pure/worker-instruction";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
-import { createActionSender, postJson, readAction } from "./console-actions.js";
-import { showToast } from "./context-menu.js";
+import { postJson } from "./console-actions.js";
 import { DetailStore } from "./detail-store.js";
-import { processImageFile } from "./image.js";
 import { apiFetch } from "./session.js";
 import { AppView } from "./ui.js";
-import {
-  type ConductorPowerAction,
-  type ConductorPowerPending,
-  type LocalSendState,
-  canAddAttachments,
-  conductorPowerFailureText,
-  enterKeyAction,
-  isSearchShortcut,
-  optimisticMessage,
-  settleConductorPower,
-} from "./view.js";
+import { isSearchShortcut } from "./view.js";
 import "./styles.css";
 
+let refreshedAt: Date | undefined;
+let syncError: string | null = null;
+let refreshSeq = 0;
 let lastSnapshot: ConsoleSnapshot | null = null;
 // FIX-60: 詳細は id ごとに覚えておく。読み直しで消さないので画面がスケルトンに戻らない
 const taskStore = new DetailStore<ConsoleTaskDetail>();
@@ -55,20 +39,6 @@ const hostStore = new DetailStore<ConsoleHostDetail>();
 let searchOpen = false;
 let sidebarOpen = false;
 let panelOpen = false;
-let panelHidden = false;
-let dropActive = false;
-let composerKey = 0;
-const local: LocalSendState = { items: [], error: null };
-let powerPending: ConductorPowerPending | null = null;
-let powerFailure: string | null = null;
-let powerTimer: ReturnType<typeof setTimeout> | null = null;
-
-/** CN-26: 送信前の添付。送る前に WebP へ変換した Blob とプレビューの URL を持つ */
-interface PendingAttachment {
-  blob: Blob;
-  url: string;
-}
-let pendingAttachments: PendingAttachment[] = [];
 
 const rootEl = document.getElementById("app");
 const root = rootEl ? createRoot(rootEl) : null;
@@ -82,20 +52,6 @@ async function loadFinishedTasks(
   const res = await apiFetch(`/api/projects/${segment}/finished-tasks?limit=20&offset=${offset}`);
   if (!res.ok) throw new Error(`終わったタスクを読み込めませんでした (${res.status})`);
   return (await res.json()) as ConsoleFinishedTasksPage;
-}
-
-/** 会話の before より古い1ページを引く */
-async function loadOlderConversation(
-  before: ConsoleConversationCursor,
-): Promise<ConsoleConversationPage> {
-  const q = new URLSearchParams({
-    created_at: before.created_at,
-    id: before.id,
-    limit: String(CONVERSATION_PAGE_SIZE),
-  });
-  const res = await apiFetch(`/api/conversation/before?${q}`);
-  if (!res.ok) throw new Error(`古い会話を読み込めませんでした (${res.status})`);
-  return (await res.json()) as ConsoleConversationPage;
 }
 
 /** 終わったタスクの件数だけを先に引く (見出し用)。limit=0 で行は返らない */
@@ -194,39 +150,6 @@ async function cancelTask(id: string, keepalive?: boolean): Promise<void> {
   if (!keepalive) refreshAll();
 }
 
-/** 起動・終了を Hub に頼む。結果の到着 (または打ち切り) は renderApp の settleConductorPower で見る */
-async function requestConductorPower(action: ConductorPowerAction): Promise<void> {
-  powerFailure = null;
-  powerPending = { action, at: new Date().toISOString() };
-  renderApp();
-  // 結果が来ないままでも打ち切りの時刻に画面を描き直す
-  if (powerTimer !== null) clearTimeout(powerTimer);
-  powerTimer = setTimeout(renderApp, (action === "stop" ? 60 : 180) * 1000 + 1000);
-  try {
-    const res = await apiFetch("/api/conductor/power", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    if (!res.ok) {
-      const body = (await res.json().catch(() => null)) as {
-        error?: string | { message?: string };
-      } | null;
-      const reason =
-        typeof body?.error === "string" ? body.error : (body?.error?.message ?? `${res.status}`);
-      powerPending = null;
-      powerFailure = conductorPowerFailureText(action, reason);
-    }
-  } catch (err) {
-    powerPending = null;
-    powerFailure = conductorPowerFailureText(
-      action,
-      err instanceof Error ? err.message : String(err),
-    );
-  }
-  renderApp();
-}
-
 const saveProjectLabel: ConsoleApiShape["updateProjectLabel"] = async (id, input) => {
   const response = await postJson(`/api/projects/${encodeURIComponent(id)}/label`, input);
   const result = (await response.json()) as { ok: boolean };
@@ -253,18 +176,6 @@ async function submitInstruction(input: InstructionInput): Promise<WorkerInstruc
 
 function renderApp(): void {
   if (!root || !lastSnapshot) return;
-  if (powerPending) {
-    const settled = settleConductorPower(
-      powerPending,
-      lastSnapshot.conductor ?? null,
-      lastSnapshot.events,
-      new Date(),
-    );
-    if (settled) {
-      powerPending = null;
-      powerFailure = settled.failure;
-    }
-  }
   // FIX-60: 詳細は覚えているものをそのまま出す。読み込み中でも詳細があれば
   // AppView はスケルトンにしない (スケルトンは詳細が無い間だけ)
   const route = parseRoute(window.location.hash);
@@ -272,8 +183,19 @@ function renderApp(): void {
   root.render(
     <AppView
       snapshot={lastSnapshot}
+      refreshedAt={refreshedAt}
+      syncError={syncError}
+      onRefresh={refreshAll}
+      onAnswerQuestion={(id, updated_at, answer) =>
+        submitAction(`/api/agenda/${encodeURIComponent(id)}/answer`, { updated_at, answer })
+      }
+      onCompleteHumanTask={(id, updated_at) =>
+        submitAction(`/api/tasks/${encodeURIComponent(id)}/complete-human`, { updated_at })
+      }
+      onReopenTask={(id, updated_at) =>
+        submitAction(`/api/tasks/${encodeURIComponent(id)}/reopen`, { updated_at })
+      }
       now={new Date()}
-      local={local}
       route={window.location.hash}
       {...detail?.props}
       detailLoading={detail?.loading ?? false}
@@ -288,13 +210,16 @@ function renderApp(): void {
         return (await res.json()) as ConsoleSnapshot["tasks"];
       }}
       onLoadFinishedTasks={loadFinishedTasks}
-      onLoadOlderConversation={loadOlderConversation}
       onLoadFinishedTasksCount={loadFinishedTasksCount}
       onLoadMemory={loadMemory}
       onLoadArtifacts={loadArtifacts}
       onLoadAgenda={loadAgenda}
       onChangeAgenda={changeAgenda}
       onAnswerMemoryReview={answerMemoryReview}
+      onMemoryApplied={async (id) => {
+        await postJson(`/api/memory-reviews/${encodeURIComponent(id)}/applied`, {});
+        refreshAll();
+      }}
       onMemoryInstruction={sendMemoryInstruction}
       onAddMemory={addMemory}
       onDeleteMemory={deleteMemory}
@@ -303,15 +228,8 @@ function renderApp(): void {
       onCancelTask={cancelTask}
       onSaveProjectLabel={saveProjectLabel}
       onSubmitInstruction={submitInstruction}
-      powerPending={powerPending}
-      powerFailure={powerFailure}
-      onConductorPower={(action) => void requestConductorPower(action)}
       sidebarOpen={sidebarOpen}
       panelOpen={panelOpen}
-      panelHidden={panelHidden}
-      composerKey={composerKey}
-      dropActive={dropActive}
-      pendingAttachments={pendingAttachments.map((a) => ({ url: a.url }))}
       onSidebarOpenChange={(open) => {
         sidebarOpen = open;
         renderApp();
@@ -369,28 +287,46 @@ async function loadDetail(): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  if (!rootEl) return;
-  const res = await apiFetch("/api/snapshot");
-  if (!res.ok) {
-    rootEl.textContent = `読み込めませんでした (${res.status})`;
-    return;
+  // 通知と手動更新が重なっても遅れて届いた古い一覧には戻さない。
+  const seq = ++refreshSeq;
+  try {
+    const res = await apiFetch("/api/snapshot");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const snapshot = (await res.json()) as ConsoleSnapshot;
+    if (seq !== refreshSeq) return;
+    lastSnapshot = snapshot;
+    refreshedAt = new Date();
+    syncError = null;
+  } catch (err) {
+    if (seq !== refreshSeq) return;
+    syncError = err instanceof Error ? err.message : "通信に失敗しました";
+    if (!lastSnapshot) {
+      root?.render(
+        <main className="overview-error" role="alert">
+          <h1>稼働状況を読み込めませんでした</h1>
+          <p>{syncError}</p>
+          <button type="button" onClick={refreshAll}>
+            再読み込み
+          </button>
+        </main>,
+      );
+      return;
+    }
   }
-  lastSnapshot = (await res.json()) as ConsoleSnapshot;
-  // サーバー側の会話に載った楽観的な1件は二重に出さない
-  const serverTexts = new Set(
-    (lastSnapshot.conversation ?? []).filter((i) => i.kind === "message").map((i) => i.text),
-  );
-  for (const dropped of local.items.filter((i) => serverTexts.has(i.text))) {
-    for (const url of dropped.local_attachment_urls ?? []) URL.revokeObjectURL(url);
-  }
-  local.items = local.items.filter((i) => !serverTexts.has(i.text));
   renderApp();
 }
 
 /** FIX-60: snapshot と詳細は同時に取り始める (詳細は refreshAll / loadDetail 側) */
-function refreshAll(): void {
-  void refresh();
-  void loadDetail();
+async function refreshAll(): Promise<void> {
+  await Promise.all([refresh(), loadDetail()]);
+}
+
+async function submitAction(path: string, data: Record<string, unknown>): Promise<void> {
+  try {
+    await postJson(path, data);
+  } finally {
+    await refreshAll();
+  }
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -403,100 +339,8 @@ function scheduleRefreshAll(): void {
   }, 300);
 }
 
-/** Blob を base64 へ (Hub への添付の形) */
-async function blobToBase64(blob: Blob): Promise<string> {
-  const buf = new Uint8Array(await blob.arrayBuffer());
-  let bin = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < buf.length; i += CHUNK) {
-    bin += String.fromCharCode(...buf.subarray(i, i + CHUNK));
-  }
-  return btoa(bin);
-}
-
-/** CN-26: 選んだ / 貼った画像を添付に足す。最大4枚までで、超えたら足さずに理由を出す */
-async function addImageFiles(files: File[]): Promise<void> {
-  const images = files.filter((f) => f.type.startsWith("image/"));
-  if (images.length === 0) return;
-  if (!canAddAttachments(pendingAttachments.length, images.length, MAX_ATTACHMENTS_PER_MESSAGE)) {
-    local.error = `画像は ${MAX_ATTACHMENTS_PER_MESSAGE} 枚までです`;
-    renderApp();
-    return;
-  }
-  local.error = null;
-  try {
-    for (const file of images) {
-      const blob = await processImageFile(file);
-      pendingAttachments = [...pendingAttachments, { blob, url: URL.createObjectURL(blob) }];
-    }
-  } catch (err) {
-    local.error = err instanceof Error ? err.message : String(err);
-  }
-  renderApp();
-}
-
-/** CN-14: 送信の直後に一覧へ足し、失敗したらその場で出す。添付は blob URL のサムネイルで即座に出し、Hub に保存されて読み直されたら Hub の画像に差し替わる */
-function sendNote(text: string, ref?: string) {
-  local.error = null;
-  const sending = ref ? [] : pendingAttachments;
-  if (!ref) pendingAttachments = [];
-  const item = {
-    ...optimisticMessage(
-      text,
-      new Date(),
-      sending.map((a) => a.url),
-    ),
-    ...(ref ? { ref } : {}),
-  };
-  local.items = [...local.items, item];
-  if (!ref) composerKey += 1;
-  renderApp();
-  if (!ref) {
-    // FIX-52: 送信のあと入力欄にフォーカスを戻す (描き直し後の textarea を取り直す)
-    noteTextarea()?.focus();
-    requestAnimationFrame(() => noteTextarea()?.focus());
-  }
-  return sendAction(
-    { action: "note", ref, text },
-    {
-      attachments: sending.length
-        ? () =>
-            Promise.all(
-              sending.map(async (a) => ({
-                mime: a.blob.type || "image/webp",
-                data_base64: await blobToBase64(a.blob),
-              })),
-            )
-        : undefined,
-      failed(error) {
-        item.send_state = "failed";
-        item.send_error = error;
-        local.error = error;
-        renderApp();
-      },
-    },
-  );
-}
-
-function sendTaskNote(ref: string, input: HTMLTextAreaElement) {
-  if (!ref || input.dataset.taskNoteInput !== ref || !input.value.trim()) return;
-  const text = input.value;
-  input.value = "";
-  void sendNote(text, ref);
-}
-
-const sendAction = createActionSender(refreshAll, (_command, error) =>
-  showToast(`送信できませんでした（${error}）`, "error"),
-);
-
-function noteTextarea(): HTMLTextAreaElement | null {
-  return document.querySelector("textarea[data-note-text]");
-}
-
 document.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
-  // 要対応のシートを開くカードは React 側で扱うので、パネルの開閉に触れない
-  if (target.closest("[data-waiting-open]")) return;
   if (target.closest("[data-search-open]")) {
     searchOpen = true;
     sidebarOpen = false;
@@ -509,19 +353,8 @@ document.addEventListener("click", (event) => {
     renderApp();
     return;
   }
-  if (target.closest("[data-panel-toggle]") || target.closest("[data-open-panel]")) {
-    if (window.innerWidth >= 1024 && window.location.hash.startsWith("#/conductor")) {
-      panelHidden = !panelHidden;
-    } else {
-      panelHidden = false;
-      panelOpen = true;
-    }
-    renderApp();
-    return;
-  }
-  if (target.closest("[data-panel-close]")) {
-    panelOpen = false;
-    panelHidden = true;
+  if (target.closest("[data-panel-toggle]")) {
+    panelOpen = true;
     renderApp();
     return;
   }
@@ -532,132 +365,9 @@ document.addEventListener("click", (event) => {
     renderApp();
     return;
   }
-  const removeTarget = target.closest("[data-remove-attachment]") as HTMLElement | null;
-  if (removeTarget) {
-    const index = Number(removeTarget.dataset.removeAttachment ?? -1);
-    const removed = pendingAttachments[index];
-    if (removed) {
-      URL.revokeObjectURL(removed.url);
-      pendingAttachments = pendingAttachments.filter((_, i) => i !== index);
-      renderApp();
-    }
-    return;
-  }
-  if (target.closest("[data-send-note]")) {
-    const input = noteTextarea();
-    if (input && (input.value || pendingAttachments.length > 0)) {
-      void sendNote(input.value);
-      input.value = "";
-    }
-    return;
-  }
-  const button = target.closest("button[data-action]") as HTMLElement | null;
-  if (!button) return;
-  const action = button.dataset.action ?? "";
-  const ref = button.dataset.ref ?? "";
-  if (action === "answer-input") {
-    const input = document.querySelector<HTMLInputElement>(
-      `input[data-answer-input="${CSS.escape(ref)}"]`,
-    );
-    if (input?.value) void sendAction({ action: "answer", ref, text: input.value });
-    return;
-  }
-  if (action === "task-note") {
-    // CN-21: 「返事を書く」はその場の入力欄から note を送る (ref はタスクの id)
-    const input = button
-      .closest("form")
-      ?.querySelector<HTMLTextAreaElement>("textarea[data-task-note-input]");
-    if (input) sendTaskNote(ref, input);
-    return;
-  }
-  const command = readAction(button.dataset);
-  if (command) void sendAction(command);
 });
 
-// CN-24 (6): 細かいポインタの端末は Enter で送り Shift+Enter で改行する。変換の確定と粗いポインタでは送らない
-document.addEventListener("keydown", (event) => {
-  const target = event.target as HTMLElement;
-  if (!target.matches?.("textarea[data-note-text]")) return;
-  if (enterKeyAction(event, window.matchMedia("(pointer: fine)").matches) !== "send") return;
-  event.preventDefault();
-  const input = target as HTMLTextAreaElement;
-  if (input.value || pendingAttachments.length > 0) {
-    void sendNote(input.value);
-    input.value = "";
-  }
-});
-
-// 判断待ちのカードの返信欄も会話の入力欄と同じく、細かいポインタの端末は Enter で送る
-document.addEventListener("keydown", (event) => {
-  const target = event.target as HTMLElement;
-  if (!target.matches?.("textarea[data-task-note-input]")) return;
-  if (enterKeyAction(event, window.matchMedia("(pointer: fine)").matches) !== "send") return;
-  event.preventDefault();
-  const input = target as HTMLTextAreaElement;
-  const ref = input.dataset.taskNoteInput ?? "";
-  sendTaskNote(ref, input);
-});
-
-// CN-26: ファイルの選択と入力欄への貼り付けで画像を添付する
-document.addEventListener("change", (event) => {
-  const target = event.target as HTMLInputElement;
-  if (!target.matches?.("input[data-attach-input]")) return;
-  const files = Array.from(target.files ?? []);
-  target.value = "";
-  void addImageFiles(files);
-});
-
-document.addEventListener("paste", (event) => {
-  const target = event.target as HTMLElement;
-  if (!target.matches?.("textarea[data-note-text]")) return;
-  const files = Array.from(event.clipboardData?.files ?? []);
-  if (files.some((f) => f.type.startsWith("image/"))) {
-    event.preventDefault();
-    void addImageFiles(files);
-  }
-});
-
-// FIX-52: 中央の列へのドラッグ＆ドロップで画像を添付する (選択や貼り付けと同じ処理に通す)
-function setDropActive(next: boolean): void {
-  if (dropActive === next) return;
-  dropActive = next;
-  renderApp();
-}
-
-document.addEventListener("dragover", (event) => {
-  const target = event.target as HTMLElement;
-  if (!target.closest?.("[data-drop-zone]")) return;
-  event.preventDefault();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-  setDropActive(true);
-});
-
-document.addEventListener("dragleave", (event) => {
-  const zone = (event.target as HTMLElement).closest?.("[data-drop-zone]");
-  if (!zone) return;
-  // 列の中の子要素へ移っただけなら消さない
-  if (event.relatedTarget instanceof Node && zone.contains(event.relatedTarget)) return;
-  setDropActive(false);
-});
-
-document.addEventListener("drop", (event) => {
-  const target = event.target as HTMLElement;
-  if (!target.closest?.("[data-drop-zone]")) return;
-  event.preventDefault();
-  setDropActive(false);
-  const files = Array.from(event.dataTransfer?.files ?? []);
-  if (files.length > 0) void addImageFiles(files);
-});
-
-document.addEventListener("dragend", () => setDropActive(false));
-
-// CN-27: メニューの「済んだ」など、data-action のボタン経由でない操作を受ける
-window.addEventListener("qt-menu-action", (event) => {
-  const command = readAction((event as CustomEvent<unknown>).detail);
-  if (command) void sendAction(command);
-});
-
-// 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する (Search.dc.html)
+// 検索のパレットは ⌘K (Mac) / Ctrl+K で開閉する
 window.addEventListener("keydown", (event) => {
   if (isSearchShortcut(event)) {
     event.preventDefault();
@@ -684,12 +394,16 @@ refreshAll();
 async function watchLoop(): Promise<void> {
   for (;;) {
     try {
+      const started = Date.now();
       const res = await apiFetch("/api/wait");
       if (res.ok) {
         const body = (await res.json()) as { changed?: boolean };
         // 隠れたタブは読み直さない (D1 の読み取りの枠を食う)。表に出たときに visibilitychange で読む
-        if (body.changed && !document.hidden) scheduleRefreshAll();
-        // 空 (時間切れ) なら、そのまま待ち直す
+        const stale = !refreshedAt || Date.now() - refreshedAt.getTime() >= 60_000;
+        if (!document.hidden && (body.changed || stale || syncError)) scheduleRefreshAll();
+        // 通知先が未設定の環境では応答がすぐ返る。再接続を連打しない。
+        if (!body.changed && Date.now() - started < 1000)
+          await new Promise((resolve) => setTimeout(resolve, 5_000));
       } else {
         await new Promise((resolve) => setTimeout(resolve, 5_000));
       }

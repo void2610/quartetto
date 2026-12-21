@@ -3,6 +3,7 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
 const app = createApp();
@@ -194,10 +195,11 @@ it("reads actual GitHub webhook state only for the current observed full head, w
 });
 
 it("reports the latest attempt on retry even when both starts share a timestamp", async () => {
-  const first = "review-retry-first";
-  const created = await call("starts", { ...input, request_id: first }, "dot");
-  expect(created.status).toBe(200);
-  const args = { project_id: "quartetto", task_id: created.body.task_id };
+  const { key: first, task_id } = await startOnMcp(env, {
+    ...input,
+    request_id: "review-retry-first",
+  });
+  const args = { project_id: "quartetto", task_id };
   await env.DB.batch([
     env.DB.prepare(
       "UPDATE worker_starts SET status='failed',result=?,created_at=?,updated_at=? WHERE request_id=?",
@@ -217,10 +219,10 @@ it("reports the latest attempt on retry even when both starts share a timestamp"
 });
 
 it("exposes only task-local deliverable evidence and bounded permitted activity types", async () => {
-  const request_id = "review-fixture-start";
-  const created = await call("starts", { ...input, request_id }, "dot");
-  expect(created.status).toBe(200);
-  const task = created.body.task_id;
+  const { key: request_id, task_id: task } = await startOnMcp(env, {
+    ...input,
+    request_id: "review-fixture-start",
+  });
   const claimed = (await call(`${runner}${request_id}/claim`, {}, "relay")).body.start;
   const lease = claimed.lease_id;
   const report = await call(

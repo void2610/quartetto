@@ -1,425 +1,335 @@
-// 作業パネルを試験用の snapshot で撮り、手本 (WorkPanel.dc.html) の同じ状態と並べた画像を作る。
-// 使い方: pnpm --filter @quartetto/console build の後に node tools/console-shot/panel.mjs <出力フォルダ>
-import { readFileSync } from "node:fs";
+// ビルド済みの Console を合成データで操作する。ネットワークにも実際の Hub にも接続しない。
+import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { createServer } from "node:http";
-import { createRequire } from "node:module";
-import { extname, join } from "node:path";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-// playwright-core は tools/qt-muse の依存を借りる
-const require = createRequire(new URL("../qt-muse/package.json", import.meta.url));
-const { chromium, devices } = require("playwright-core");
-const root = new URL("../../", import.meta.url).pathname;
-const outDir = process.argv[2];
-if (!outDir) throw new Error("撮った画像を置くフォルダを渡す");
-await mkdir(outDir, { recursive: true });
-
+import { launch } from "./browser.mjs";
+const root = fileURLToPath(new URL("../../apps/console/public", import.meta.url));
+const out = process.argv[2];
+if (!out) throw new Error("出力先のディレクトリが必要です");
+await mkdir(out, { recursive: true });
+const origin = "http://localhost";
 const now = Date.now();
-const ago = (min) => new Date(now - min * 60_000).toISOString();
-const jstToday = (hm) => {
-  const [h, m] = hm.split(":").map(Number);
-  const d = new Date(now + 9 * 3_600_000);
-  d.setUTCHours(h, m, 0, 0);
-  return new Date(d.getTime() - 9 * 3_600_000).toISOString();
-};
+const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+const dates = { created_at: ago(90), updated_at: ago(3) };
+const stoppedId = "tsk_0000000000000005";
+const manualId = "tsk_0000000000000002";
+const taskId = "tsk_0000000000000001";
+const questionId = "agd_0000000000000001";
 
-// 手本の renderVals と同じ中身の試験用 snapshot
-const task = (id, project_id, title, status, extra = {}) => ({
-  id,
-  project_id,
-  parent_id: null,
-  title,
-  status,
-  notes: "",
-  data: {},
-  created_at: ago(300),
-  updated_at: ago(0),
-  ...extra,
-});
-const lease = (id, agent_id, project_id, task_id, activity_text, lastMin, extra = {}) => ({
-  id,
-  agent_id,
-  project_id,
-  task_id,
-  status: "active",
-  external_ref: {},
-  acquired_at: ago(lastMin + 10),
-  updated_at: ago(lastMin),
-  latest_worker_status: "working",
-  latest_worker_status_at: ago(lastMin),
-  activity_text,
-  last_activity_at: ago(lastMin),
-  ...extra,
-});
-const project = (id, name, repo) => ({
-  id,
-  name,
-  repo,
-  config: {},
-  status: "active",
-  created_at: ago(9999),
-  updated_at: ago(9999),
-});
-const agent = (id, kind, name) => ({
-  id,
-  kind,
-  name,
-  pool_id: null,
-  capabilities: [],
-  max_concurrency: 2,
-  config: {},
-  enabled: true,
-  active: 1,
-  created_at: ago(9999),
-  updated_at: ago(9999),
-  ssh_host: null,
-  agent_connected: null,
-});
-const pr = (id, ref, state, title, extra = {}) => ({
-  id,
-  ref,
-  state,
-  task_id: null,
-  lease_id: null,
-  task_title: null,
-  project_id: "color",
-  project_repo: "sample-team-org/color-journal",
-  updated_at: ago(30),
-  title,
-  url: `https://github.com/${ref.replace("#", "/pull/")}`,
-  draft: false,
-  ci: null,
-  ...extra,
-});
-const prEvent = (seq, taskId, num, min) => ({
-  seq,
-  task_id: taskId,
-  lease_id: null,
-  type: "artifact",
-  payload: { kind: "pr", ref: `sample-team/quartetto#${num}`, from: "approved", to: "merged" },
-  created_at: ago(min),
-});
-const statusEvent = (seq, taskId, state, min) => ({
-  seq,
-  task_id: taskId,
-  lease_id: null,
-  type: "worker.status",
-  payload: { state },
-  created_at: ago(min),
-});
-const snapshot = {
-  summary: {},
-  agenda: [],
-  decided_agenda: [],
-  tasks: [
-    task(
-      "tsk_wait",
-      "quartetto",
-      "Windows を Quartetto の Worker のエージェントにする",
-      "waiting",
+function snapshot(empty) {
+  const base = {
+    summary: {
+      tasks_by_status: {},
+      active_leases: [],
+      pools: [],
+      prs_needing_attention: [],
+      agenda: { open_questions: 0, due: [] },
+    },
+    projects: [],
+    agenda: [],
+    decided_agenda: [],
+    tasks: [],
+    leases: [],
+    agents: [],
+    hosts: [],
+    pools: [],
+    providers: [],
+    prs: [],
+    events: [],
+    agenda_open_count: 0,
+    memory_review_count: 0,
+  };
+  if (empty) return base;
+  const task = {
+    ...dates,
+    id: taskId,
+    title: "検索結果の絞り込みを実装する",
+    project_id: "atlas",
+    parent_id: null,
+    status: "in_progress",
+    notes: "モバイルとデスクトップの両方で検証します。",
+    data: {},
+  };
+  const lease = {
+    ...dates,
+    id: "lse_0000000000000001",
+    agent_id: "codex",
+    host_id: "lab",
+    project_id: "atlas",
+    task_id: taskId,
+    status: "active",
+    acquired_at: ago(42),
+    external_ref: {},
+    latest_worker_status: "working",
+    latest_worker_status_at: ago(9),
+    activity_text: "検索条件を変更したときの表示をテスト中",
+    last_activity_at: ago(2),
+  };
+  return {
+    ...base,
+    projects: ["Atlas", "Orchard", "Toolbox"].map((name, i) => ({
+      ...dates,
+      id: name.toLowerCase(),
+      name,
+      repo: `example/${name.toLowerCase()}`,
+      sort_order: i,
+      config: {},
+      status: "active",
+    })),
+    hosts: ["Studio Mac", "Build Server", "Notebook"].map((name, i) => ({
+      ...dates,
+      id: ["lab", "build", "mobile"][i],
+      name,
+      start: "relay",
+      labels: [i === 1 ? "os:linux" : "os:macos", "tool:codex", "tool:claude"],
+      max_concurrency: i === 0 ? 4 : 2,
+      config: {},
+      labels_reported_at: ago(2),
+      one_lease_per_project: true,
+      enabled: true,
+      sort_order: i,
+      active: i === 2 ? 0 : 1,
+      connected: i !== 2,
+    })),
+    agents: ["Codex", "Claude Code", "Muse"].map((name, i) => ({
+      ...dates,
+      id: ["codex", "claude", "muse"][i],
+      name,
+      kind: ["codex", "claude", "muse"][i],
+      pool_id: i === 1 ? "claude-subscription" : null,
+      enabled: true,
+      active: i === 2 ? 0 : 1,
+      max_concurrency: 2,
+      needs: [],
+      abilities: ["coding"],
+      config: {},
+      sort_order: i,
+      fit_host_ids: ["lab", "build"],
+      is_primary: i === 0,
+    })),
+    pools: [
       {
-        data: {
-          waiting_on: "human",
-          human_action:
-            "win-a で claude にログインしてください（ssh -p 2222 <user>@<host> で claude を起動し、/login）。",
+        ...dates,
+        id: "claude-subscription",
+        description: "Claude",
+        capacity: 3,
+        paused_until: null,
+        active: 1,
+        usage: {
+          measured_at: ago(1),
+          windows: [
+            { kind: "five_hour", percent_used: 32, resets_at: ago(-124) },
+            { kind: "seven_day", percent_used: 58, resets_at: ago(-3563) },
+          ],
         },
       },
-    ),
-    task("tsk_run1", "quartetto", "Console の作業パネルを設計し直す", "in_progress"),
-    task("tsk_run2", "particle", "星あつめの発見の記録の一覧の字の大きさをそろえる", "in_progress"),
-    task("tsk_stall", "color", "色の日記のエム一日目のシナリオの9件の直し", "in_progress"),
-    task("tsk_intr", "quartetto", "Console の作業パネルを1から設計し直す", "interrupted"),
-    task("tsk_review", "color", "エム一日目の9件の直し", "done"),
-    task("tsk_sound", "particle", "スマホで音が鳴り始めるようにする", "done"),
-    task("tsk_ci", "quartetto", "CI を win-a のランナーに移す", "done"),
-  ],
-  leases: [
-    lease(
-      "lse_run1",
-      "conductor",
-      "quartetto",
-      "tsk_run1",
-      "デザインのキャンバスに案を描いています",
-      1,
-    ),
-    lease(
-      "lse_run2",
-      "muse",
-      "particle",
-      "tsk_run2",
-      "撮った画像で、4件とも読めるかを確かめています",
-      4,
-    ),
-    lease("lse_stall", "muse", "color", "tsk_stall", "シナリオを直しています", 40, {
-      external_ref: { task_url: "https://example.com/muse/task" },
-    }),
-  ],
-  prs: [
-    pr(
-      "art_373",
-      "sample-team-org/color-journal#373",
-      "open",
-      "test: UI モンキーテストを実装 (森の庭の MonkeyCommands を範に移植)",
-    ),
-    pr(
-      "art_370",
-      "sample-team-org/color-journal#370",
-      "open",
-      "設定にキーマップ2種 (ノベル向け / PCゲーム向け) を追加",
-      { ci: "passed" },
-    ),
-  ],
-  events: [
-    prEvent(9, "tsk_review", 422, 45),
-    statusEvent(8, "tsk_review", "finished", 45),
-    {
-      seq: 7,
-      task_id: "tsk_sound",
-      lease_id: null,
-      type: "lease.released",
-      payload: {},
-      created_at: ago(60),
-    },
-    prEvent(6, "tsk_sound", 421, 61),
-    statusEvent(5, "tsk_sound", "finished", 62),
-    prEvent(4, "tsk_ci", 420, 63),
-    statusEvent(3, "tsk_ci", "finished", 64),
-    statusEvent(2, "tsk_run1", "working", 70),
-    statusEvent(1, "tsk_run2", "working", 80),
-    {
-      seq: 0,
-      task_id: "tsk_run2",
-      lease_id: null,
-      type: "lease.acquired",
-      payload: { agent_id: "muse" },
-      created_at: ago(90),
-    },
-    {
-      seq: -1,
-      task_id: "tsk_run1",
-      lease_id: null,
-      type: "lease.acquired",
-      payload: { agent_id: "conductor" },
-      created_at: ago(100),
-    },
-  ],
-  conversation: [],
-  conductor: {
-    id: "conductor",
-    state: "working",
-    session_id: "s",
-    turn_started_at: jstToday("15:03"),
-    turn_completed_at: null,
-    heartbeat_at: ago(0),
-    updated_at: ago(0),
-  },
-  projects: [
-    project("quartetto", "Quartetto", "sample-team/quartetto"),
-    project("particle", "星あつめ", "sample-team/particle"),
-    project("color", "色の日記", "sample-team-org/color-journal"),
-  ],
-  agents: [agent("conductor", "claude-local", "Conductor"), agent("muse", "muse", "Muse")],
-  pools: [],
-};
-
-// ビルドした Console を配る (API は Playwright が差し替える)
-const pub = join(root, "apps/console/public");
-const types = {
-  ".html": "text/html",
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".svg": "image/svg+xml",
-  ".woff2": "font/woff2",
-};
-const server = createServer((req, res) => {
-  const path = req.url.split("?")[0];
-  let file = join(pub, path === "/" ? "index.html" : path);
-  let body;
-  try {
-    body = readFileSync(file);
-  } catch {
-    file = join(pub, "index.html");
-    body = readFileSync(file);
-  }
-  res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
-  res.end(body);
-});
-await new Promise((r) => server.listen(0, r));
-const BASE = `http://localhost:${server.address().port}`;
-
-async function routeApi(page) {
-  await page.route("**/api/**", (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/api/snapshot") return route.fulfill({ json: snapshot });
-    // 待ち受けは返さずに保つ (変化なし)
-    if (url.pathname === "/api/wait") return undefined;
-    if (url.pathname === "/api/messages") return route.fulfill({ json: { ok: true } });
-    return route.fulfill({ status: 404, json: {} });
-  });
-}
-
-// 手本の x-dc を、sc-if・sc-for・{{ }} だけ解いて描く (キャンバスの support.js の代わり)
-const dcSource = readFileSync(join(root, "docs/design/console/WorkPanel.dc.html"), "utf8");
-const template = dcSource.slice(dcSource.indexOf("<x-dc>") + 6, dcSource.indexOf("</x-dc>"));
-const script = dcSource.slice(
-  dcSource.indexOf("class Component"),
-  dcSource.lastIndexOf("</script>"),
-);
-async function renderDesign(page, props) {
-  await page.setContent(
-    '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0"></body></html>',
-  );
-  await page.evaluate(
-    ({ template, script, props }) => {
-      class DCLogic {
-        constructor(p) {
-          this.props = p;
-          this.state = null;
-        }
-        setState() {}
-      }
-      const Component = new Function("DCLogic", `${script}; return Component;`)(DCLogic);
-      const vals = new Component(props).renderVals();
-      const holder = document.createElement("div");
-      holder.innerHTML = template;
-      const evalIn = (expr, scope) =>
-        new Function(...Object.keys(scope), `return (${expr});`)(...Object.values(scope));
-      const fill = (text, scope) =>
-        text.replace(/\{\{\s*([\s\S]+?)\s*\}\}/g, (_, e) => {
-          const v = evalIn(e, scope);
-          return typeof v === "function" ? "" : String(v);
-        });
-      const expr = (attr) => attr.replace(/^\{\{\s*|\s*\}\}$/g, "");
-      const walk = (node, scope) => {
-        if (node.nodeType === 3) {
-          node.textContent = fill(node.textContent, scope);
-          return [node];
-        }
-        if (node.nodeType !== 1) return [node];
-        const tag = node.tagName.toLowerCase();
-        if (tag === "sc-if") {
-          if (!evalIn(expr(node.getAttribute("value")), scope)) return [];
-          return [...node.childNodes].flatMap((c) => walk(c, scope));
-        }
-        if (tag === "sc-for") {
-          const list = evalIn(expr(node.getAttribute("list")), scope) ?? [];
-          const as = node.getAttribute("as");
-          return list.flatMap((item) =>
-            [...node.childNodes].flatMap((c) => walk(c.cloneNode(true), { ...scope, [as]: item })),
-          );
-        }
-        if (tag === "helmet") return [node];
-        for (const a of [...node.attributes]) {
-          if (a.name === "onclick" || a.name.startsWith("hint-")) node.removeAttribute(a.name);
-          else if (a.name === "defaultvalue") {
-            node.textContent = fill(a.value, scope);
-            node.removeAttribute(a.name);
-          } else node.setAttribute(a.name, fill(a.value, scope));
-        }
-        const kids = [...node.childNodes].flatMap((c) => walk(c, scope));
-        node.replaceChildren(...kids);
-        return [node];
-      };
-      const out = [...holder.childNodes].flatMap((c) => walk(c, vals));
-      document.body.append(...out);
-    },
-    { template, script, props },
-  );
-  await page.waitForTimeout(400);
-}
-
-const browser = await chromium.launch({ channel: "chrome", headless: true });
-
-async function consolePanel({ name, dark = false, phone = false, after }) {
-  const ctx = await browser.newContext(
-    phone
-      ? { ...devices["iPhone 13"], colorScheme: dark ? "dark" : "light" }
-      : {
-          viewport: { width: 1280, height: 900 },
-          deviceScaleFactor: 2,
-          colorScheme: dark ? "dark" : "light",
+    ],
+    tasks: [
+      task,
+      {
+        ...task,
+        id: manualId,
+        title: "実機で通知音を確認する",
+        project_id: "orchard",
+        status: "waiting",
+        data: {
+          waiting_on: "human",
+          human_action: "実機で通知音を確認する",
+          why_human: "端末のスピーカーから音が出るか確認してください。",
+          summary: "実機確認を待っています。",
         },
-  );
-  const page = await ctx.newPage();
-  await routeApi(page);
-  await page.goto(`${BASE}/#/conductor`, { waitUntil: "domcontentloaded" });
-  await page.waitForSelector("[data-panel-tab]", { state: "attached" });
-  await page.waitForTimeout(600);
-  let panel = page.locator("aside[data-panel]");
-  if (phone) {
-    await page.click('button[aria-label*="作業パネル"]');
-    await page.waitForTimeout(700);
-    panel = page.locator(".panel-sheet");
+      },
+      {
+        ...task,
+        id: "tsk_0000000000000003",
+        title: "画像の変換処理を高速化する",
+        project_id: "orchard",
+      },
+      {
+        ...task,
+        id: "tsk_0000000000000004",
+        title: "コマンドのヘルプを更新する",
+        project_id: "toolbox",
+        status: "review",
+      },
+    ],
+    leases: [
+      lease,
+      {
+        ...lease,
+        id: "lse_0000000000000002",
+        project_id: "orchard",
+        host_id: "build",
+        agent_id: "claude",
+        task_id: "tsk_0000000000000003",
+        activity_text: "変換前後の画質と処理時間を比較中",
+        last_activity_at: ago(6),
+      },
+    ],
+    agenda: [
+      {
+        ...dates,
+        id: questionId,
+        kind: "question_to_human",
+        status: "open",
+        content: "Atlas：検索対象にアーカイブを含めますか？",
+        ref: taskId,
+        due_at: null,
+        options: ["含める", "含めない"],
+        resolved_at: null,
+      },
+    ],
+    prs: [
+      {
+        ...dates,
+        id: "art_sample",
+        ref: "example/toolbox#17",
+        title: "ヘルプに使用例を追加",
+        project_id: "toolbox",
+        state: "open",
+        draft: false,
+        ci: "passed",
+        task_title: "コマンドのヘルプを更新する",
+        task_id: "tsk_0000000000000004",
+        url: "https://github.com/example/toolbox/pull/17",
+      },
+    ],
+    events: [
+      {
+        seq: 1,
+        type: "worker.status",
+        lease_id: lease.id,
+        task_id: taskId,
+        payload: { state: "working" },
+        created_at: ago(2),
+      },
+    ],
+  };
+}
+
+const browser = await launch();
+try {
+  for (const [name, width, height, colorScheme, empty] of [
+    ["desktop", 1440, 960, "light", false],
+    ["mobile", 390, 844, "light", false],
+    ["dark", 1280, 900, "dark", false],
+    ["compact", 320, 720, "dark", false],
+    ["tablet", 820, 1024, "light", false],
+    ["empty", 1280, 850, "light", true],
+  ]) {
+    const data = snapshot(empty);
+    const page = await browser.newPage({
+      viewport: { width, height },
+      colorScheme,
+      locale: "ja-JP",
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    const sent = [];
+    page.on("pageerror", (e) => {
+      errors.push(e.message);
+      console.error(name, e.message);
+    });
+    await page.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      const path = url.pathname;
+      if (path === "/" || /^\/assets\/[\w.-]+$/.test(path))
+        return route.fulfill({ path: join(root, path === "/" ? "index.html" : path) });
+      if (path === "/api/snapshot") return route.fulfill({ json: data });
+      if (path === "/api/wait") return route.fulfill({ json: { changed: false } });
+      if (request.method() === "POST") {
+        const body = request.postDataJSON();
+        sent.push({ path, body });
+        if (path === `/api/tasks/${manualId}/complete-human`) {
+          data.tasks.find((t) => t.id === manualId).status = "done";
+        } else if (path === `/api/tasks/${stoppedId}/reopen`) {
+          data.tasks.find((t) => t.id === stoppedId).status = "open";
+        } else if (path === `/api/agenda/${questionId}/answer`) {
+          data.decided_agenda.push({
+            ...data.agenda.pop(),
+            status: "done",
+            updated_at: ago(0),
+            resolution: { answer: body.answer },
+          });
+        } else errors.push(path);
+        return route.fulfill({ json: { ok: true } });
+      }
+      if (path.startsWith("/api/tasks/")) {
+        const task = data.tasks.find((t) => t.id === path.split("/").at(-1));
+        return route.fulfill({
+          json: {
+            task,
+            leases: data.leases.filter((l) => l.task_id === task.id),
+            events: [],
+            artifacts: [],
+            instructions: [],
+          },
+        });
+      }
+      if (path === "/api/connection-keys") return route.fulfill({ json: [] });
+      if (path.startsWith("/api/runner"))
+        return route.fulfill({ json: { devices: [], runners: [], projects: [], hosts: [] } });
+      errors.push(path);
+      return route.fulfill({ status: 404, json: {} });
+    });
+    const capture = async (suffix) => {
+      const overflow = await page.evaluate(() =>
+        Array.from(
+          document.querySelectorAll(
+            "html,.overview,.ov-card,.ov-layout,.page-wrap,.panel-sheet,.qt-question",
+          ),
+        )
+          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+          .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
+      );
+      assert.deepEqual(overflow, [], name + suffix + JSON.stringify(overflow));
+      await page.screenshot({ animations: "disabled", path: join(out, `${name}${suffix}.png`) });
+    };
+    await page.goto(`${origin}/`);
+    await page.locator("[data-overview]").waitFor();
+    await capture("");
+    if (!empty) {
+      await page.locator(".ov-filter").getByText("稼働中", { exact: true }).click();
+      assert.equal(await page.locator(".ov-work .ov-task").count(), 2);
+      await page.locator(".ov-metrics").getByText("要対応").click();
+      await page.locator(".panel-sheet .qt-question").waitFor();
+      await capture("-panel");
+      await page.keyboard.press("Escape");
+      await page.locator(".panel-sheet").waitFor({ state: "hidden" });
+      await page.locator(".ov-attention").getByText("含める", { exact: true }).click();
+      await page.locator(".ov-attention .qt-question").waitFor({ state: "detached" });
+      await page.locator(".ov-attention .ov-task").click();
+      await page.locator(".qt-manual button").waitFor();
+      await capture("-task");
+      await page.locator(".qt-manual button").click();
+      await page.locator(".qt-manual").waitFor({ state: "detached" });
+      data.tasks.push({
+        ...data.tasks[0],
+        id: stoppedId,
+        status: "interrupted",
+        title: "中断した処理を再開する",
+      });
+      await page.goto(`${origin}/#/tasks/${stoppedId}`);
+      await page.getByRole("button", { name: "未着手に戻す" }).click();
+      await page.locator(".qt-manual").waitFor({ state: "detached" });
+      assert.deepEqual(sent, [
+        {
+          path: `/api/agenda/${questionId}/answer`,
+          body: { updated_at: dates.updated_at, answer: "含める" },
+        },
+        { path: `/api/tasks/${manualId}/complete-human`, body: { updated_at: dates.updated_at } },
+        { path: `/api/tasks/${stoppedId}/reopen`, body: { updated_at: dates.updated_at } },
+      ]);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log("OK", name);
   }
-  if (after) await after(page, panel);
-  await page.waitForTimeout(500);
-  const shotPath = join(outDir, `${name}-console.png`);
-  if (phone) await page.screenshot({ path: shotPath });
-  else await panel.screenshot({ path: shotPath });
-  await page.screenshot({ path: join(outDir, `${name}-console-full.png`) });
-  await ctx.close();
-  return shotPath;
+} finally {
+  await browser.close();
 }
-
-async function design({ name, props, phone = false }) {
-  const ctx = await browser.newContext(
-    phone
-      ? { ...devices["iPhone 13"], colorScheme: props.dark ? "dark" : "light" }
-      : { viewport: { width: 360, height: 900 }, deviceScaleFactor: 2 },
-  );
-  const page = await ctx.newPage();
-  await renderDesign(page, { ...props, phone });
-  const shotPath = join(outDir, `${name}-design.png`);
-  if (phone) await page.screenshot({ path: shotPath });
-  else await page.locator("aside").screenshot({ path: shotPath });
-  await ctx.close();
-  return shotPath;
-}
-
-async function sideBySide(name, left, right) {
-  const ctx = await browser.newContext({
-    viewport: { width: 1000, height: 1000 },
-    deviceScaleFactor: 1,
-  });
-  const page = await ctx.newPage();
-  const img = (p) => `data:image/png;base64,${readFileSync(p).toString("base64")}`;
-  await page.setContent(`<!doctype html><body style="margin:0;background:#888;font:14px system-ui">
-    <div style="display:flex;gap:16px;padding:16px;align-items:flex-start">
-      <figure style="margin:0"><figcaption style="color:#fff;padding:4px 0">手本 (WorkPanel.dc.html)</figcaption><img src="${img(left)}" style="width:360px;display:block"></figure>
-      <figure style="margin:0"><figcaption style="color:#fff;padding:4px 0">Console</figcaption><img src="${img(right)}" style="width:360px;display:block"></figure>
-    </div></body>`);
-  await page.waitForTimeout(200);
-  await page.locator("body > div").screenshot({ path: join(outDir, `${name}.png`) });
-  await ctx.close();
-}
-
-const pickTab = (key) => async (page, panel) => {
-  await panel.locator(`[data-panel-tab="${key}"]`).click();
-};
-const openReply = async (page, panel) => {
-  await panel.locator('[data-action="task-note-open"]').first().click();
-  await panel.locator("textarea[data-task-note-input]").fill("ログインしました。");
-};
-const sendReply = async (page, panel) => {
-  await openReply(page, panel);
-  await panel.locator('[data-action="task-note"]').click();
-  await page.waitForTimeout(600);
-};
-
-const cases = [
-  { name: "waiting", props: { tab: "waiting" } },
-  { name: "running", props: { tab: "running" }, after: pickTab("running") },
-  { name: "recent", props: { tab: "recent" }, after: pickTab("recent") },
-  { name: "reply-open", props: { reply: "open" }, after: openReply },
-  { name: "reply-sent", props: { reply: "sent" }, after: sendReply },
-  { name: "dark", props: { dark: true }, dark: true },
-  { name: "phone", props: {}, phone: true },
-];
-for (const c of cases) {
-  const d = await design({ name: c.name, props: c.props, phone: c.phone });
-  const k = await consolePanel({ name: c.name, dark: c.dark, phone: c.phone, after: c.after });
-  await sideBySide(c.name, d, k);
-  console.log("撮った:", c.name);
-}
-await browser.close();
-server.close();

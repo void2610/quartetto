@@ -11,7 +11,6 @@ import { apiFetch } from "./session.js";
 import { formatJst } from "./view.js";
 
 const purposes: Record<ConnectionRole, string> = {
-  request: "依頼の登録",
   runner: "Worker の実行",
   relay: "中継",
   hub: "Hub の操作",

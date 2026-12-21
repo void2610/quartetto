@@ -187,7 +187,7 @@ it("publishes protected resource discovery and only accepts managed-provider JWT
 it("validates the managed Access application and rejects wrong identities, audiences, and raw keys", async () => {
   const pair = await generateKeyPair("RS256");
   const now = Math.floor(Date.now() / 1000);
-  const edge = "https://quartetto-test.cloudflareaccess.com";
+  const edge = "https://example-team.cloudflareaccess.com";
   const owner = "owner@example.com";
   const audience = "a".repeat(64);
   const secured = {
@@ -268,7 +268,7 @@ it("validates the managed Access application and rejects wrong identities, audie
 it("enables ordinary operations for only the chosen Access owner and project, without any REST key", async () => {
   const keys = await generateKeyPair("RS256");
   const publicKey = await exportJWK(keys.publicKey);
-  const edge = "https://operator-test.cloudflareaccess.com";
+  const edge = "https://test.cloudflareaccess.com";
   const accessAudience = "d".repeat(64);
   const owner = "owner@example.test";
   const viewer = "viewer@example.test";

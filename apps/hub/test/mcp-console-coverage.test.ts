@@ -7,8 +7,6 @@ import { callConsoleTool, consoleToolNames } from "../src/mcp-console-tools.js";
 
 vi.mock("../src/console-service.js", () => ({
   createConsoleService: () => new Proxy({}, { get: (_, method) => async () => method }),
-  getConversation: async () => [],
-  getConductorState: async () => "conductor",
 }));
 vi.mock("../src/runner-devices.js", () => ({
   runnerDevices: async () => "runnerDevices",
@@ -25,6 +23,7 @@ const cases = {
   summary: ["summary"],
   agenda: ["agenda"],
   agendaList: ["agenda_list", { status: "open" }],
+  answerQuestion: ["answer_question", { ...agenda, answer: "test" }],
   changeAgenda: ["reminder", { ...agenda, at: "now" }],
   tasks: ["tasks"],
   finishedTasks: ["finished_tasks", { project_id: null }],
@@ -46,9 +45,6 @@ const cases = {
   ],
   searchTasks: ["search_tasks", { query: "example" }],
   snapshot: ["snapshot"],
-  conversationBefore: ["conversation", { before: { id, created_at: agenda.updated_at } }],
-  postMessage: ["message", { action: "note", text: "example" }],
-  unanswer: ["unanswer", { ref: id }],
   updateProjectLabel: ["project_label", { id, display_name: null, emoji: null }],
   reorderProjects: order("projects"),
   reorderAgents: order("agents"),
@@ -68,12 +64,14 @@ const cases = {
     { agent_id: null, host_id: null, provider_id: null },
   ],
   answerMemoryReview: ["memory_review", { id, choice: "accept" }],
+  markMemoryApplied: ["mark_memory_applied", { id }],
   memoryInstruction: ["memory_instruction", { id, text: "test" }],
   addMemory: ["add_memory", { content: "test", kind: "fact", scope: "global" }],
   deleteMemory: ["delete_memory", { id }],
+  reopenTask: ["reopen_task", { id, expected_updated_at: agenda.updated_at }],
+  completeHumanTask: ["complete_human_task", { id, expected_updated_at: agenda.updated_at }],
   cancelTask: ["cancel_task", { id }],
   artifacts: ["artifacts", { group: "report" }],
-  conductorPower: ["conductor_power", { action: "start" }],
   runnerDevices: ["runners"],
   changeRunner: ["runner_settings", { host: id, key_id: id, enabled: true }],
   inviteRunner: ["invite_runner", { host: id }],
@@ -89,7 +87,6 @@ it("routes every Console method and rejects each tool without an explicit grant"
     ...Object.entries(cases),
     ["changeAgenda", ["delete_agenda", { ...agenda, status: "open" }]],
     ["updateAgentSettings", ["primary_agent", { id }]],
-    ["conductor", ["conductor"]],
   ] as [string, readonly [string, object?]][]) {
     const tool = `console_${name}`;
     const owner = { id, projects: [id] };

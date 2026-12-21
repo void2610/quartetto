@@ -2,14 +2,8 @@
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
-import {
-  authenticate,
-  createRelayAuthRecorder,
-  d1RelayAuthStore,
-  sha256Hex,
-  verifyBearer,
-} from "./auth.js";
-import { connectionAllows, findDevice, isDeviceToken, isStartRequest } from "./connection-keys.js";
+import { authenticate, createRelayAuthRecorder, d1RelayAuthStore, sha256Hex } from "./auth.js";
+import { connectionAllows, findDevice, isDeviceToken } from "./connection-keys.js";
 import type { Env, HubVariables } from "./env.js";
 import { ApiError } from "./errors.js";
 import { findStoredResponse, storeResponse } from "./idempotency.js";
@@ -24,21 +18,20 @@ import {
   organizerTokenRoutes,
 } from "./organizer-tokens.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
-import { conductorRoutes } from "./routes/conductor.js";
 import { connectionRoutes, invitationRoutes } from "./routes/connections.js";
-import { consoleRoutes } from "./routes/console.js";
 import { deploymentRoutes } from "./routes/deployments.js";
 import { dreamingRoutes } from "./routes/dreaming.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
 import { mediaRoutes } from "./routes/media.js";
 import { memoryReviewRoutes } from "./routes/memory-reviews.js";
+import { monitorRoutes } from "./routes/monitor.js";
 import { museKeyRoutes, museRoutes } from "./routes/muse.js";
 import { recordRoutes } from "./routes/records.js";
 import { registryRoutes } from "./routes/registry.js";
 import { relayAgentRoutes, relayRoutes } from "./routes/relay.js";
 import { sshRoutes } from "./routes/ssh.js";
-import { externalStartRoutes, startRoutes } from "./routes/starts.js";
+import { startRoutes } from "./routes/starts.js";
 import { systemRoutes } from "./routes/system.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { instructionRoutes } from "./routes/worker-instructions.js";
@@ -155,25 +148,13 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   githubV1.route("/", githubRoutes());
   app.route("/v1", githubV1);
 
-  // 外部クライアントの鍵は専用経路だけで受け付ける。
-  app.route("/v1", externalStartRoutes());
-
   // FIX-32: relay トークンで入ったホストの記録。間引きの控えは createApp ごとに持つ
   const recordRelayAuth = createRelayAuthRecorder();
 
   app.use("/v1/*", async (c, next) => {
     const path = new URL(c.req.url).pathname;
-    const requestRoute = isStartRequest(c.req.method, path);
     const auth = c.req.header("Authorization");
     const token = auth?.startsWith("Bearer ") ? auth.slice(7) : "";
-    if (
-      (requestRoute || path === "/v1/connections/self") &&
-      c.env.START_REQUEST_TOKEN &&
-      (await verifyBearer(auth, c.env.START_REQUEST_TOKEN))
-    ) {
-      c.set("principal", { kind: "request_token" });
-      return next();
-    }
     if (isDeviceToken(token)) {
       const key = await findDevice(c.env.DB, await sha256Hex(token));
       if (!key) throw new ApiError("unauthorized", "接続用の鍵が無効または失効しています");
@@ -228,10 +209,8 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
     const headerKey =
       c.req.method === "POST" &&
       !secretPath &&
-      !requestRoute &&
       !path.startsWith("/v1/runner/") &&
       !path.startsWith("/v1/monitor/") &&
-      !path.startsWith("/v1/conductor/inbox/") &&
       !path.includes("/instructions")
         ? c.req.header("Idempotency-Key")
         : undefined;
@@ -287,8 +266,7 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());
-  v1.route("/", consoleRoutes());
-  v1.route("/", conductorRoutes());
+  v1.route("/", monitorRoutes());
   v1.route("/", museKeyRoutes());
   v1.route("/", museRoutes());
   v1.route("/", mediaRoutes());
