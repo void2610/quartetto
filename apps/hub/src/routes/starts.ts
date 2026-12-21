@@ -608,7 +608,37 @@ export async function submitExternalStart(
 }
 
 // 受付時の拒否と割り当て待ちは別。直近の Runner の判定だけを公開し、自由記述は渡さない。
+// 同じブラウザのプロファイルを使う Muse は、前の依頼の送信が終わるまで割り当てない
+async function museSubmitting(db: D1Database, agentId: string, key: string) {
+  const busy = await db
+    .prepare(
+      `SELECT 1 FROM worker_starts s JOIN leases l ON l.id=s.lease_id JOIN agents a ON a.id=l.agent_id
+       WHERE s.status='starting' AND s.request_id<>? AND a.kind='muse'
+       AND json_extract(a.config,'$.control_host')=(SELECT json_extract(config,'$.control_host') FROM agents WHERE id=?)
+       LIMIT 1`,
+    )
+    .bind(key, agentId)
+    .first();
+  return busy !== null;
+}
+
+/** 送信の順番待ちの Muse で、自分より先に送る依頼の数 */
+async function museQueueAhead(db: D1Database, key: string) {
+  const ahead = await db
+    .prepare(
+      `SELECT (SELECT count(*) FROM worker_starts s JOIN leases l ON l.id=s.lease_id JOIN agents a ON a.id=l.agent_id
+         WHERE s.status='starting' AND a.kind='muse')
+       + (SELECT count(*) FROM worker_starts q, worker_starts me
+         WHERE me.request_id=? AND q.status='queued' AND q.reason='muse_profile_queue'
+         AND (q.created_at<me.created_at OR (q.created_at=me.created_at AND q.request_id<me.request_id))) AS n`,
+    )
+    .bind(key)
+    .first<{ n: number }>();
+  return ahead?.n ?? 0;
+}
+
 const waitReasons = new Set([
+  "muse_profile_queue",
   "pool_paused",
   "capacity_exceeded",
   "agent_disabled",
@@ -670,6 +700,9 @@ export async function externalStartStatus(
     ...(owned && input.kind === "muse" ? museLaunchIssue(view(owned)) : {}),
     ...(owned?.status === "queued"
       ? { wait_reason: waitReason(owned.reason, input.kind ?? DEFAULT_RUNNER_KIND) }
+      : {}),
+    ...(owned?.status === "queued" && owned.reason === "muse_profile_queue"
+      ? { queue_ahead: await museQueueAhead(env.DB, owned.request_id) }
       : {}),
     ...(hostId ? { requested_host_id: hostId, host_confirmed: !!confirmed } : {}),
     ...(approval ? { pending_approval: approval } : {}),
@@ -845,6 +878,8 @@ async function claim(
     : choices;
   const candidate = candidates.find((c) => c.available);
   if (!candidate) return wait(candidates[0]?.reason ?? `no_${kind}_candidate`);
+  if (kind === "muse" && (await museSubmitting(db, candidate.agent_id, key)))
+    return wait("muse_profile_queue");
   const leaseId = generateId("lease");
   const placement = {
     agentId: candidate.agent_id,

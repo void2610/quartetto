@@ -91,6 +91,8 @@ it("keeps the wait timestamp for unchanged reasons across single and batch claim
     expect(changed.updated_at).not.toBe("2025-01-01T00:00:00.000Z");
     await env.DB.prepare("UPDATE tasks SET status='open' WHERE id=?").bind(first.task_id).run();
     await state("active");
+    // 同じプロファイルの Muse は送信中の依頼があると割り当てないため、先の送信を終えたことにする
+    await env.DB.prepare("UPDATE worker_starts SET status='running' WHERE status='starting'").run();
     expect((await single()).body.start).toMatchObject({ status: "starting", reason: null });
   } finally {
     await state("active");
