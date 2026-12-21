@@ -37,7 +37,19 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
       await page.route("**/*", (route) =>
         route.fulfill({ contentType: "text/html", body: `<meta charset="utf-8">${html}` }),
       );
-      const send = (ms = 6_000) => submitSideChat(page, goal, Date.now() + ms);
+      const send = (ms = 10_000) => submitSideChat(page, goal, Date.now() + ms);
+      // 画面の準備速度に依存せず、送信を試みた後の応答だけを途切れさせる。
+      // URL を確認した後の再照会で失敗しても、Enter は再試行しない。
+      const loseResponse = async () => {
+        const wait = vi.spyOn(page, "waitForTimeout");
+        try {
+          await submitSideChat(page, goal, Date.now() + 10_000, () => {
+            wait.mockRejectedValueOnce(new Error("connection closed"));
+          });
+        } finally {
+          wait.mockRestore();
+        }
+      };
       const fixture = (action: string, before = "", draft = "") => `
     <button hidden data-testid="hatch-chat-compose">hidden</button>
     <textarea hidden aria-label="Message"></textarea>
@@ -76,13 +88,13 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
       await expect(send()).resolves.toBe("https://muse.ai/thread/early");
       expect(await page.title()).toBe("1");
       html = fixture("", 'history.pushState({},"","/thread/unconfirmed")');
-      await expect(send(2600)).rejects.toThrow("muse_delivery_unconfirmed");
+      await expect(loseResponse()).rejects.toThrow("muse_delivery_unconfirmed");
       expect(await page.title()).toBe("1");
       html = fixture('history.pushState({}, "", "/thread/other")');
-      await expect(send(2300)).rejects.toThrow("muse_delivery_unconfirmed");
+      await expect(loseResponse()).rejects.toThrow("muse_delivery_unconfirmed");
       expect(await page.title()).toBe("1");
       html = fixture("", "", "既存の下書き");
-      await expect(send(2100)).rejects.toMatchObject({ reason: "composer" });
+      await expect(send(5_000)).rejects.toMatchObject({ reason: "composer" });
       expect(await page.locator("#box").inputValue()).toBe("既存の下書き");
       expect(await page.title()).toBe("");
       html = "<button>Sign in</button>";
@@ -93,7 +105,7 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
       await browser.close();
     }
   },
-  30000,
+  45_000,
 );
 
 it.runIf(process.env.QT_MUSE_TEST_CHROME)(
