@@ -1,4 +1,8 @@
-import { MUSE_NOT_SENT, isMuseNotSentReason } from "@quartetto/core/pure/muse-run";
+import {
+  MUSE_NOT_SENT,
+  MUSE_NOT_SENT_ACTION,
+  isMuseNotSentReason,
+} from "@quartetto/core/pure/muse-run";
 
 const uncertain = new Map([
   ["muse_command_timeout", "command_timeout"],
@@ -40,6 +44,7 @@ export function museLaunchIssue(run: {
         connection_status: "observation_failed",
         failure_code: code,
         can_reconnect: false,
+        next_action: "wait",
         detail: "送信済みの会話を確認できませんでした。再送せず同じ実行の次の照会を待ってください",
       };
     const sample = run.external_ref.muse_observation;
@@ -60,6 +65,7 @@ export function museLaunchIssue(run: {
     return {
       delivery_status: "not_sent",
       failure_code: run.reason.split(":")[0],
+      next_action: "other_host_or_wait",
       detail:
         "作業ホストの空きメモリが不足しています。別のホストを指定するか、先の仕事の終了を待ってください",
     };
@@ -73,7 +79,12 @@ export function museLaunchIssue(run: {
       run.reason === "cancelled" ||
       run.reason === "task_cancelled")
   ) {
-    return { delivery_status: "not_sent", failure_code: code, detail: MUSE_NOT_SENT[code] };
+    return {
+      delivery_status: "not_sent",
+      failure_code: code,
+      next_action: MUSE_NOT_SENT_ACTION[code],
+      detail: MUSE_NOT_SENT[code],
+    };
   }
   if (failure)
     return {
@@ -81,6 +92,7 @@ export function museLaunchIssue(run: {
       failure_code: failure,
       connection_status: run.result?.reconnect_requested === true ? "reconnecting" : "unconfirmed",
       can_reconnect: failure !== "missing_receipt" && run.result == null && !run.control,
+      next_action: "wait",
       detail: "送信の成否を確認中です。同じ依頼を再送しないでください",
     };
   return {};
