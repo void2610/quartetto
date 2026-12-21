@@ -1,9 +1,11 @@
-// 誰の変更か Hub の lease から決められないときは、人間の書きかけかもしれないので触らない (docs/design/worker-lifecycle.md の7節)
+// 持ち主が不明な変更には触れず、別の作業フォルダを準備するか起動を断る。
 import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/worker";
+import { projectLocalsOf } from "@quartetto/core/pure/workspace-path";
 import { runOnLeaseHost, workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
+import { prepareCleanFolder } from "./served-folder.js";
 
 /** パッチの置き場 ($HOME 基準)。作業フォルダの外に置き、戻した後も残す */
 export const SALVAGE_DIR = "$HOME/.local/share/quartetto/salvage";
@@ -30,7 +32,8 @@ export function leftoverInspectScript(workdir: string): string {
     `wd="${workdir}"`,
     'if [ ! -e "$wd/.git" ]; then echo QT_NO_REPO; exit 0; fi',
     'echo "QT_HOME=$HOME"',
-    'echo "QT_CHANGES=$(git -C "$wd" status --porcelain | wc -l | tr -d " ")"',
+    'changes=$(git --no-optional-locks -C "$wd" status --porcelain --untracked-files=normal) || exit 1',
+    'if [ -z "$changes" ]; then echo QT_CHANGES=0; else echo "QT_CHANGES=$(printf \'%s\\n\' "$changes" | wc -l | tr -d " ")"; fi',
     'echo "QT_BRANCH=$(git -C "$wd" rev-parse --abbrev-ref HEAD)"',
   ].join("\n");
 }
@@ -120,14 +123,18 @@ export async function prepareLeftoverWork(
     ? leftoverOwner(leases, lease, workdir)
     : ({ kind: "other", lease: null, why: "Hub の lease を読めない" } as const);
 
-  // 作業ブランチの書きかけは、アダプターの start が止めた Worker の続きとしてその場で引き継ぐ
-  if (branch !== base) {
-    const prevBranch = owner.lease?.external_ref?.brief_branch ?? owner.lease?.external_ref?.branch;
-    if (owner.kind === "other" || branch === prevBranch) return null;
-  }
   if (owner.kind === "other") {
+    // CLI によってはブランチを切り替えず、このまま人の作業を読む。全種類で起動前に分離する。
+    if (lease.project.repo && !projectLocalsOf(lease.project.config).length) {
+      const clean = await prepareCleanFolder(caps, lease, base);
+      if (clean) return clean;
+    }
     return `${workdir} に未コミットの変更が ${changes} 件あり、同じタスクの前の Worker のものと決められないため起動しませんでした (${owner.why})。変更を片付けてから始め直してください`;
   }
+
+  // 同じタスクの作業ブランチだけ、その場で再開する。
+  const prevBranch = owner.lease.external_ref?.brief_branch ?? owner.lease.external_ref?.branch;
+  if (branch !== base && branch === prevBranch) return null;
 
   const name = owner.lease.id.replace(/[^A-Za-z0-9_-]/g, "");
   let salvaged: string;

@@ -42,7 +42,7 @@ export const WORKLOAD_BUDGET_STEP: LifecycleStep = {
 };
 
 // Remote Control (Claude アプリ・端末の claude remote-control) が使っているフォルダでは Worker を起こせないので、
-// 別の clone を用意してそこで起こし、閉じる・取り消す・起動に失敗したときに消す。用意しなかった lease は片付けない
+// 別の clone で起こす。後続の leftover-work が用意した複製もこの段で片付ける。
 export const SERVED_FOLDER_STEP: LifecycleStep = {
   name: "served-folder",
   refuseCode: "needs_input",

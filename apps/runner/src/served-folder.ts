@@ -1,17 +1,22 @@
-// Remote Control が使っているフォルダの外で Worker を起こす段 (docs/design/worker-lifecycle.md の3節)。
+// 作業フォルダを共有できないときに lease 専用の複製を作り、終了時に片付ける。
 // Runner の ~/Documents/GitHub/quartetto のように、人間の Claude アプリや端末の `claude remote-control` が
 // 使っているフォルダでは、Worker の `claude remote-control --spawn session` が「already served」で断られる。
-// そのフォルダのプロジェクトだけ、lease のホストに別の clone を作り、prepared_workdir としてアダプターへ渡す。
+// Remote Control の使用中と、別の作業の変更がある場合のどちらも prepared_workdir で渡す。
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
-import { cloneFolderName, projectWorkDirShell, runOnLeaseHost } from "./adapters/workspace.js";
+import {
+  cloneFolderName,
+  projectWorkDirShell,
+  runOnLeaseHost,
+  workDirArgument,
+} from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
-import { REMOTE_CONTROL_PIDS_SHELL } from "./host-shell.js";
+import { REMOTE_CONTROL_PIDS_SHELL, shellQuote } from "./host-shell.js";
 import type { CleanupReason, PrepareResult } from "./lifecycle.js";
 
 /** 別の clone の置き場 ($HOME 基準)。Claude アプリが前の Worker の clone を受け持ちに入れるので、lease ごとに別の clone を作る */
 export const SERVED_WORKDIRS_DIR = "$HOME/.local/share/quartetto/workdirs";
 /** 消してよい場所かを確かめる形 (この置き場の直下だけを消す) */
-const WORKDIR_RE = /\/\.local\/share\/quartetto\/workdirs\/[A-Za-z0-9._-]+$/;
+const WORKDIR_RE = /\/\.local\/share\/quartetto\/workdirs\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 
 /** lease の控えにある別の clone の絶対パス。無ければ null */
 export function preparedWorkdirOf(lease: LeaseWithContext): string | null {
@@ -106,13 +111,63 @@ export function servedFolderPrepareScript(src: string, dst: string): string {
   ].join("\n");
 }
 
+/**
+ * 別の作業の変更を含まないよう、ローカルのブランチやファイルを引き継がず origin の base から始める。
+ * 元フォルダの index にも触れない。接続先や認証情報を含み得る git の出力は Hub に送らない。
+ */
+export async function prepareCleanFolder(
+  caps: Caps,
+  lease: LeaseWithContext,
+  base: string,
+): Promise<PrepareResult | null> {
+  const id = lease.lease.id;
+  if (!/^[A-Za-z0-9_-]+$/.test(id) || preparedWorkdirOf(lease)) return null;
+  const out = await runOnLeaseHost(
+    caps,
+    lease,
+    [
+      "set -eu",
+      `src=${workDirArgument(lease)}`,
+      `base=${shellQuote(base)}`,
+      'url=$(git -C "$src" remote get-url origin 2>/dev/null) || exit 0',
+      'test -n "$url" || exit 0',
+      "export GIT_TERMINAL_PROMPT=0",
+      `parent="${SERVED_WORKDIRS_DIR}"`,
+      'mkdir -p "$parent"',
+      `dst=$(mktemp -d "$parent/clean-${id}-XXXXXX")`,
+      'if ! git -C "$src" clone --no-local --quiet --branch "$base" -- "$url" "$dst" 2>/dev/null; then',
+      '  rmdir "$dst" 2>/dev/null || true',
+      "  exit 0",
+      "fi",
+      'test "$(git -C "$dst" symbolic-ref HEAD)" = "refs/heads/$base"',
+      'git -C "$dst" submodule --quiet update --init --recursive 2>/dev/null',
+      'status=$(git -C "$dst" status --porcelain --untracked-files=normal)',
+      'test -z "$status"',
+      'echo "QT_CLEAN=$(cd "$dst" && pwd -P)"',
+    ].join("\n"),
+    { timeoutMs: 600_000 },
+  );
+  const dir = out.match(/^QT_CLEAN=(.+)$/m)?.[1];
+  if (!dir || !WORKDIR_RE.test(dir)) return null;
+  return {
+    external_ref: { prepared_workdir: dir, prepared_workdir_reason: "unrelated_changes" },
+    note: "既存の変更を残し、別の作業フォルダを用意しました",
+    brief:
+      "元の作業フォルダに別の変更があるため、今回は origin の base から複製した作業フォルダを使います。作業はこの複製の中で行ってください。",
+  };
+}
+
 /** 別の clone を消す。書きかけや未 push のコミットが残っていれば消さずに QT_KEPT を返す */
 export function servedFolderCleanupScript(dst: string): string {
   const git = `git -C "${dst}"`;
   return [
+    "set -e",
     `if [ ! -d "${dst}" ]; then echo QT_GONE; exit 0; fi`,
-    `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
-    `unpushed=$(${git} rev-list --count --branches --not --remotes 2>/dev/null || echo 0)`,
+    `test ! -L "${dst}" && test -d "${dst}/.git" || exit 1`,
+    `changes=$(${git} status --porcelain --untracked-files=normal)`,
+    "dirty=0",
+    `if [ -n "$changes" ]; then dirty=$(printf '%s\\n' "$changes" | wc -l | tr -d " "); fi`,
+    `unpushed=$(${git} rev-list --count HEAD --branches --not --remotes)`,
     'if [ "$dirty" != 0 ] || [ "$unpushed" != 0 ]; then echo "QT_KEPT dirty=$dirty unpushed=$unpushed"; exit 0; fi',
     `rm -rf "${dst}"`,
     "echo QT_REMOVED",
