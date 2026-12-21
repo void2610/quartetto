@@ -128,7 +128,7 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 | `null` | まだ判定が届いていない。元の依頼を再照会する |
 | `project_busy`、`capacity_exceeded` | 同じプロジェクトの占有、または端末・AI の実行枠を確認する |
 | `pool_paused`、`usage_exhausted` | 共有枠の停止期限や AI の使用上限を確認する |
-| `no_candidate`、`requirements_unmet` | 判定した Runner の候補では条件を満たせない。指定端末、提供先、プロジェクト要件を確認する |
+| `no_candidate`、`requirements_unmet` | どの Runner の候補でも条件を満たせない。指定端末、提供先、プロジェクト要件を確認する。依頼を実行できない端末の問い合わせでは、実行できる端末が付けた理由を書き換えない |
 | `agent_disabled`、`provider_disabled`、`host_disabled` | 対象の有効状態を確認する |
 | `project_archived`、`task_changed` | プロジェクトや対象タスクの最新状態を照会する |
 | `muse_profile_queue` | 同じブラウザのプロファイルを使う Muse の送信の順番待ち。前の依頼の送信が終わると自動で割り当てる。`queue_ahead` は自分より先に送る依頼の数。再送しない |

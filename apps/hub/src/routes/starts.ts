@@ -878,7 +878,15 @@ async function claim(
     ? choices.filter((candidate) => candidate.host_id === input.host_id)
     : choices;
   const candidate = candidates.find((c) => c.available);
-  if (!candidate) return wait(candidates[0]?.reason ?? `no_${kind}_candidate`);
+  if (!candidate && candidates[0]) return wait(candidates[0].reason ?? `no_${kind}_candidate`);
+  if (!candidate) {
+    // 実行できない端末の問い合わせで、実行できる端末が付けた理由を上書きしない。
+    const all = (await computeCandidates(db, requires, row.project_id, hosts)).filter(
+      (c) => c.kind === kind && (!input.host_id || c.host_id === input.host_id),
+    );
+    if (all.some((c) => c.available)) return null;
+    return wait(all[0]?.reason ?? `no_${kind}_candidate`);
+  }
   if (kind === "muse" && (await museSubmitting(db, candidate.agent_id, key)))
     return wait("muse_profile_queue");
   const leaseId = generateId("lease");
