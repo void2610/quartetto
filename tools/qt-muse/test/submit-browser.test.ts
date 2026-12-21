@@ -183,3 +183,23 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
   },
   10000,
 );
+
+it.runIf(process.env.QT_MUSE_TEST_CHROME)(
+  "使用量の取得でログインを求められたら、サインイン切れとして止まる",
+  async () => {
+    const browser = await chromium.launch({ executablePath: process.env.QT_MUSE_TEST_CHROME });
+    try {
+      const page = await browser.newPage();
+      await page.route("**/*", (route) =>
+        route.fulfill({ contentType: "text/html", body: "<button>Sign in</button>" }),
+      );
+      const driver = new MuseDriver();
+      vi.spyOn(driver, "open").mockResolvedValue(page);
+      vi.spyOn(driver, "close").mockResolvedValue();
+      await expect(driver.usage()).rejects.toMatchObject({ reason: "sign_in_required" });
+    } finally {
+      await browser.close();
+    }
+  },
+  45_000,
+);

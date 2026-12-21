@@ -2,7 +2,7 @@ import type { UsageWindow } from "@quartetto/core/pure/usage";
 import { runArgvOnHost } from "../host-shell.js";
 import { hubGet } from "../hub-client.js";
 import { museHostOf } from "./muse.js";
-import { UsageReadError, type UsageReader, checkUsageCommand } from "./usage-common.js";
+import { UsageBusy, UsageReadError, type UsageReader, checkUsageCommand } from "./usage-common.js";
 
 const MUSE_USAGE_TIMEOUT_MS = 120_000;
 
@@ -28,6 +28,16 @@ export function parseQtMuseUsage(stdout: string): UsageWindow[] {
   }
 }
 
+function qtMuseState(stdout: string) {
+  const line = stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  try {
+    const state = (JSON.parse(line) as { state?: unknown }).state;
+    return typeof state === "string" ? state : null;
+  } catch {
+    return null;
+  }
+}
+
 export const readMuseUsage: UsageReader = async (caps, agent, hubUrl) => {
   let host = agent.config?.ssh_host;
   if (agent.config?.control_host) {
@@ -42,6 +52,9 @@ export const readMuseUsage: UsageReader = async (caps, agent, hubUrl) => {
     throw new UsageReadError("configuration", `agent ${agent.id} の config.ssh_host がありません`);
   }
   const { result } = await runArgvOnHost(caps, host, ["qt-muse", "usage"], MUSE_USAGE_TIMEOUT_MS);
+  const state = qtMuseState(result.stdout);
+  if (state === "sign_in_required") throw new UsageReadError("unauthenticated");
+  if (state === "busy") throw new UsageBusy("Muse のプロファイルを送信が使っています");
   checkUsageCommand(result);
   return parseQtMuseUsage(result.stdout);
 };

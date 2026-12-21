@@ -109,7 +109,7 @@ import {
   toMuseStatus,
   writeSideChatScanRecord,
 } from "./state.js";
-import { BeforeMuseSend, recoverSideChat, submitSideChat } from "./submit.js";
+import { BeforeMuseSend, museSignInRequired, recoverSideChat, submitSideChat } from "./submit.js";
 import { parseUsageText } from "./usage-parse.js";
 
 export { replyLanded };
@@ -928,8 +928,12 @@ export class MuseDriver {
       await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded", timeout: 12_000 });
       const dock = page.locator(SELECTORS.dockMoreCss).filter({ visible: true }).first();
       await this.required(page, "dock-more", async () => {
-        await dock.waitFor({ state: "visible", timeout: 15_000 });
+        await dock
+          .or(page.getByRole("button", { name: /^(ログイン|サインイン|log in|sign in)$/i }))
+          .first()
+          .waitFor({ state: "visible", timeout: 15_000 });
       });
+      if (await museSignInRequired(page)) throw new BeforeMuseSend("sign_in_required");
       await dock.click();
       await page.waitForTimeout(1_000);
       let opened = false;
