@@ -41,7 +41,7 @@ export interface Caps {
   processRun: ProcessRun;
   museControl?: {
     host: string;
-    run: (request: MuseRun, timeoutMs: number) => ReturnType<ProcessRun>;
+    run: (request: MuseRun | { op: "restart" }, timeoutMs: number) => ReturnType<ProcessRun>;
   };
   toolCall: ToolCall;
   fsRead: (path: string) => Promise<string>;

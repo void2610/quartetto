@@ -2,6 +2,7 @@ import { beforeAll, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { sha256Hex } from "../src/auth.js";
 import { externalStartId } from "../src/external-clients.js";
+import { RESTART_TIMEOUT_MS, expireHostRestarts } from "../src/host-restarts.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
 const owner = "a".repeat(43);
@@ -713,6 +714,68 @@ it("leaves a pre-existing REST submission unowned by lifecycle tools even after 
   expect((await call(`${runner}${key}/claim`, {}, "relay")).status).toBe(404);
   expect((await tool("get_worker_start", args)).error?.data?.code).toBe("not_found");
   expect((await tool("get_worker_run", args)).error?.data?.code).toBe("not_found");
+});
+
+it("端末の Muse と Runner の再起動を依頼し、Runner の受け取りと結果を同じ request_id で読める", async () => {
+  const restart = (request_id: string, target: string, token = owner) =>
+    tool(
+      "restart_host_service",
+      { project_id: "quartetto", request_id, host_id: "mac-a", target },
+      token,
+    );
+  expect((await restart("rst-muse", "muse", observer)).error?.data?.code).toBe("forbidden");
+  expect((await restart("rst-muse", "muse")).result.structuredContent).toMatchObject({
+    status: "pending",
+    target: "muse",
+  });
+  expect((await restart("rst-muse-2", "muse")).error?.data?.code).toBe("already_exists");
+  const poll = (started_at?: string) =>
+    call(
+      `${runner}poll?kinds=codex${started_at ? `&started_at=${encodeURIComponent(started_at)}` : ""}`,
+      undefined,
+      "relay",
+    );
+  const order = (await poll()).body.restart;
+  expect(order).toMatchObject({ target: "muse" });
+  const report = (body: unknown) => call(`${runner}restarts/${order.id}`, body, "relay");
+  expect((await report({ status: "running" })).status).toBe(200);
+  expect((await poll()).body.restart).toBeNull();
+  expect(
+    (await report({ status: "succeeded", result: { stopped: 1, sign_in: "signed_in" } })).status,
+  ).toBe(200);
+  expect((await restart("rst-muse", "muse")).result.structuredContent).toMatchObject({
+    status: "succeeded",
+    result: { stopped: 1, sign_in: "signed_in" },
+  });
+
+  expect((await restart("rst-runner", "runner")).result.structuredContent).toMatchObject({
+    status: "pending",
+  });
+  const runnerOrder = (await poll()).body.restart;
+  expect(
+    (await call(`${runner}restarts/${runnerOrder.id}`, { status: "running" }, "relay")).status,
+  ).toBe(200);
+  // Runner の成功は Runner 自身の報告ではなく、起動し直した Runner の poll で決まる
+  expect(
+    (await call(`${runner}restarts/${runnerOrder.id}`, { status: "succeeded" }, "relay")).status,
+  ).toBe(409);
+  await poll(new Date(Date.now() - 60_000).toISOString());
+  expect((await restart("rst-runner", "runner")).result.structuredContent).toMatchObject({
+    status: "running",
+  });
+  await poll(new Date(Date.now() + 1_000).toISOString());
+  expect((await restart("rst-runner", "runner")).result.structuredContent).toMatchObject({
+    status: "succeeded",
+  });
+
+  expect((await restart("rst-late", "muse")).result.structuredContent).toMatchObject({
+    status: "pending",
+  });
+  await expireHostRestarts(env, Date.now() + RESTART_TIMEOUT_MS + 1_000);
+  expect((await restart("rst-late", "muse")).result.structuredContent).toMatchObject({
+    status: "failed",
+    reason: "runner_absent",
+  });
 });
 
 it("Muse を許可された主体にだけ、定期の使用量の取得から見た Muse の状態を返す", async () => {
