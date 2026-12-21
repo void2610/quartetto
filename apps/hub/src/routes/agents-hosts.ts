@@ -39,6 +39,7 @@ export interface HostRow {
   labels: string;
   labels_reported_at: string | null;
   report?: string | null;
+  report_notes?: string | null;
   max_concurrency: number | null;
   one_lease_per_project: number;
   access_policy: string | null;
@@ -73,6 +74,7 @@ export const hostOut = (r: HostRow, active = 0) => ({
   labels: parseJson<string[]>(r.labels, []),
   labels_reported_at: r.labels_reported_at,
   tools: r.report ? parseJson<Record<string, string[]>>(r.report, {}) : null,
+  tool_notes: r.report_notes ? parseJson<Record<string, string>>(r.report_notes, {}) : null,
   max_concurrency: r.max_concurrency,
   one_lease_per_project: r.one_lease_per_project === 1,
   access_policy: r.access_policy,

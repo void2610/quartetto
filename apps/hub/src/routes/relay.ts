@@ -52,9 +52,16 @@ export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
     const input = hostReportSchema.parse(await c.req.json());
     const ts = now();
     const result = await c.env.DB.prepare(
-      "UPDATE hosts SET labels = ?, labels_reported_at = ?, report = ?, updated_at = ? WHERE id = ?",
+      "UPDATE hosts SET labels = ?, labels_reported_at = ?, report = ?, report_notes = ?, updated_at = ? WHERE id = ?",
     )
-      .bind(JSON.stringify(input.labels), ts, JSON.stringify(input.tools), ts, host)
+      .bind(
+        JSON.stringify(input.labels),
+        ts,
+        JSON.stringify(input.tools),
+        input.notes ? JSON.stringify(input.notes) : null,
+        ts,
+        host,
+      )
       .run();
     if ((result.meta.changes ?? 0) === 0) throw notFound("host");
     // 報告が来た台はつながっている。接続の有無の時刻もここで新しくする

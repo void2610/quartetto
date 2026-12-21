@@ -138,6 +138,7 @@ export const hostPutSchema = z.object({
 export const hostReportSchema = z.object({
   labels: labelsSchema,
   tools: z.record(z.string(), z.array(z.string())),
+  notes: z.record(z.string(), z.string().max(1000)).optional(),
 });
 
 // --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---
