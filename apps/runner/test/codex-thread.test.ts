@@ -78,7 +78,10 @@ it("終わった会話を App Server でアーカイブし、再利用の前に�
     join(home, "events.jsonl"),
     `${JSON.stringify({ type: "thread.started", thread_id: "019a-thread-01" })}\n`,
   );
-  await expect(archiveCodexThread(caps, lease)).resolves.toContain("019a-thread-01");
+  await expect(archiveCodexThread(caps, lease)).resolves.toContain("記録がこの台に無い");
+  mkdirSync(join(home, ".codex/sessions/2026/12/22"), { recursive: true });
+  writeFileSync(join(home, ".codex/sessions/2026/12/22/rollout-019a-thread-01.jsonl"), "");
+  await expect(archiveCodexThread(caps, lease)).resolves.toContain("アーカイブしました");
   await unarchiveCodexThread(caps, lease, "019a-thread-01");
   mkdirSync(join(home, ".codex/archived_sessions"), { recursive: true });
   writeFileSync(join(home, ".codex/archived_sessions/rollout-019a-thread-01.jsonl"), "");
@@ -95,6 +98,8 @@ it("人が使うタスクの会話は残し、アーカイブの失敗は理由�
   await expect(archiveCodexThread(kept.caps, kept.lease)).resolves.toContain("残しました");
   const failing = setup(true);
   writeFileSync(join(failing.home, "session_id"), "019a-thread-01");
+  mkdirSync(join(failing.home, ".codex/sessions"), { recursive: true });
+  writeFileSync(join(failing.home, ".codex/sessions/rollout-019a-thread-01.jsonl"), "");
   await expect(archiveCodexThread(failing.caps, failing.lease)).rejects.toThrow("no rollout found");
   await expect(unarchiveCodexThread(failing.caps, failing.lease, "019a-thread-01")).resolves.toBe(
     undefined,

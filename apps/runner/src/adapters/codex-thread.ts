@@ -51,26 +51,21 @@ async function threadCall(
 ) {
   const binary = leaseConfigString(lease, "cli_path");
   const name = binary.split("/").pop() || binary;
-  // アーカイブされていない会話のたびに App Server を起こさない
-  const archived =
-    method === "thread/unarchive"
-      ? [
-          `find "\${CODEX_HOME:-$HOME/.codex}/archived_sessions" -name ${shellQuote(`*${thread}*`)} 2>/dev/null | grep -q . || { echo '{"ok":true}'; exit 0; }`,
-        ]
-      : [];
+  // 動かす元の置き場所にその会話が無ければ、App Server を起こさない
+  const from = method === "thread/unarchive" ? "archived_sessions" : "sessions";
   const script = [
-    ...archived,
+    `find "\${CODEX_HOME:-$HOME/.codex}/${from}" -name ${shellQuote(`*${thread}*`)} 2>/dev/null | grep -q . || { echo '{"ok":true,"skipped":true}'; exit 0; }`,
     `qt_bin=${shellQuoteHomePath(binary)}`,
     `[ -x "$qt_bin" ] || qt_bin=$(command -v ${shellQuote(name)} || printf %s "$qt_bin")`,
     `python3 -I -c ${shellQuote(THREAD_RPC)} "$qt_bin" ${shellQuote(method)} ${shellQuote(thread)}`,
   ].join("\n");
   const { result } = await runShellOnHost(caps, hostOf(lease), script, { timeoutMs: 30_000 });
   const line = result.stdout.trim().split("\n").pop() ?? "";
-  let out: { ok?: boolean; error?: string } = {};
+  let out: { ok?: boolean; skipped?: boolean; error?: string } = {};
   try {
     out = JSON.parse(line);
   } catch {}
-  if (out.ok) return;
+  if (out.ok) return out.skipped ? "skipped" : "done";
   throw new Error(
     `Codex の ${method} に失敗しました: ${out.error ?? (result.stderr.trim().slice(-300) || `exit ${result.exitCode}`)}`,
   );
@@ -99,8 +94,9 @@ export async function archiveCodexThread(
   const [saved = "", head = ""] = result.stdout.split("QT_HEAD\n");
   const thread = codexSessionFrom(saved, head);
   if (!thread) return "Codex の会話 ID が記録に無いため、アーカイブしませんでした";
-  await threadCall(caps, lease, "thread/archive", thread);
-  return `Codex の会話をアーカイブしました (${thread})`;
+  return (await threadCall(caps, lease, "thread/archive", thread)) === "skipped"
+    ? `Codex の会話の記録がこの台に無いため、アーカイブしませんでした (${thread})`
+    : `Codex の会話をアーカイブしました (${thread})`;
 }
 
 /** 再利用で続きを送る前に、アーカイブした会話を戻す。戻せなくても続きの起動で失敗が分かるので止めない */
