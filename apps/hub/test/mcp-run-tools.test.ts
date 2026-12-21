@@ -716,6 +716,13 @@ it("leaves a pre-existing REST submission unowned by lifecycle tools even after 
 });
 
 it("Muse を許可された主体にだけ、定期の使用量の取得から見た Muse の状態を返す", async () => {
+  const listed = (await rpc("tools/list", {}, owner)).result.tools as unknown as {
+    name: string;
+    inputSchema: { required: string[] };
+  }[];
+  expect(listed.find((t) => t.name === "get_muse_status")?.inputSchema.required).toEqual([
+    "project_id",
+  ]);
   expect((await tool("get_muse_status", { project_id: "quartetto" })).error?.data?.code).toBe(
     "forbidden",
   );
