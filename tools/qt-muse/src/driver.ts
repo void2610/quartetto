@@ -54,6 +54,7 @@ import {
   recheckThreadByTitle,
   scanOtherThreads,
 } from "./permission-scan.js";
+import { stopProfileBrowser } from "./profile-reset.js";
 import { recordQueuedReply, settleQueuedReplies } from "./queued-reply.js";
 import {
   PAGE_SCREENS,
@@ -912,6 +913,38 @@ export class MuseDriver {
         `要素が見つかりません: ${label} (${err instanceof Error ? err.message : String(err)})`,
         diagnostics,
       );
+    }
+  }
+
+  /** 残ったブラウザを止めてから開き直し、Muse の画面とサインインを確かめる */
+  async restart(): Promise<{
+    state: "restarted";
+    stopped: number;
+    sign_in: "signed_in" | "signed_out";
+  }> {
+    const stopped = await stopProfileBrowser(PROFILE_DIR);
+    let page: Page;
+    try {
+      page = await this.open(40_000);
+    } catch (error) {
+      throw new DriverError(
+        `Muse のブラウザを起動できません: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    try {
+      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded", timeout: 20_000 });
+      await this.required(page, "muse-ready", async () => {
+        await page
+          .locator(SELECTORS.dockMoreCss)
+          .filter({ visible: true })
+          .or(page.getByRole("button", { name: /^(ログイン|サインイン|log in|sign in)$/i }))
+          .first()
+          .waitFor({ state: "visible", timeout: 20_000 });
+      });
+      const signedOut = await museSignInRequired(page);
+      return { state: "restarted", stopped, sign_in: signedOut ? "signed_out" : "signed_in" };
+    } finally {
+      await this.close();
     }
   }
 
