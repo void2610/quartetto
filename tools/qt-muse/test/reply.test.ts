@@ -8,13 +8,12 @@ import {
 import { buildPermissionNameSets } from "../src/state.js";
 
 describe("replyLanded (reply が会話に届いたかの確認)", () => {
-  const sent =
-    "Conductor（Claude）からです。次の2点だけをしてください。\n\n1. ウォッチドッグを止める";
+  const sent = "作業依頼です。次の2点だけをしてください。\n\n1. ウォッチドッグを止める";
 
   it("末尾のバブルに最初の行があれば届いた", () => {
     expect(
       replyLanded(
-        ["古い発言", "自分:\n\nConductor（Claude）からです。次の2点だけをしてください。\n\n1. ..."],
+        ["古い発言", "自分:\n\n作業依頼です。次の2点だけをしてください。\n\n1. ..."],
         sent,
       ),
     ).toBe(true);
@@ -25,12 +24,12 @@ describe("replyLanded (reply が会話に届いたかの確認)", () => {
   });
 
   it("末尾の5件より前にあるだけでは届いたとみなさない", () => {
-    const older = ["自分:\n\nConductor（Claude）からです。次の2点だけをしてください。"];
+    const older = ["自分:\n\n作業依頼です。次の2点だけをしてください。"];
     expect(replyLanded([...older, "a", "b", "c", "d", "e"], sent)).toBe(false);
   });
 
   it("読み直した後は、末尾の件数を広げて残ったかを見られる", () => {
-    const older = ["自分:\n\nConductor（Claude）からです。次の2点だけをしてください。"];
+    const older = ["自分:\n\n作業依頼です。次の2点だけをしてください。"];
     const after = [...older, "a", "b", "c", "d", "e"];
     expect(replyLanded(after, sent, 20)).toBe(true);
   });

@@ -5,53 +5,17 @@
 export const RELAY_FRAME_OPEN = 1;
 export const RELAY_FRAME_DATA = 2;
 export const RELAY_FRAME_CLOSE = 3;
-/** Hub → エージェント: その Mac の Conductor のエージェントを読み込み直して起動し直す。中身は空 */
-export const RELAY_FRAME_REVIVE = 4;
-/** エージェント → Hub: 起こし直しの結果。中身は UTF-8 の JSON ({ok, lines}) */
-export const RELAY_FRAME_REVIVE_RESULT = 5;
-/** Hub → エージェント: その Mac の Conductor を見張りごと下ろす (人間が Console で終了を押した)。中身は空 */
-export const RELAY_FRAME_STOP = 6;
-/** エージェント → Hub: 終了の結果。中身は RELAY_FRAME_REVIVE_RESULT と同じ形 */
-export const RELAY_FRAME_STOP_RESULT = 7;
 
 export type RelayFrameType =
   | typeof RELAY_FRAME_OPEN
   | typeof RELAY_FRAME_DATA
-  | typeof RELAY_FRAME_CLOSE
-  | typeof RELAY_FRAME_REVIVE
-  | typeof RELAY_FRAME_REVIVE_RESULT
-  | typeof RELAY_FRAME_STOP
-  | typeof RELAY_FRAME_STOP_RESULT;
+  | typeof RELAY_FRAME_CLOSE;
 
 const RELAY_FRAME_TYPES: readonly number[] = [
   RELAY_FRAME_OPEN,
   RELAY_FRAME_DATA,
   RELAY_FRAME_CLOSE,
-  RELAY_FRAME_REVIVE,
-  RELAY_FRAME_REVIVE_RESULT,
-  RELAY_FRAME_STOP,
-  RELAY_FRAME_STOP_RESULT,
 ];
-
-/** 起こし直し・終了の結果 (RELAY_FRAME_REVIVE_RESULT・RELAY_FRAME_STOP_RESULT の中身) */
-export interface PowerResult {
-  ok: boolean;
-  lines: string[];
-}
-
-export function encodePowerResult(result: PowerResult): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify(result));
-}
-
-export function decodePowerResult(payload: Uint8Array): PowerResult | null {
-  try {
-    const o = JSON.parse(new TextDecoder().decode(payload)) as Partial<PowerResult>;
-    if (typeof o.ok !== "boolean" || !Array.isArray(o.lines)) return null;
-    return { ok: o.ok, lines: o.lines.filter((l): l is string => typeof l === "string") };
-  } catch {
-    return null;
-  }
-}
 
 export const RELAY_FRAME_HEADER_BYTES = 17; // 種類1バイト + stream ID 16バイト
 

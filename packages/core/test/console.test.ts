@@ -1,40 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  DELIVERY_OVERDUE_MS,
   activityLine,
   agendaCreateSchema,
-  askAboutText,
   base64ByteLength,
-  buildConversation,
   closeBareUrls,
-  compareConversationPosition,
-  conductorStateUpdateSchema,
-  conductorUsageLimitUntil,
-  conductorWakeText,
-  consoleChatMessageCreateSchema,
   consoleCounts,
-  consoleMessageCreateSchema,
-  consoleMessageHead,
-  consoleReplyCreateSchema,
   describeRecentEvent,
-  explanationsFor,
   filterConsoleEvents,
   formatEventPayload,
   generateId,
-  isAskAboutText,
-  isConductorStale,
   isLeaseActivityStale,
   isStalled,
   isTaskStalled,
   isValidId,
   isWaitingOnHuman,
-  joinConversation,
-  jstDayStart,
-  mergeConversationById,
-  messageDeliveryState,
   parseAgendaOptions,
   parseRoute,
-  pendingAskRefs,
   routeHash,
   splitBareUrls,
   taskHumanAction,
@@ -43,11 +24,6 @@ import {
   taskStatusLabel,
   truncateLines,
   validateAgendaOptions,
-  validateConductorStateUpdate,
-  validateConsoleChatMessageCreate,
-  validateConsoleMessageCreate,
-  validateConsoleMessageSource,
-  validateConsoleReplyCreate,
   validateHumanAction,
   validateHumanQuestion,
   validateQuestionOptions,
@@ -58,22 +34,6 @@ import {
 } from "../src/index.js";
 import type { ConsoleSnapshot } from "../src/pure/console.js";
 import { leaseActivityFor } from "../src/pure/worker-progress.js";
-
-describe("console_messages の ID (CN-07)", () => {
-  it("con_ + 16進16桁を生成する", () => {
-    const id = generateId("console");
-    expect(id.startsWith("con_")).toBe(true);
-    expect(isValidId("console", id)).toBe(true);
-  });
-});
-
-describe("consoleMessageHead", () => {
-  it("note は種類を出さず、go は対象と並べる", () => {
-    expect(consoleMessageHead("note", null)).toBe("");
-    expect(consoleMessageHead("note", "agd_1111111111111111")).toBe("agd_1111111111111111");
-    expect(consoleMessageHead("go", "tsk_1111111111111111")).toBe("go tsk_1111111111111111");
-  });
-});
 
 describe("agenda の options (CN-07)", () => {
   it("zod スキーマは options を受け付け、空文字列を弾く", () => {
@@ -122,294 +82,6 @@ describe("agenda の options (CN-07)", () => {
   });
 });
 
-describe("Console の伝言の検証 (CN-06)", () => {
-  it("正しい形を受け付ける (pure と zod で同じ)", () => {
-    const ok = [
-      { action: "answer", ref: "agd_0123456789abcdef", text: "A" },
-      { action: "go", ref: "tsk_0123456789abcdef" },
-      { action: "stop", ref: "sample-team/demo#1" },
-      { action: "retry", ref: "tsk_0123456789abcdef", text: "もう一度" },
-      { action: "note", text: "自由な一言" },
-    ];
-    for (const input of ok) {
-      expect(validateConsoleMessageCreate(input)).toEqual([]);
-      expect(consoleMessageCreateSchema.safeParse(input).success).toBe(true);
-    }
-  });
-  it("action が違えば弾く", () => {
-    expect(validateConsoleMessageCreate({ action: "delete", ref: "x" })).not.toEqual([]);
-    expect(consoleMessageCreateSchema.safeParse({ action: "delete" }).success).toBe(false);
-  });
-  it("answer には ref と text、note には text、go には ref が要る", () => {
-    expect(validateConsoleMessageCreate({ action: "answer", text: "A" })).not.toEqual([]);
-    expect(validateConsoleMessageCreate({ action: "answer", ref: "agd_x" })).not.toEqual([]);
-    expect(validateConsoleMessageCreate({ action: "note" })).not.toEqual([]);
-    expect(validateConsoleMessageCreate({ action: "go" })).not.toEqual([]);
-    expect(consoleMessageCreateSchema.safeParse({ action: "answer", text: "A" }).success).toBe(
-      false,
-    );
-    expect(consoleMessageCreateSchema.safeParse({ action: "note" }).success).toBe(false);
-  });
-  it("CN-26: 添付は4枚までで、note は画像だけでも送れ、base64 の長さからバイト数を出す", () => {
-    const png = { mime: "image/webp", data_base64: "AAAA" };
-    expect(validateConsoleMessageCreate({ action: "note", attachments: [png] })).toEqual([]);
-    expect(
-      consoleMessageCreateSchema.safeParse({ action: "note", attachments: [png] }).success,
-    ).toBe(true);
-    const five = Array.from({ length: 5 }, () => png);
-    expect(
-      validateConsoleMessageCreate({ action: "note", text: "x", attachments: five }),
-    ).not.toEqual([]);
-    expect(
-      consoleMessageCreateSchema.safeParse({ action: "note", text: "x", attachments: five })
-        .success,
-    ).toBe(false);
-    expect(
-      validateConsoleMessageCreate({
-        action: "note",
-        text: "x",
-        attachments: [{ mime: "text/plain", data_base64: "AAAA" }],
-      }),
-    ).not.toEqual([]);
-    expect(base64ByteLength("")).toBe(0);
-    expect(base64ByteLength("AAAA")).toBe(3);
-    expect(base64ByteLength("AAA=")).toBe(2);
-    expect(base64ByteLength("AA==")).toBe(1);
-    // 1.5MB を超える base64 は弾く
-    const big = "A".repeat(Math.ceil(((1_572_864 + 3) * 4) / 3));
-    expect(
-      validateConsoleMessageCreate({
-        action: "note",
-        text: "x",
-        attachments: [{ mime: "image/webp", data_base64: big }],
-      }),
-    ).not.toEqual([]);
-  });
-});
-
-describe("FIX-39: source / 返事 / 様子の型と検証 (CN-13, CN-15, CN-16, CN-18)", () => {
-  it("cor_ + 16進16桁の返事 ID を生成する", () => {
-    const id = generateId("reply");
-    expect(id.startsWith("cor_")).toBe(true);
-    expect(isValidId("reply", id)).toBe(true);
-  });
-  it("source は console / chat だけを受け付ける", () => {
-    expect(validateConsoleMessageSource("console")).toEqual([]);
-    expect(validateConsoleMessageSource("chat")).toEqual([]);
-    expect(validateConsoleMessageSource("mail")).not.toEqual([]);
-  });
-  it("返事は text が要り、in_reply_to は con_ の形だけ (pure と zod で同じ)", () => {
-    const ok = { text: "返事です", in_reply_to: "con_0123456789abcdef", turn_id: "t1" };
-    expect(validateConsoleReplyCreate(ok)).toEqual([]);
-    expect(consoleReplyCreateSchema.safeParse(ok).success).toBe(true);
-    expect(validateConsoleReplyCreate({ text: "" })).not.toEqual([]);
-    expect(
-      validateConsoleReplyCreate({ text: "x", in_reply_to: "tsk_0123456789abcdef" }),
-    ).not.toEqual([]);
-    expect(consoleReplyCreateSchema.safeParse({ text: "" }).success).toBe(false);
-    expect(consoleReplyCreateSchema.safeParse({ text: "x", in_reply_to: "bad" }).success).toBe(
-      false,
-    );
-  });
-  it("chat 発言は source: chat と text が要る (pure と zod で同じ)", () => {
-    expect(validateConsoleChatMessageCreate({ source: "chat", text: "アプリから" })).toEqual([]);
-    expect(consoleChatMessageCreateSchema.safeParse({ source: "chat", text: "x" }).success).toBe(
-      true,
-    );
-    expect(validateConsoleChatMessageCreate({ source: "console", text: "x" })).not.toEqual([]);
-    expect(validateConsoleChatMessageCreate({ source: "chat" })).not.toEqual([]);
-    expect(consoleChatMessageCreateSchema.safeParse({ source: "console", text: "x" }).success).toBe(
-      false,
-    );
-  });
-  it("様子は working / idle だけを受け付ける (pure と zod で同じ)", () => {
-    const ok = { state: "working", session_id: "s1", heartbeat_at: "2026-11-29T00:00:00.000Z" };
-    expect(validateConductorStateUpdate(ok)).toEqual([]);
-    expect(conductorStateUpdateSchema.safeParse(ok).success).toBe(true);
-    expect(validateConductorStateUpdate({ state: "sleeping" })).not.toEqual([]);
-    expect(conductorStateUpdateSchema.safeParse({ state: "sleeping" }).success).toBe(false);
-  });
-  it("様子の usage_limit_until は文字列か null だけを受け付け、上限の判定は戻る時刻まで", () => {
-    const withLimit = { state: "idle", usage_limit_until: "2026-12-02T03:00:00.000Z" };
-    expect(validateConductorStateUpdate(withLimit)).toEqual([]);
-    expect(conductorStateUpdateSchema.safeParse(withLimit).success).toBe(true);
-    expect(validateConductorStateUpdate({ state: "idle", usage_limit_until: "" })).not.toEqual([]);
-    expect(
-      conductorStateUpdateSchema.safeParse({ state: "idle", usage_limit_until: "" }).success,
-    ).toBe(false);
-    expect(validateConductorStateUpdate({ state: "idle", usage_limit_until: null })).toEqual([]);
-    const conductor = {
-      id: "conductor" as const,
-      state: "idle" as const,
-      session_id: null,
-      turn_started_at: null,
-      turn_completed_at: null,
-      heartbeat_at: null,
-      updated_at: "2026-12-02T00:00:00.000Z",
-      usage_limit_until: "2026-12-02T03:00:00.000Z",
-    };
-    expect(conductorUsageLimitUntil(conductor, new Date("2026-12-02T00:00:00.000Z"))).toBe(
-      "2026-12-02T03:00:00.000Z",
-    );
-    expect(conductorUsageLimitUntil(conductor, new Date("2026-12-02T03:00:00.000Z"))).toBeNull();
-    expect(conductorUsageLimitUntil(null, new Date())).toBeNull();
-  });
-  it("会話は messages と replies を時刻順に混ぜ、直近の件数だけ残す (CN-14)", () => {
-    const msg = (id: string, at: string) => ({
-      id,
-      action: "note" as const,
-      ref: null,
-      text: id,
-      created_at: at,
-      picked_at: null,
-      source: "console" as const,
-      attachments: [],
-    });
-    const reply = (id: string, at: string) => ({
-      id,
-      text: id,
-      in_reply_to: null,
-      turn_id: null,
-      created_at: at,
-    });
-    const items = buildConversation(
-      [
-        msg("con_0000000000000002", "2026-11-29T02:00:00.000Z"),
-        msg("con_0000000000000001", "2026-11-29T01:00:00.000Z"),
-      ],
-      [reply("cor_0000000000000001", "2026-11-29T01:30:00.000Z")],
-    );
-    expect(items.map((i) => i.id)).toEqual([
-      "con_0000000000000001",
-      "cor_0000000000000001",
-      "con_0000000000000002",
-    ]);
-    expect(items[1]?.kind).toBe("reply");
-    expect(
-      buildConversation(
-        [msg("con_0000000000000001", "2026-11-29T01:00:00.000Z")],
-        [reply("cor_0000000000000001", "2026-11-29T01:30:00.000Z")],
-        1,
-      ).map((i) => i.id),
-    ).toEqual(["cor_0000000000000001"]);
-  });
-  it("配達の段階は delivered / failed / overdue / picked / sent で、会話にも delivered_at が載る", () => {
-    const now = new Date("2026-11-29T03:00:00.000Z");
-    const base = { created_at: "2026-11-29T02:59:00.000Z", picked_at: null };
-    expect(messageDeliveryState(base, now)).toBe("sent");
-    expect(messageDeliveryState({ ...base, picked_at: base.created_at }, now)).toBe("picked");
-    expect(
-      messageDeliveryState(
-        { ...base, picked_at: base.created_at, delivered_at: base.created_at },
-        now,
-      ),
-    ).toBe("delivered");
-    expect(messageDeliveryState({ ...base, delivery_failed_at: base.created_at }, now)).toBe(
-      "failed",
-    );
-    const old = {
-      created_at: new Date(now.getTime() - DELIVERY_OVERDUE_MS - 1).toISOString(),
-      picked_at: null,
-    };
-    expect(messageDeliveryState(old, now)).toBe("overdue");
-    // 届いたものは時間がたっても overdue にならない
-    expect(messageDeliveryState({ ...old, delivered_at: old.created_at }, now)).toBe("delivered");
-    const items = buildConversation(
-      [
-        {
-          id: "con_0000000000000001",
-          action: "note",
-          ref: null,
-          text: "x",
-          created_at: base.created_at,
-          picked_at: base.created_at,
-          delivered_at: "2026-11-29T02:59:30.000Z",
-          delivery_failed_at: null,
-          source: "console",
-          attachments: [],
-        },
-      ],
-      [],
-    );
-    expect(items[0]?.delivered_at).toBe("2026-11-29T02:59:30.000Z");
-  });
-  it("返事の添付は pure と zod で同じく受け付け、会話にも載る", () => {
-    const png = { mime: "image/png", data_base64: "AQIDBAU=" };
-    expect(validateConsoleReplyCreate({ text: "x", attachments: [png] })).toEqual([]);
-    expect(consoleReplyCreateSchema.safeParse({ text: "x", attachments: [png] }).success).toBe(
-      true,
-    );
-    expect(
-      validateConsoleReplyCreate({
-        text: "x",
-        attachments: [{ mime: "text/plain", data_base64: "AA==" }],
-      }),
-    ).not.toEqual([]);
-    expect(
-      agendaCreateSchema.safeParse({
-        kind: "question_to_human",
-        content: "どちら",
-        options: ["A", "B"],
-        attachments: [png],
-      }).success,
-    ).toBe(true);
-    const items = buildConversation(
-      [],
-      [
-        {
-          id: "cor_0000000000000009",
-          text: "画像つき返事",
-          in_reply_to: null,
-          turn_id: null,
-          created_at: "2026-11-29T01:30:00.000Z",
-          attachments: [{ id: "att_0123456789abcdef", mime: "image/png", size: 5 }],
-        },
-      ],
-    );
-    expect(items[0]?.attachments).toEqual([
-      { id: "att_0123456789abcdef", mime: "image/png", size: 5 },
-    ]);
-  });
-  it("truncateLines は20行を超えたら先頭20行だけにする", () => {
-    const text = Array.from({ length: 25 }, (_, i) => `行${i + 1}`).join("\n");
-    const cut = truncateLines(text, 20);
-    expect(cut.truncated).toBe(true);
-    expect(cut.text.split("\n")).toHaveLength(20);
-    expect(cut.text).not.toContain("行21");
-    expect(truncateLines("a\nb", 20)).toEqual({ text: "a\nb", truncated: false });
-  });
-  it("heartbeat_at が5分より古いと停止中 (CN-15)", () => {
-    const now = new Date("2026-11-29T03:00:00.000Z");
-    const base = {
-      id: "conductor" as const,
-      state: "idle" as const,
-      session_id: "s",
-      turn_started_at: null,
-      turn_completed_at: null,
-      updated_at: now.toISOString(),
-    };
-    expect(
-      isConductorStale(
-        { ...base, heartbeat_at: new Date(now.getTime() - 5 * 60_000 - 1).toISOString() },
-        now,
-      ),
-    ).toBe(true);
-    expect(
-      isConductorStale(
-        { ...base, heartbeat_at: new Date(now.getTime() - 5 * 60_000).toISOString() },
-        now,
-      ),
-    ).toBe(false);
-    expect(
-      isConductorStale(
-        { ...base, heartbeat_at: new Date(now.getTime() - 60_000).toISOString() },
-        now,
-      ),
-    ).toBe(false);
-    expect(isConductorStale(null, now)).toBe(false);
-  });
-});
-
 const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
   summary: {
     tasks_by_status: {},
@@ -423,8 +95,6 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
   leases: [],
   prs: [],
   events: [],
-  conversation: [],
-  conductor: null,
   projects: [],
   agents: [],
   pools: [],
@@ -547,16 +217,12 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
       validateHumanAction({ waiting_on: "human", human_action: "実機で音が出るか聞いてください" }),
     ).not.toEqual([]);
     expect(
-      validateHumanAction(
-        {
-          waiting_on: "human",
-          human_action: "実機で音が出るか聞いてください",
-          why_human: "実機の音は人が耳で聞くしかない",
-        },
-        new Date("2026-12-05T11:00:00Z"),
-      ),
+      validateHumanAction({
+        waiting_on: "human",
+        human_action: "実機で音が出るか聞いてください",
+        why_human: "実機の音は人が耳で聞くしかない",
+      }),
     ).toEqual([]);
-    // おすすめがあるものは Conductor が決めて進める
     expect(
       validateHumanAction({
         waiting_on: "human",
@@ -564,7 +230,7 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
         why_human: "実機の音は人が耳で聞くしかない",
         summary: "A がおすすめ",
       }),
-    ).not.toEqual([]);
+    ).toEqual([]);
     // 判断 (選ぶ・可否を返す) は作業待ちにせず、判断のカードで聞く
     for (const action of [
       "直し方を A・B・C から選ぶ",
@@ -581,34 +247,29 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
         content: "どれにしますか",
         options: ["A（おすすめ）", "B"],
       }),
-    ).not.toEqual([]);
+    ).toEqual([]);
     expect(
       validateHumanQuestion({
         kind: "question_to_human",
         content: "どれにしますか",
-        options: ["A", "B"],
+        options: ["A", " A "],
       }),
-    ).toEqual([]);
-    expect(validateHumanAction({ waiting_on: "conductor" })).toEqual([]);
+    ).not.toEqual([]);
+    expect(validateHumanAction({ waiting_on: "worker" })).toEqual([]);
     expect(validateHumanAction(undefined)).toEqual([]);
     expect(taskHumanAction({ human_action: "聞いてください" })).toBe("聞いてください");
     expect(taskHumanAction({})).toBeNull();
   });
-  it("マシンの前の作業は日本時間19〜24時にしか出せず、ブラウザでできる作業はいつでも出せる", () => {
+  it("作業場所を検査し、実機とブラウザのいずれでも依頼できる", () => {
     const machine = {
       waiting_on: "human",
       human_action: "win-a のランチャーでエンジンを入れる",
       why_human: "ランチャーの画面でしか入れられない",
     };
-    const morning = new Date("2026-12-05T00:50:00Z");
-    expect(validateHumanAction(machine, morning)).not.toEqual([]);
-    expect(validateHumanAction({ ...machine, human_where: "machine" }, morning)).not.toEqual([]);
-    expect(validateHumanAction(machine, new Date("2026-12-05T09:59:00Z"))).not.toEqual([]);
-    expect(validateHumanAction(machine, new Date("2026-12-05T10:00:00Z"))).toEqual([]);
-    expect(validateHumanAction(machine, new Date("2026-12-05T14:59:00Z"))).toEqual([]);
-    expect(validateHumanAction(machine, new Date("2026-12-05T15:00:00Z"))).not.toEqual([]);
-    expect(validateHumanAction({ ...machine, human_where: "browser" }, morning)).toEqual([]);
-    expect(validateHumanAction({ ...machine, human_where: "desk" }, morning)).not.toEqual([]);
+    expect(validateHumanAction(machine)).toEqual([]);
+    expect(validateHumanAction({ ...machine, human_where: "machine" })).toEqual([]);
+    expect(validateHumanAction({ ...machine, human_where: "browser" })).toEqual([]);
+    expect(validateHumanAction({ ...machine, human_where: "desk" })).not.toEqual([]);
   });
   it("waiting_on が human のタスクは summary が無い・空・100 字超だと通らない", () => {
     expect(validateTaskWaitingSummary({ data: { waiting_on: "human" } })).not.toEqual([]);
@@ -903,19 +564,18 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       title: "「請求書の確認」閉じた",
       desc: "作業を終えて閉じました",
     });
-    // 見張りの手は、何をしたかと動かなかった長さ・届かなかった理由を出す
     expect(
-      describeRecentEvent(ev("lease.watch", { action: "nudge", detail: "10 分動かず" }), s),
+      describeRecentEvent(ev("start.external", { status: "accepted", request_id: "private" }), s),
     ).toMatchObject({
-      title: "「請求書の確認」進捗報告を依頼",
-      desc: "10 分動かず",
-      tone: "amber",
+      title: "起動依頼を受け付けました",
+      desc: "請求書の確認",
     });
     expect(
-      describeRecentEvent(ev("lease.watch", { action: "nudge_failed", detail: "busy" }), s, {
-        withinTask: true,
-      }),
-    ).toMatchObject({ title: "進捗報告の依頼に失敗", desc: "busy", tone: "red" });
+      describeRecentEvent(ev("task.human_answered", {}), s, { withinTask: true }),
+    ).toMatchObject({
+      title: "確認が終わりました",
+      desc: null,
+    });
     // タスクの画面の経過ではタスク名を繰り返さず、担当の名前で始める
     expect(
       describeRecentEvent(ev("worker.status", { state: "finished" }), s, { withinTask: true }),
@@ -934,12 +594,6 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
         s,
       ).title,
     ).toBe("リポジトリ変更");
-    expect(
-      describeRecentEvent(
-        ev("console.delivery_failed", { attempts: 3 }, { task_id: null, lease_id: null }),
-        s,
-      ),
-    ).toMatchObject({ tone: "red", title: "配信失敗", desc: "3回試行" });
     // artifact (PR) は状態ごとの文になり、プロジェクトは ref の repo からも引く
     const withRepo = snapshot({
       projects: [
@@ -1005,8 +659,8 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
     expect(formatEventPayload({ a: 1 })).toBe('{"a":1}');
   });
   it("# で開くものが決まり、往復で保たれる (CN-23)", () => {
-    expect(parseRoute("")).toEqual({ kind: "conductor" });
-    expect(parseRoute("#/conductor")).toEqual({ kind: "conductor" });
+    expect(parseRoute("")).toEqual({ kind: "overview" });
+    expect(parseRoute("#/tasks/%ZZ")).toEqual({ kind: "overview" });
     expect(parseRoute("#/projects/demo")).toEqual({ kind: "project", projectId: "demo" });
     expect(parseRoute("#/projects/none")).toEqual({ kind: "project-none" });
     expect(parseRoute("#/tasks/tsk_0123456789abcdef")).toEqual({
@@ -1014,19 +668,14 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       taskId: "tsk_0123456789abcdef",
     });
     expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
-    expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "conductor" });
+    expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "overview" });
     expect(parseRoute("#/resources/agents/claude")).toEqual({
       kind: "agent",
       agentId: "claude",
     });
     expect(parseRoute("#/resources/hosts/mac-a")).toEqual({ kind: "host", hostId: "mac-a" });
-    expect(parseRoute("#/conductor?message=cor_a8609d1557084b1f")).toEqual({
-      kind: "conductor",
-      messageId: "cor_a8609d1557084b1f",
-    });
     for (const r of [
-      { kind: "conductor" } as const,
-      { kind: "conductor", messageId: "cor_a8609d1557084b1f" } as const,
+      { kind: "overview" } as const,
       { kind: "project", projectId: "demo" } as const,
       { kind: "project-none" } as const,
       { kind: "task", taskId: "tsk_x" } as const,
@@ -1039,64 +688,6 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
     ]) {
       expect(parseRoute(routeHash(r))).toEqual(r);
     }
-  });
-});
-
-describe("「詳しく聞く」の伝言と説明の対応", () => {
-  const cardId = "agd_1111111111111111";
-  const askMsg = {
-    kind: "message" as const,
-    id: "con_0123456789abcdef",
-    text: askAboutText("色の日記の報告書の説明文ってなんだって"),
-    created_at: "2026-11-30T00:00:00.000Z",
-    action: "note" as const,
-    ref: cardId,
-  };
-  it("文はカードの問いを含み、note + ref で検証を通る", () => {
-    expect(askAboutText("問い")).toBe("このカードについて詳しく教えてください：問い");
-    expect(isAskAboutText(askMsg.text)).toBe(true);
-    expect(isAskAboutText("普通の伝言")).toBe(false);
-    expect(
-      validateConsoleMessageCreate({ action: "note", ref: cardId, text: askMsg.text }),
-    ).toEqual([]);
-  });
-  it("説明が付くまでは pending で、in_reply_to の返事が説明になる", () => {
-    expect([...pendingAskRefs([askMsg])]).toEqual([cardId]);
-    expect(explanationsFor([askMsg], cardId)).toEqual([]);
-    const reply = {
-      kind: "reply" as const,
-      id: "cor_0123456789abcdef",
-      text: "報告書は色の日記の月次報告のことです",
-      created_at: "2026-11-30T00:01:00.000Z",
-      in_reply_to: askMsg.id,
-    };
-    expect(explanationsFor([askMsg, reply], cardId)).toEqual([reply]);
-    expect(pendingAskRefs([askMsg, reply]).size).toBe(0);
-    // 別のカードへの返事は混ざらない
-    expect(explanationsFor([askMsg, reply], "agd_2222222222222222")).toEqual([]);
-  });
-  it("ref がカードの id の返事も説明になる", () => {
-    const reply = {
-      kind: "reply" as const,
-      id: "cor_2222222222222222",
-      text: "説明です",
-      created_at: "2026-11-30T00:01:00.000Z",
-      in_reply_to: null,
-      ref: cardId,
-    } as never;
-    expect(explanationsFor([askMsg, reply], cardId)).toHaveLength(1);
-    expect(pendingAskRefs([askMsg, reply]).size).toBe(0);
-  });
-});
-
-describe("Conductor の起こした回数", () => {
-  it("日本時間の 0 時から数え、回数 × 42 万の推定トークンを出す", () => {
-    expect(jstDayStart(new Date("2026-12-02T14:59:00Z"))).toBe("2026-12-01T15:00:00.000Z");
-    expect(jstDayStart(new Date("2026-12-02T15:00:00Z"))).toBe("2026-12-02T15:00:00.000Z");
-    expect(conductorWakeText({ today: 12, since: "x" })).toBe(
-      "今日の起こし 12 回（推定 504 万トークン）",
-    );
-    expect(conductorWakeText(undefined)).toBe("");
   });
 });
 
@@ -1150,7 +741,7 @@ describe("タスクがいま何を待っているか", () => {
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "released" }], [], null),
     ).toBe("担当の Worker はいません（閉じています）");
     expect(taskNowLine({ status: "deploy_waiting", data: {} }, [], [], null)).toBe(
-      "本番へのデプロイ待ちです（Conductor が出します）",
+      "本番へのデプロイ待ちです",
     );
   });
 });
@@ -1245,32 +836,5 @@ describe("splitBareUrls", () => {
     expect(splitBareUrls("決めてください")).toEqual([
       { kind: "text", text: "決めてください", start: 0 },
     ]);
-  });
-});
-
-describe("会話を遡るときのつなぎ (joinConversation / mergeConversationById)", () => {
-  const at = (s: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
-  const item = (id: string, sec: number, text = id) => ({ id, created_at: at(sec), text });
-  it("同じ created_at の発言は id の順に並び、同じ id は後ろの側を採る", () => {
-    const merged = mergeConversationById(
-      [item("b", 1), item("c", 2, "古い")],
-      [item("a", 1), item("c", 2, "新しい")],
-    );
-    expect(merged.map((m) => `${m.id}:${m.text}`)).toEqual(["a:a", "b:b", "c:新しい"]);
-    expect(compareConversationPosition(item("a", 1), item("b", 1))).toBeLessThan(0);
-    expect(compareConversationPosition(item("z", 0), item("a", 1))).toBeLessThan(0);
-  });
-  it("最新の窓より前は読み足した側を残し、窓の中は最新をそのまま使う (消えた発言を残さない)", () => {
-    const kept = [item("o1", 0), item("o2", 1), item("win-a", 1), item("gone", 2), item("w2", 3)];
-    // o2 と win-a は同じ時刻。窓の先頭 win-a より id が前の o2 は窓の外として残る
-    const latest = [item("win-a", 1), item("w2", 3), item("w3", 4)];
-    expect(joinConversation(kept, latest).map((m) => m.id)).toEqual([
-      "o1",
-      "o2",
-      "win-a",
-      "w2",
-      "w3",
-    ]);
-    expect(joinConversation(kept, []).map((m) => m.id)).toEqual(kept.map((m) => m.id));
   });
 });

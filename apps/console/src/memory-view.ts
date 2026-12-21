@@ -1,4 +1,4 @@
-// 記憶の画面の判定と文言 (Memory.dc.html, docs/design/memory-review.md)。描画は memory.tsx
+// 記憶の画面の判定と文言。描画は memory.tsx
 import type {
   ConsoleMemoryItem,
   ConsoleMemoryReviewAnswer,
@@ -24,18 +24,6 @@ export function organizerRunSummary(changed: number, reviews: number): string {
   return parts.length > 0 ? parts.join("・") : "変更なし";
 }
 
-/**
- * 次回の自動整理。日次は日本時間で日付が変わった最初の cron (10分ごと) で走るので、
- * 次の日本時間 0時台までの相対で出す (例: 「0時台・6時間後」)
- */
-export function nextDailyText(now: Date): string {
-  const jst = new Date(now.getTime() + 9 * 60 * 60_000);
-  const nextMidnightJst = Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate() + 1);
-  const diffMin = Math.max(1, Math.ceil((nextMidnightJst - jst.getTime()) / 60_000));
-  const rel = diffMin >= 60 ? `${Math.round(diffMin / 60)}時間後` : `${diffMin}分後`;
-  return `0時台・${rel}`;
-}
-
 const KIND_LABELS: Record<string, string> = {
   lesson: "教訓",
   decision: "決定",
@@ -51,7 +39,7 @@ export function memoryKindLabel(kind: string): string {
 /** 人間が足せる種類と並び (Hub の memoryCreateSchema の kind) */
 export const MEMORY_ADD_KINDS = ["decision", "fact", "lesson", "preference"] as const;
 
-/** 整理役を待つ項目の種類。記憶を開いて送った指示は instruction */
+/** 修正待ちの項目の種類。記憶を開いて送った指示は instruction */
 export function waitingKindLabel(kind: string): string {
   return kind === "instruction"
     ? "記憶への指示"
@@ -85,7 +73,7 @@ export function memoryDate(iso: string): string {
 }
 
 export function memorySourceLabel(sourceKind: string): string {
-  return sourceKind === "human" ? "あなたの発言" : "Conductor";
+  return sourceKind === "human" ? "ユーザー" : sourceKind === "external" ? "外部資料" : "システム";
 }
 
 export interface ReviewOption {

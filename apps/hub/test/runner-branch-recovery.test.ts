@@ -10,7 +10,7 @@ it("検収ブランチだけ直すと保留中の Muse の報告を同じ lease 
   await env.DB.prepare(
     "UPDATE projects SET config=json_set(config,'$.branch_policy.mode','direct') WHERE id='quartetto'",
   ).run();
-  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
     faults.muse = true;
     faults.githubFixture = true;
     await writeFile(
@@ -36,16 +36,15 @@ esac
       { mode: 0o700 },
     );
 
-    const start = await conductor("start", {
+    const start = await launch({
       project_id: "quartetto",
-      agent_id: "muse",
+      kind: "muse",
       host_id: "mac-a",
       goal: "報告済みの成果を確認",
       acceptance: ["成果が作業先にある"],
     });
-    const lease_id = start.lease.id;
-    const path = `starts/${start.request_id}`;
-    await poll();
+    const lease_id = start.lease_id;
+    const path = `starts/${start.key}`;
     await writeFile(join(home, "received"), "既存の報告");
     await poll();
     const held = (await call(path)).body;
@@ -55,7 +54,8 @@ esac
       reason: expect.stringMatching(/main.*EX-05/),
     });
 
-    const retargeted = await conductor("set_branch", { lease_id, branch });
+    await start.control("set_branch", branch);
+    const retargeted = { lease: (await call(`leases/${lease_id}`)).body };
     expect(retargeted.lease).toMatchObject({
       id: lease_id,
       external_ref: { brief_branch: branch, brief_pr: "none" },

@@ -3,13 +3,11 @@ import {
   type ConsoleAgentDetail,
   type ConsoleAgentItem,
   type ConsoleSnapshot,
-  isConductorStale,
   routeHash,
 } from "@quartetto/core/pure/console";
 import { resolveAdapterKind, workerOperations } from "@quartetto/core/pure/worker-profile";
 import { Server } from "lucide-react";
 import { AgentAvatar } from "./agent-logo.js";
-import { GuardRules } from "./guard-rules.js";
 import {
   RdEmpty,
   RdKvRow,
@@ -47,19 +45,12 @@ export function AgentDetailView({
   const fitHosts = hosts.filter((h) => agent.fit_host_ids.includes(h.id));
   const unfitHosts = hosts.filter((h) => !agent.fit_host_ids.includes(h.id));
   const pools = agentPools(controls.view, snapshot.providers ?? [], snapshot.pools ?? [], agent.id);
-  const conductorRunning =
-    snapshot.conductor !== null &&
-    snapshot.conductor !== undefined &&
-    !snapshot.conductor.stopped_by_human_at &&
-    !isConductorStale(snapshot.conductor, now);
   const usesBrowser = agentDefinition(agent.kind)?.profile?.session === "browser";
   const controlHostId = usesBrowser
     ? typeof agent.config?.control_host === "string"
       ? agent.config.control_host
       : null
-    : agent.kind === "conductor"
-      ? (agent.fit_host_ids[0] ?? null)
-      : null;
+    : null;
   const controlHost = hosts.find((h) => h.id === controlHostId) ?? null;
   const operations = workerOperations(
     resolveAdapterKind(agent.kind, agent.kind),
@@ -90,24 +81,7 @@ export function AgentDetailView({
             <div className="rd-head-chips">
               {agent.is_primary && <PrimaryBadge />}
               <RdPlainChip>{agentDefinition(agent.kind)?.label ?? agent.kind}</RdPlainChip>
-              {agent.kind === "conductor" ? (
-                conductorRunning ? (
-                  <span className="chip chip-green">
-                    <span className="dot" />
-                    動作中
-                  </span>
-                ) : snapshot.conductor?.stopped_by_human_at ? (
-                  <span className="chip chip-gray">
-                    <span className="dot" />
-                    終了中
-                  </span>
-                ) : (
-                  <span className="chip chip-amber">
-                    <span className="dot" />
-                    停止中
-                  </span>
-                )
-              ) : agent.enabled ? (
+              {agent.enabled ? (
                 <span className="chip chip-green">
                   <span className="dot" />
                   有効
@@ -125,15 +99,13 @@ export function AgentDetailView({
               </span>
             </div>
           </div>
-          {agent.kind === "conductor" ? null : (
-            <SettingsMenu
-              name={agent.name}
-              enabled={agent.enabled}
-              max={agent.max_concurrency}
-              controls={controls.controlsFor(agent)}
-              hideUnlimitedCount
-            />
-          )}
+          <SettingsMenu
+            name={agent.name}
+            enabled={agent.enabled}
+            max={agent.max_concurrency}
+            controls={controls.controlsFor(agent)}
+            hideUnlimitedCount
+          />
         </div>
 
         {pools.map((pool) => (
@@ -221,8 +193,8 @@ export function AgentDetailView({
         ) : null}
 
         <RdSection title="設定">
-          {usesBrowser || agent.kind === "conductor" ? (
-            <RdKvRow label={usesBrowser ? "ブラウザのホスト" : "稼働ホスト"}>
+          {usesBrowser ? (
+            <RdKvRow label="ブラウザのホスト">
               {controlHost ? (
                 <a
                   className="rd-kv-link"
@@ -240,11 +212,6 @@ export function AgentDetailView({
         </RdSection>
 
         <RdWorkList snapshot={snapshot} leases={detail.leases} now={now} side="agent" />
-        {agent.kind === "conductor" && (
-          <RdSection title="操作の判定ルール">
-            <GuardRules history={detail.guard_history} />
-          </RdSection>
-        )}
         <RdTimeline snapshot={snapshot} events={detail.events} now={now} side="agent" />
       </div>
     </div>

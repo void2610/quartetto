@@ -1,5 +1,5 @@
 // SSH 中継の入口 (6.8, 6.13)。実処理は RelayHub (Durable Object) に委ねる。
-// Conductor 側 (open / up / down / close) は通常の認証 (HUB_TOKEN か relay トークン) を通る。
+// クライアント側 (open / up / down / close) は通常の認証 (HUB_TOKEN か relay トークン) を通る。
 // エージェント側 (agent) は Mac ごとのトークンで認証するため、認証ミドルウェアの対象外にし、
 // index.ts がミドルウェアより前に agentRoutes() を登録する (RL-05)。
 import { hostReportSchema } from "@quartetto/core";
@@ -64,7 +64,7 @@ export function relayAgentRoutes(): Hono<{ Bindings: Env }> {
   return app;
 }
 
-/** Conductor 側の中継。Bearer は HUB_TOKEN か relay トークン (通常の認証ミドルウェアを通る。FIX-32) */
+/** クライアント側の中継。Bearer は HUB_TOKEN か relay トークン (通常の認証ミドルウェアを通る。FIX-32) */
 export function relayRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
   const forward = (c: { req: { raw: Request; param: (n: string) => string }; env: Env }) =>
@@ -75,8 +75,6 @@ export function relayRoutes(): Hono<{ Bindings: Env }> {
   );
   app.post("/relay/:host/open", (c) => forward(c));
   app.get("/relay/:host/ws", (c) => forward(c));
-  app.post("/relay/:host/revive", (c) => forward(c));
-  app.post("/relay/:host/stop", (c) => forward(c));
   app.get("/relay/:host/:stream/down", (c) => forward(c));
   app.post("/relay/:host/:stream/up", (c) => forward(c));
   app.post("/relay/:host/:stream/close", (c) => forward(c));

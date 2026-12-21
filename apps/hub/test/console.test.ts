@@ -1,7 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { askAboutText, compareConversationPosition } from "@quartetto/core/pure/console";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -69,13 +68,9 @@ afterAll(async () => {
 });
 
 describe("マイグレーション 0003 (CN-07)", () => {
-  it("agenda に options 列があり、console_messages がある", async () => {
+  it("agenda に options 列があり", async () => {
     const cols = await env.DB.prepare("PRAGMA table_info(agenda)").all<{ name: string }>();
     expect(cols.results.map((c) => c.name)).toContain("options");
-    const tables = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'console_messages'",
-    ).all();
-    expect(tables.results).toHaveLength(1);
   });
 });
 
@@ -118,147 +113,89 @@ describe("判断の選択肢 (CN-29)", () => {
       options: ["やる", "やらない"],
     });
     expect(question.status).toBe(201);
-    // おすすめがある問いは Conductor が決めて進めるので、判断のカードにできない
     const recommended = await post("/v1/agenda", {
       kind: "question_to_human",
       content: "森の庭：決めてください",
       options: ["やる（おすすめ）", "やらない"],
     });
-    expect(recommended.status).toBe(400);
+    expect(recommended.status).toBe(201);
+    expect(
+      (
+        await post("/v1/agenda", {
+          kind: "question_to_human",
+          content: "重複",
+          options: ["A", " A "],
+        })
+      ).status,
+    ).toBe(400);
     const followup = await post("/v1/agenda", { kind: "followup", content: "あとで" });
     expect(followup.status).toBe(201);
   });
-  it("snapshot に今日の Conductor の起こした回数 (submit だけ) が入り、イベントの一覧には出ない", async () => {
+
+  it("質問ごとに選択肢と版を確かめ、同時回答を防ぎ、回答を取り消せる", async () => {
     const svc = createConsoleService(env.DB);
-    const before = (await svc.snapshot()).conductor_wakes?.today ?? 0;
-    for (const route of ["submit", "submit", "context"]) {
-      const r = await post("/v1/events", { type: "conductor.wake", payload: { route } });
-      expect(r.status).toBe(201);
-    }
-    const snap = await svc.snapshot();
-    expect(snap.conductor_wakes?.today).toBe(before + 2);
-    expect(snap.events.some((e) => e.type === "conductor.wake")).toBe(false);
-  });
-  it("unanswer で answer の伝言が消え、agenda が open に戻る", async () => {
-    const svc = createConsoleService(env.DB);
-    const created = await post("/v1/agenda", {
+    const task = await post("/v1/tasks", { project_id: null, title: "判断の対象" });
+    const ref = (task.body as { id: string }).id;
+    const card = await post("/v1/agenda", {
       kind: "question_to_human",
-      content: "森の庭：どちらにしますか。理由は一つだけです",
-      options: ["A案", "B案"],
+      ref,
+      content: "接続先はどちらですか",
+      options: ["A", "B"],
     });
-    const agendaId = (created.body as { id: string }).id;
-    await svc.postMessage({ action: "answer", ref: agendaId, text: "A案" });
-    await env.DB.prepare("UPDATE agenda SET status = 'done' WHERE id = ?").bind(agendaId).run();
-    expect(await svc.unanswer(agendaId)).toEqual({ ok: true });
-    const snap = await svc.snapshot();
-    const item = snap.agenda.find((a) => a.id === agendaId);
-    expect(item?.status).toBe("open");
-    expect(snap.conversation.some((c) => c.kind === "message" && c.text === "A案")).toBe(false);
-    expect(await svc.unanswer(agendaId)).toEqual({ ok: false });
-  });
-  it("answer の伝言で agenda が done になり、snapshot の判断待ちから消える (FIX-56)", async () => {
-    const svc = createConsoleService(env.DB);
-    const created = await post("/v1/agenda", {
-      kind: "question_to_human",
-      content: "森の庭：進めてよいですか",
-      options: ["進める", "止める"],
+    const { id, updated_at } = card.body as { id: string; updated_at: string };
+    expect((await svc.task(ref)).task.status).toBe("waiting");
+    await expect(svc.answerQuestion(id, updated_at, "C")).rejects.toThrow();
+    const attempts = await Promise.allSettled(
+      ["A", "B"].map((choice) => svc.answerQuestion(id, updated_at, choice)),
+    );
+    expect(attempts.filter((a) => a.status === "fulfilled")).toHaveLength(1);
+    expect((await svc.task(ref)).task.status).not.toBe("waiting");
+    const snapshot = await svc.snapshot();
+    expect(snapshot.agenda.some((a) => a.id === id)).toBe(false);
+    const decided = snapshot.decided_agenda?.find((a) => a.id === id);
+    expect(decided?.resolution?.answer).toBe(attempts[0]?.status === "fulfilled" ? "A" : "B");
+    await expect(svc.answerQuestion(id, updated_at, null)).rejects.toThrow();
+    expect(await svc.answerQuestion(id, decided?.updated_at ?? "", null)).toEqual({ ok: true });
+    expect((await svc.agenda()).find((a) => a.id === id)).toMatchObject({
+      status: "open",
+      resolution: null,
     });
-    const agendaId = (created.body as { id: string }).id;
-    const msg = await svc.postMessage({ action: "answer", ref: agendaId, text: "進める" });
-    expect(msg.action).toBe("answer");
-    // agenda は done で resolved_at が入り、snapshot の agenda (open だけ) から消える
-    const row = await env.DB.prepare("SELECT status, resolved_at FROM agenda WHERE id = ?")
-      .bind(agendaId)
-      .first<{ status: string; resolved_at: string | null }>();
-    expect(row?.status).toBe("done");
-    expect(row?.resolved_at).not.toBeNull();
-    const snap = await svc.snapshot();
-    expect(snap.agenda.some((a) => a.id === agendaId)).toBe(false);
-    // 伝言は Conductor へ届くよう conversation に残る
-    expect(snap.conversation.some((c) => c.kind === "message" && c.text === "進める")).toBe(true);
-    const pending = await req("/v1/console/messages?pending=1");
-    const items = (pending.body as { items: { id: string }[] }).items;
-    expect(items.map((i) => i.id)).toContain(msg.id);
-    // unanswer で open に戻り、snapshot にも戻る
-    expect(await svc.unanswer(agendaId)).toEqual({ ok: true });
-    const back = await env.DB.prepare("SELECT status, resolved_at FROM agenda WHERE id = ?")
-      .bind(agendaId)
-      .first<{ status: string; resolved_at: string | null }>();
-    expect(back?.status).toBe("open");
-    expect(back?.resolved_at).toBeNull();
-    const snap2 = await svc.snapshot();
-    expect(snap2.agenda.some((a) => a.id === agendaId)).toBe(true);
-  });
-  it("answer でも question_to_human でない agenda は done にしない (FIX-56)", async () => {
-    const svc = createConsoleService(env.DB);
-    const created = await post("/v1/agenda", { kind: "followup", content: "あとで確認する" });
-    const agendaId = (created.body as { id: string }).id;
-    await svc.postMessage({ action: "answer", ref: agendaId, text: "メモ" });
-    const row = await env.DB.prepare("SELECT status FROM agenda WHERE id = ?")
-      .bind(agendaId)
-      .first<{ status: string }>();
-    expect(row?.status).toBe("open");
+    expect((await svc.task(ref)).task.status).toBe("waiting");
+    const note = await post("/v1/agenda", { kind: "followup", content: "確認" });
+    const other = note.body as { id: string; updated_at: string };
+    await expect(svc.answerQuestion(other.id, other.updated_at, "A")).rejects.toThrow();
   });
 });
 
-describe("判断の束の決めたもの (FIX-59)", () => {
-  it("snapshot の decided_agenda に、open の最古以降に決めた question だけが resolved_at 順で返る", async () => {
-    const svc = createConsoleService(env.DB);
-    const seed = async (
-      id: string,
-      kind: string,
-      status: string,
-      createdAt: string,
-      resolvedAt: string | null,
-    ) => {
-      await env.DB.prepare(
-        "INSERT INTO agenda (id, kind, content, ref, due_at, status, options, created_at, updated_at, resolved_at) VALUES (?, ?, ?, NULL, NULL, ?, '[]', ?, ?, ?)",
+describe("回答履歴", () => {
+  it("未回答が無くても最新20件は表示し、最後に選んだ答えも訂正できる", async () => {
+    const db = env.DB;
+    const svc = createConsoleService(db);
+    await db
+      .prepare(
+        "UPDATE agenda SET status='dropped' WHERE kind='question_to_human' AND status='open'",
       )
-        .bind(id, kind, `森の庭：${id}`, status, createdAt, createdAt, resolvedAt)
-        .run();
-    };
-    // 束の open (最古は 00:00)
-    await seed("agd_fix59_open1", "question_to_human", "open", "2026-01-01T00:00:00.000Z", null);
-    await seed("agd_fix59_open2", "question_to_human", "open", "2026-01-01T00:10:00.000Z", null);
-    // 束の決めたもの (resolved_at 順に dq1 → dq2)
-    await seed(
-      "agd_fix59_dq2",
-      "question_to_human",
-      "done",
-      "2026-01-01T00:02:00.000Z",
-      "2026-01-01T00:20:00.000Z",
+      .run();
+    await db.batch(
+      Array.from({ length: 21 }, (_, n) => {
+        const at = new Date(Date.UTC(2099, 0, 1, 0, n)).toISOString();
+        return db
+          .prepare(`INSERT INTO agenda(id,kind,content,status,options,created_at,updated_at,resolved_at,resolution)
+          VALUES(?,'question_to_human','どちらですか','done','["A","B"]',?,?,?,'{"answer":"B"}')`)
+          .bind(`agd_recent_${n}`, at, at, at);
+      }),
     );
-    await seed(
-      "agd_fix59_dq1",
-      "question_to_human",
-      "done",
-      "2026-01-01T00:01:00.000Z",
-      "2026-01-01T00:05:00.000Z",
+    const history = (await svc.snapshot()).decided_agenda;
+    expect(history).toHaveLength(20);
+    expect(history?.map((row) => row.id)).toEqual(
+      Array.from({ length: 20 }, (_, i) => `agd_recent_${20 - i}`),
     );
-    // 最古の open より前に決めたものは束に入らない
-    await seed(
-      "agd_fix59_old",
-      "question_to_human",
-      "done",
-      "2025-12-31T23:00:00.000Z",
-      "2025-12-31T23:30:00.000Z",
-    );
-    // question_to_human でない done は入らない
-    await seed(
-      "agd_fix59_fu",
-      "followup",
-      "done",
-      "2026-01-01T00:03:00.000Z",
-      "2026-01-01T00:15:00.000Z",
-    );
-    const snap = await svc.snapshot();
-    const mine = (snap.decided_agenda ?? []).filter((a) => a.id.startsWith("agd_fix59_"));
-    expect(mine.map((a) => a.id)).toEqual(["agd_fix59_dq1", "agd_fix59_dq2"]);
-    expect(mine.every((a) => a.status === "done")).toBe(true);
+    await svc.answerQuestion("agd_recent_20", history?.[0]?.updated_at ?? "", null);
+    expect((await svc.agenda()).some((row) => row.id === "agd_recent_20")).toBe(true);
   });
 });
 
-describe("確認事項の agendaList (Agenda.dc.html)", () => {
+describe("確認事項の agendaList", () => {
   afterAll(async () => {
     // ほかのテストの数え方へ漏らさない
     await env.DB.prepare(
@@ -390,16 +327,6 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
     )
       .bind(iso(now), iso(now))
       .run();
-    await env.DB.prepare(
-      "INSERT INTO console_messages (id, action, ref, text, created_at) VALUES ('con_aglist1', 'note', NULL, '会話の原文です', ?)",
-    )
-      .bind(iso(now))
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO utterances (id, session_id, text, classification, created_at, console_message_id) VALUES ('utt_aglist1', 's1', '発言の原文です', 'correction', ?, 'con_aglist1')",
-    )
-      .bind(iso(now))
-      .run();
     // 判断のカードは一番古い期限でも入らない
     await seed({
       id: "agd_aglist_q",
@@ -435,7 +362,6 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
       id: "agd_aglist_up1",
       kind: "followup",
       status: "open",
-      ref: "con_aglist1",
       dueAt: iso(now + 24 * 60 * 60_000),
       createdAt: iso(now),
     });
@@ -449,7 +375,6 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
       id: "agd_aglist_none_new",
       kind: "rule_candidate",
       status: "open",
-      ref: "utt_aglist1",
       createdAt: iso(now),
       content: "直してほしい（要約: 要約の文）",
     });
@@ -466,11 +391,6 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
     const byId = new Map(mine.map((a) => [a.id, a]));
     expect(byId.get("agd_aglist_over2")?.ref_title).toBe("控えの関わるタスク");
     expect(byId.get("agd_aglist_over1")?.ref_title).toBeNull();
-    expect(byId.get("agd_aglist_up1")?.ref_text).toBe("会話の原文です");
-    expect(byId.get("agd_aglist_up1")?.ref_message_id).toBe("con_aglist1");
-    // rule_candidate は本文の要約でなく、ref の発言の原文が返る
-    expect(byId.get("agd_aglist_none_new")?.ref_text).toBe("発言の原文です");
-    expect(byId.get("agd_aglist_none_new")?.ref_message_id).toBe("con_aglist1");
     // snapshot の件数は判断のカード以外の open の数
     const snap = await svc.snapshot();
     const count = await env.DB.prepare(
@@ -535,7 +455,7 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
       id: "agd_agdone_1",
       kind: "rule_candidate",
       status: "done",
-      ref: "utt_missing",
+      ref: "tsk_missing",
       createdAt: iso(now - 2 * 60 * 60_000),
       resolvedAt: iso(now - 60 * 60_000),
     });
@@ -543,8 +463,6 @@ describe("確認事項の agendaList (Agenda.dc.html)", () => {
     expect(mine.map((a) => a.id)).toEqual(["agd_agdone_1", "agd_agdone_2"]);
     expect(seen).not.toContain("agd_agdone_q");
     expect(seen).not.toContain("agd_agdone_old");
-    expect(mine[0]?.ref_text).toBeNull();
-    expect(mine[0]?.ref_message_id).toBeNull();
   });
 });
 
@@ -596,7 +514,7 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
 });
 
 describe("Console RPC の読み書き (CN-05, CN-06)", () => {
-  it("postMessage で伝言を足し、snapshot に summary / agenda / tasks が入る", async () => {
+  it("snapshot だけで稼働状況、質問、要対応のタスクが分かる", async () => {
     const svc = createConsoleService(env.DB);
     const task = await post("/v1/tasks", {
       project_id: null,
@@ -610,9 +528,6 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
       },
     });
     expect(task.status).toBe(201);
-    const msg = await svc.postMessage({ action: "note", text: "様子を見ています" });
-    expect(msg.id).toMatch(/^con_[0-9a-f]{16}$/);
-    expect(msg.picked_at).toBeNull();
     const snap = await svc.snapshot();
     expect(snap.tasks.some((t) => t.title === "Console確認用")).toBe(true);
     expect(snap.agenda.some((a) => a.kind === "question_to_human" && a.options.length === 2)).toBe(
@@ -622,23 +537,6 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     expect(Array.isArray(snap.events)).toBe(true);
     expect(Array.isArray(snap.leases)).toBe(true);
     expect(Array.isArray(snap.prs)).toBe(true);
-  });
-  it("「詳しく聞く」の note は ref と問いを保ち、agenda は open のまま、会話に出る", async () => {
-    const svc = createConsoleService(env.DB);
-    const snap0 = await svc.snapshot();
-    const card = snap0.agenda.find((a) => a.kind === "question_to_human" && a.status === "open");
-    expect(card).toBeTruthy();
-    const text = "このカードについて詳しく教えてください：デプロイしてよいですか。";
-    const msg = await svc.postMessage({ action: "note", ref: card?.id, text });
-    expect(msg.ref).toBe(card?.id);
-    expect(msg.text).toBe(text);
-    const snap = await svc.snapshot();
-    expect(snap.agenda.find((a) => a.id === card?.id)?.status).toBe("open");
-    expect(
-      snap.conversation.some(
-        (i) => i.kind === "message" && i.id === msg.id && i.ref === card?.id && i.text === text,
-      ),
-    ).toBe(true);
   });
   it("searchTasks は題名の部分一致で探し、空の語では何も返さない (検索のパレット)", async () => {
     const svc = createConsoleService(env.DB);
@@ -651,121 +549,8 @@ describe("Console RPC の読み書き (CN-05, CN-06)", () => {
     expect(await svc.searchTasks("存在しない語")).toEqual([]);
     expect(await svc.searchTasks("  ")).toEqual([]);
   });
-  it("不正な伝言は validation_failed (zod) で弾く", async () => {
-    const svc = createConsoleService(env.DB);
-    await expect(svc.postMessage({ action: "note" } as never)).rejects.toBeTruthy();
-    await expect(svc.postMessage({ action: "explode", ref: "x" } as never)).rejects.toBeTruthy();
-  });
 });
 
-describe("返信・完了にするでボールを Conductor へ移す", () => {
-  const waitingTask = async (title: string) => {
-    const res = await post("/v1/tasks", {
-      title,
-      data: {
-        waiting_on: "human",
-        summary: "要約",
-        human_action: "実機で音を聞いてください",
-        why_human: "実機の音は人が耳で聞くしかない",
-        human_where: "browser",
-      },
-    });
-    return (res.body as { id: string }).id;
-  };
-  const dataOf = async (svc: ReturnType<typeof createConsoleService>, id: string) =>
-    (await svc.snapshot()).tasks.find((t) => t.id === id)?.data;
-
-  it("タスクへの返信 (note) で waiting_on が conductor になり、完了にする (go) では human_done で完了して判断待ちから消える", async () => {
-    const svc = createConsoleService(env.DB);
-    const noted = await waitingTask("返信で移る");
-    const gone = await waitingTask("完了で移る");
-    await svc.postMessage({ action: "note", ref: noted, text: "聞きました。音は出ます" });
-    await svc.postMessage({ action: "go", ref: gone, text: "完了にする" });
-    const data = await dataOf(svc, noted);
-    expect(data?.waiting_on).toBe("conductor");
-    expect(data?.human_action).toBeUndefined();
-    expect(data?.summary).toBe("要約");
-    // 完了したタスクは snapshot の未完了の一覧から消える
-    expect(await dataOf(svc, gone)).toBeUndefined();
-    const task = await req(`/v1/tasks/${gone}`);
-    expect((task.body as { status: string }).status).toBe("done");
-  });
-
-  it("「詳しく聞く」の伝言ではボールを移さない", async () => {
-    const svc = createConsoleService(env.DB);
-    const id = await waitingTask("詳しく聞くだけ");
-    await svc.postMessage({ action: "note", ref: id, text: askAboutText("要約") });
-    expect((await dataOf(svc, id))?.waiting_on).toBe("human");
-  });
-});
-
-describe("Conductor 用の伝言 API と pick (CN-07, CN-08)", () => {
-  it("pending 一覧に出て、pick は1回だけ効き、2回目は 409", async () => {
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "go", ref: "tsk_0123456789abcdef" });
-    const pending = await req("/v1/console/messages?pending=1");
-    const items = (pending.body as { items: { id: string }[] }).items;
-    expect(items.map((i) => i.id)).toContain(msg.id);
-
-    const first = await post(`/v1/console/messages/${msg.id}/pick`, {});
-    expect(first.status).toBe(200);
-    expect((first.body as { picked_at: string | null }).picked_at).not.toBeNull();
-
-    const second = await post(`/v1/console/messages/${msg.id}/pick`, {});
-    expect(second.status).toBe(409);
-    expect((second.body as { error: { code: string } }).error.code).toBe("already_exists");
-
-    const after = await req("/v1/console/messages?pending=1");
-    expect((after.body as { items: { id: string }[] }).items.map((i) => i.id)).not.toContain(
-      msg.id,
-    );
-  });
-  it("無い伝言の pick は 404", async () => {
-    const res = await post("/v1/console/messages/con_0000000000000000/pick", {});
-    expect(res.status).toBe(404);
-  });
-  it("delivered で delivered_at が入り snapshot の会話に出て、冪等で、failed は届いた伝言に付かない", async () => {
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "note", text: "配達の確認" });
-    expect(msg.delivered_at).toBeNull();
-    expect(msg.delivery_failed_at).toBeNull();
-    const cols = await env.DB.prepare("PRAGMA table_info(console_messages)").all<{
-      name: string;
-    }>();
-    expect(cols.results.map((c) => c.name)).toContain("delivered_at");
-    expect(cols.results.map((c) => c.name)).toContain("delivery_failed_at");
-    const first = await post(`/v1/console/messages/${msg.id}/delivered`, {});
-    expect(first.status).toBe(200);
-    const deliveredAt = (first.body as { delivered_at: string | null }).delivered_at;
-    expect(deliveredAt).not.toBeNull();
-    const again = await post(`/v1/console/messages/${msg.id}/delivered`, {});
-    expect((again.body as { delivered_at: string | null }).delivered_at).toBe(deliveredAt);
-    const snap = await svc.snapshot();
-    const item = snap.conversation.find((i) => i.id === msg.id);
-    expect(item?.delivered_at).toBe(deliveredAt);
-    const failed = await post(`/v1/console/messages/${msg.id}/delivery-failed`, {});
-    expect((failed.body as { delivery_failed_at: string | null }).delivery_failed_at).toBeNull();
-    const missing = await post("/v1/console/messages/con_0000000000000000/delivered", {});
-    expect(missing.status).toBe(404);
-  });
-  it("delivery-failed で delivery_failed_at が入り snapshot の会話に出る", async () => {
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "note", text: "届かない伝言" });
-    const res = await post(`/v1/console/messages/${msg.id}/delivery-failed`, {});
-    expect(res.status).toBe(200);
-    expect((res.body as { delivery_failed_at: string | null }).delivery_failed_at).not.toBeNull();
-    const snap = await svc.snapshot();
-    expect(snap.conversation.find((i) => i.id === msg.id)?.delivery_failed_at).not.toBeNull();
-  });
-  it("認証が無ければ 401", async () => {
-    const res = await app.request("/v1/console/messages?pending=1", {}, env);
-    expect(res.status).toBe(401);
-  });
-});
-
-// --- FIX-39 (CN-12〜CN-18) ---
-
-/** ConsoleInbox の WebSocket の代役。Worker 側と DO 側の2端を1つで兼ねる */
 class FakeSocket {
   private readonly listeners = new Map<string, (() => void)[]>();
   readonly sent: string[] = [];
@@ -784,159 +569,7 @@ class FakeSocket {
   }
 }
 
-/** ConsoleInbox (Durable Object) の代役。実物と同じ fetch 契約で notifySockets を叩く */
-class FakeConsoleInbox {
-  readonly sockets: FakeSocket[] = [];
-  async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.pathname.endsWith("/notify")) {
-      const open = this.sockets.filter((ws) => !ws.closed);
-      return Response.json({ ok: true, woke: notifySockets(open) });
-    }
-    if (url.pathname.endsWith("/socket")) {
-      const ws = new FakeSocket();
-      this.sockets.push(ws);
-      // Node の Response は 101 を作れないので、webSocket を持つ形だけを返す
-      return { status: 101, ok: false, webSocket: ws } as unknown as Response;
-    }
-    return new Response("not found", { status: 404 });
-  }
-}
-
-const fakeInbox = new FakeConsoleInbox();
-function useFakeInbox(): void {
-  env = {
-    ...env,
-    CONSOLE_INBOX: {
-      getByName: () => fakeInbox,
-    } as unknown as DurableObjectNamespace,
-  };
-}
-
-describe("マイグレーション 0004 (CN-18)", () => {
-  it("console_messages.source と console_replies と conductor_state がある", async () => {
-    const cols = await env.DB.prepare("PRAGMA table_info(console_messages)").all<{
-      name: string;
-    }>();
-    expect(cols.results.map((c) => c.name)).toContain("source");
-    const tables = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('console_replies', 'conductor_state')",
-    ).all<{ name: string }>();
-    expect(tables.results.map((t) => t.name).sort()).toEqual([
-      "conductor_state",
-      "console_replies",
-    ]);
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "note", text: "source の確認" });
-    expect(msg.source).toBe("console");
-  });
-});
-
-describe("待ち受け (CN-12)", () => {
-  it("伝言の投稿で待ちが解けて、その伝言が返る", async () => {
-    useFakeInbox();
-    // 前のテストの未読を全部 pick して、待ちが張られる状態にする
-    const pendingBefore = await req("/v1/console/messages?pending=1");
-    for (const item of (pendingBefore.body as { items: { id: string }[] }).items) {
-      await post(`/v1/console/messages/${item.id}/pick`, {});
-    }
-    const svc = createConsoleService(env.DB, {
-      notifyInbox: async () => {
-        await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
-      },
-    });
-    const waiting = req("/v1/console/messages/wait?timeout_s=5");
-    // 待ちが張られてから投稿する
-    await new Promise((r) => setTimeout(r, 50));
-    const msg = await svc.postMessage({ action: "note", text: "起きてください" });
-    const res = await waiting;
-    expect(res.status).toBe(200);
-    const items = (res.body as { items: { id: string; text: string }[] }).items;
-    expect(items.map((i) => i.id)).toContain(msg.id);
-  });
-  it("時間切れなら空の items が返る", async () => {
-    useFakeInbox();
-    // 前のテストの未読を全部 pick して空にする
-    const pending = await req("/v1/console/messages?pending=1");
-    for (const item of (pending.body as { items: { id: string }[] }).items) {
-      await post(`/v1/console/messages/${item.id}/pick`, {});
-    }
-    const started = Date.now();
-    const res = await req("/v1/console/messages/wait?timeout_s=1");
-    expect(res.status).toBe(200);
-    expect((res.body as { items: unknown[] }).items).toEqual([]);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-  });
-  it("ConsoleInbox が断っても、すぐ返さず時間いっぱい待つ", async () => {
-    env = {
-      ...env,
-      CONSOLE_INBOX: {
-        getByName: () => ({
-          fetch: async () => {
-            throw new Error("Exceeded allowed volume of requests in Durable Objects free tier.");
-          },
-        }),
-      } as unknown as DurableObjectNamespace,
-    };
-    const pending = await req("/v1/console/messages?pending=1");
-    for (const item of (pending.body as { items: { id: string }[] }).items) {
-      await post(`/v1/console/messages/${item.id}/pick`, {});
-    }
-    const started = Date.now();
-    const res = await req("/v1/console/messages/wait?timeout_s=1");
-    expect(res.status).toBe(200);
-    expect((res.body as { items: unknown[] }).items).toEqual([]);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-  });
-  it("timeout_s が範囲外なら 400", async () => {
-    const res = await req("/v1/console/messages/wait?timeout_s=99");
-    expect(res.status).toBe(400);
-  });
-  it("未読があれば待たずにすぐ返る", async () => {
-    useFakeInbox();
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "note", text: "先に届いていた伝言" });
-    const res = await req("/v1/console/messages/wait?timeout_s=5");
-    expect((res.body as { items: { id: string }[] }).items.map((i) => i.id)).toContain(msg.id);
-    await post(`/v1/console/messages/${msg.id}/pick`, {});
-  });
-  it("長命の接続は閉じられず、notify が届き、delivered が記録される", async () => {
-    useFakeInbox();
-    const before = fakeInbox.sockets.length;
-    const res = await app.request(
-      "/v1/console/messages/socket",
-      { headers: { Authorization: `Bearer ${TOKEN}`, Upgrade: "websocket" } },
-      env,
-    );
-    expect(res.status).toBe(101);
-    const kept = fakeInbox.sockets[before] as FakeSocket;
-    expect(kept).toBeDefined();
-    // 認証が無ければ接続口へは届かない
-    const unauthorized = await app.request(
-      "/v1/console/messages/socket",
-      { headers: { Upgrade: "websocket" } },
-      env,
-    );
-    expect(unauthorized.status).toBe(401);
-    expect(fakeInbox.sockets).toHaveLength(before + 1);
-    // 伝言の投稿で notify が保った接続に届き、接続は閉じない
-    const svc = createConsoleService(env.DB, {
-      notifyInbox: async () => {
-        await fakeInbox.fetch(new Request("https://inbox/notify", { method: "POST" }));
-      },
-    });
-    const msg = await svc.postMessage({ action: "note", text: "長命の接続へ" });
-    expect(kept.sent).toContain("notify");
-    expect(kept.closed).toBe(false);
-    // delivered の記録は今までどおりで、その知らせも同じ接続に届く
-    const sentBefore = kept.sent.length;
-    const delivered = await post(`/v1/console/messages/${msg.id}/delivered`, {});
-    expect(delivered.status).toBe(200);
-    expect((delivered.body as { delivered_at: string | null }).delivered_at).not.toBeNull();
-    expect(kept.sent.length).toBeGreaterThan(sentBefore);
-    expect(kept.closed).toBe(false);
-    await post(`/v1/console/messages/${msg.id}/pick`, {});
-  });
+describe("リソース更新の通知", () => {
   it("ConsoleInbox は acceptWebSocket で受け、ping/pong の自動応答を設定する", async () => {
     const accepted: unknown[] = [];
     const view = new FakeSocket();
@@ -980,8 +613,7 @@ describe("待ち受け (CN-12)", () => {
             accepted.push(ws);
             acceptedTags.push(tags);
           },
-          getWebSockets: (tag) =>
-            (tag === "view" ? [view] : [server, view]) as unknown as WebSocket[],
+          getWebSockets: () => [server, view] as unknown as WebSocket[],
           setWebSocketAutoResponse: (pair: WebSocketRequestResponsePair) => {
             autoResponses.push(pair);
           },
@@ -995,17 +627,11 @@ describe("待ち受け (CN-12)", () => {
       expect(res.status).toBe(101);
       expect(res.webSocket).toBe(client);
       expect(accepted).toEqual([server]);
-      await inbox.fetch(
-        new Request("https://console-inbox/socket?view", { headers: { Upgrade: "websocket" } }),
-      );
-      expect(acceptedTags).toEqual([[], ["view"]]);
-      await inbox.fetch(new Request("https://console-inbox/notify-view", { method: "POST" }));
-      expect(view.sent).toEqual(["notify"]);
-      expect(server.sent).toEqual([]);
+      expect(acceptedTags).toEqual([[]]);
       // notify は保った接続へ届き、DO 側から閉じない
       await inbox.fetch(new Request("https://console-inbox/notify", { method: "POST" }));
       expect(server.sent).toEqual(["notify"]);
-      expect(view.sent).toEqual(["notify", "notify"]);
+      expect(view.sent).toEqual(["notify"]);
       expect(server.closed).toBe(false);
     } finally {
       globals.WebSocketPair = originalPair;
@@ -1211,227 +837,8 @@ describe("作業パネルのレビュー待ちに渡す PR", () => {
   });
 });
 
-describe("返事と様子と chat 発言 (CN-13, CN-15, CN-16, CN-18)", () => {
-  it("POST /v1/console/replies で返事が足され、snapshot の conversation と conductor に出る", async () => {
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "note", text: "様子はどうですか" });
-    const reply = await req("/v1/console/replies", {
-      method: "POST",
-      body: JSON.stringify({ text: "順調です", in_reply_to: msg.id, turn_id: "turn-1" }),
-    });
-    expect(reply.status).toBe(201);
-    const replyBody = reply.body as { id: string; in_reply_to: string };
-    expect(replyBody.id).toMatch(/^cor_[0-9a-f]{16}$/);
-    expect(replyBody.in_reply_to).toBe(msg.id);
-
-    const put = await req("/v1/console/conductor", {
-      method: "PUT",
-      body: JSON.stringify({
-        state: "idle",
-        session_id: "session-1",
-        turn_completed_at: "2026-11-29T03:00:00.000Z",
-        heartbeat_at: "2026-11-29T03:00:00.000Z",
-      }),
-    });
-    expect(put.status).toBe(200);
-    expect((put.body as { state: string }).state).toBe("idle");
-
-    const snap = await svc.snapshot();
-    expect(snap.conductor?.session_id).toBe("session-1");
-    const kinds = snap.conversation.map((i) => `${i.kind}:${i.id}`);
-    expect(kinds).toContain(`message:${msg.id}`);
-    expect(kinds).toContain(`reply:${replyBody.id}`);
-    // 会話は古いものが上、新しいものが下 (CN-14)
-    expect(kinds.indexOf(`message:${msg.id}`)).toBeLessThan(kinds.indexOf(`reply:${replyBody.id}`));
-  });
-  it("様子の usage_limit_until が snapshot に出て、省いた更新では保たれ、null で消える", async () => {
-    const put = await req("/v1/console/conductor", {
-      method: "PUT",
-      body: JSON.stringify({
-        state: "idle",
-        session_id: "session-1",
-        heartbeat_at: "2026-12-02T02:00:00.000Z",
-        usage_limit_until: "2026-12-02T03:00:00.000Z",
-      }),
-    });
-    expect(put.status).toBe(200);
-    expect((put.body as { usage_limit_until: string | null }).usage_limit_until).toBe(
-      "2026-12-02T03:00:00.000Z",
-    );
-    const svc = createConsoleService(env.DB);
-    expect((await svc.snapshot()).conductor?.usage_limit_until).toBe("2026-12-02T03:00:00.000Z");
-    const kept = await req("/v1/console/conductor", {
-      method: "PUT",
-      body: JSON.stringify({
-        state: "working",
-        session_id: "session-1",
-        heartbeat_at: "2026-12-02T02:01:00.000Z",
-      }),
-    });
-    expect((kept.body as { usage_limit_until: string | null }).usage_limit_until).toBe(
-      "2026-12-02T03:00:00.000Z",
-    );
-    const cleared = await req("/v1/console/conductor", {
-      method: "PUT",
-      body: JSON.stringify({
-        state: "idle",
-        session_id: "session-1",
-        heartbeat_at: "2026-12-02T03:01:00.000Z",
-        usage_limit_until: null,
-      }),
-    });
-    expect((cleared.body as { usage_limit_until: string | null }).usage_limit_until).toBeNull();
-    expect((await svc.snapshot()).conductor?.usage_limit_until).toBeNull();
-  });
-  it("不正な返事と様子は 400", async () => {
-    const badReply = await req("/v1/console/replies", {
-      method: "POST",
-      body: JSON.stringify({ text: "" }),
-    });
-    expect(badReply.status).toBe(400);
-    const badState = await req("/v1/console/conductor", {
-      method: "PUT",
-      body: JSON.stringify({ state: "sleeping" }),
-    });
-    expect(badState.status).toBe(400);
-  });
-  it("Console の発言 (postMessage) は「現状確認」(action: check) を D1 に入れられ、pending に出る (migration 0024)", async () => {
-    // Console の画面は RPC の postMessage で発言を書く (POST /v1/console/messages は chat 用の口)
-    const svc = createConsoleService(env.DB);
-    const created = (await svc.postMessage({ action: "check", ref: "tsk_0123456789abcdef" })) as {
-      id: string;
-      action: string;
-    };
-    expect(created.action).toBe("check");
-    const pending = await req("/v1/console/messages?pending=1");
-    expect(
-      (pending.body as { items: { id: string; action: string }[] }).items.find(
-        (i) => i.id === created.id,
-      )?.action,
-    ).toBe("check");
-    // ref の無い check は断る
-    await expect(svc.postMessage({ action: "check" })).rejects.toThrow();
-  });
-  it("POST /v1/console/messages (source: chat) は picked_at が created_at と同じで、pending に出ない (CN-16)", async () => {
-    const created = await post("/v1/console/messages", {
-      source: "chat",
-      text: "アプリからの発言",
-    });
-    expect(created.status).toBe(201);
-    const body = created.body as { source: string; picked_at: string; created_at: string };
-    expect(body.source).toBe("chat");
-    expect(body.picked_at).toBe(body.created_at);
-    const pending = await req("/v1/console/messages?pending=1");
-    expect(
-      (pending.body as { items: { source: string }[] }).items.every((i) => i.source !== "chat"),
-    ).toBe(true);
-    const conv = await req("/v1/console/conversation");
-    expect(conv.status).toBe(200);
-    expect(
-      (conv.body as { items: { source?: string }[] }).items.some((i) => i.source === "chat"),
-    ).toBe(true);
-  });
-  it("GET /v1/console/messages/:id は人間の発言を 1 件返し、無い id は 404 (Worker を付ける前の確かめ)", async () => {
-    const created = await post("/v1/console/messages", { source: "chat", text: "直して" });
-    const id = (created.body as { id: string }).id;
-    const got = await req(`/v1/console/messages/${id}`);
-    expect(got.status).toBe(200);
-    expect((got.body as { id: string; text: string }).text).toBe("直して");
-    expect((await req("/v1/console/messages/con_00000000000000ff")).status).toBe(404);
-  });
-});
-
-describe("画像の添付 (CN-26)", () => {
-  // 1x1 の WebP らしいバイト列 (中身の検証はしない)
+describe("質問への添付", () => {
   const tiny = Buffer.from([1, 2, 3, 4, 5]).toString("base64");
-  it("添付つきの伝言を保存し、会話と取得で読み戻せる", async () => {
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({
-      action: "note",
-      text: "画像つき",
-      attachments: [{ mime: "image/webp", data_base64: tiny }],
-    });
-    expect(msg.attachments).toHaveLength(1);
-    expect(msg.attachments[0]?.mime).toBe("image/webp");
-    expect(msg.attachments[0]?.size).toBe(5);
-    expect(msg.attachments[0]?.id).toMatch(/^att_[0-9a-f]{16}$/);
-    const snap = await svc.snapshot();
-    const item = snap.conversation.find((i) => i.id === msg.id);
-    expect(item?.attachments?.[0]?.id).toBe(msg.attachments[0]?.id);
-    const data = await svc.attachment(msg.attachments[0]?.id as string);
-    expect(data?.data_base64).toBe(tiny);
-    expect(data?.size).toBe(5);
-    // mod 用の HTTP でも取れる
-    const res = await req(`/v1/console/attachments/${msg.attachments[0]?.id}`);
-    expect(res.status).toBe(200);
-    expect((res.body as { data_base64: string }).data_base64).toBe(tiny);
-    const missing = await req("/v1/console/attachments/att_0000000000000000");
-    expect(missing.status).toBe(404);
-    // pending の一覧にもメタが載る (mod が pick の前に添付を知る)
-    const pending = await req("/v1/console/messages?pending=1");
-    const listed = (pending.body as { items: { id: string; attachments: unknown[] }[] }).items.find(
-      (i) => i.id === msg.id,
-    );
-    expect(listed?.attachments).toHaveLength(1);
-  });
-  it("1.5MB を超える添付は 413 で断る", async () => {
-    const svc = createConsoleService(env.DB);
-    const big = Buffer.alloc(1_572_865, 7).toString("base64");
-    const err = await svc
-      .postMessage({
-        action: "note",
-        text: "大きい",
-        attachments: [{ mime: "image/webp", data_base64: big }],
-      })
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as { status?: number }).status).toBe(413);
-  });
-});
-
-describe("Conductor からの画像 (返事と判断)", () => {
-  const tiny = Buffer.from([1, 2, 3, 4, 5]).toString("base64");
-  it("返事の添付を保存し、会話と取得で読み戻せる。同じ turn の追記でも付く", async () => {
-    const svc = createConsoleService(env.DB);
-    const first = await req("/v1/console/replies", {
-      method: "POST",
-      body: JSON.stringify({
-        text: "画面はこれです",
-        turn_id: "turn-img-1",
-        attachments: [{ mime: "image/png", data_base64: tiny }],
-      }),
-    });
-    expect(first.status).toBe(201);
-    const firstBody = first.body as { id: string; attachments: { id: string }[] };
-    expect(firstBody.attachments).toHaveLength(1);
-    const second = await req("/v1/console/replies", {
-      method: "POST",
-      body: JSON.stringify({
-        text: "拡大はこちら",
-        turn_id: "turn-img-1",
-        attachments: [{ mime: "image/png", data_base64: tiny }],
-      }),
-    });
-    expect((second.body as { id: string }).id).toBe(firstBody.id);
-    expect((second.body as { attachments: unknown[] }).attachments).toHaveLength(2);
-    const snap = await svc.snapshot();
-    const item = snap.conversation.find((i) => i.id === firstBody.id);
-    expect(item?.attachments).toHaveLength(2);
-    const data = await svc.attachment(firstBody.attachments[0]?.id as string);
-    expect(data?.data_base64).toBe(tiny);
-  });
-  it("会話が100件を超えても snapshot が読める (D1 の値の数の上限)", async () => {
-    // 120 回 POST すると mac-a の負荷の下で時間切れになるので、行をまとめて入れる
-    const statements = Array.from({ length: 120 }, (_, i) => {
-      const ts = new Date(Date.UTC(2026, 2, 2, 0, 0, i)).toISOString();
-      return env.DB.prepare(
-        "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at, finalized_at) VALUES (?, ?, NULL, ?, ?, ?)",
-      ).bind(`many-reply-${i}`, `多い返事 ${i}`, `turn-many-${i}`, ts, ts);
-    });
-    await env.DB.batch(statements);
-    const snap = await createConsoleService(env.DB).snapshot();
-    expect(snap.conversation.length).toBe(50);
-  });
   it("判断 (agenda) の添付を保存し、GET と snapshot で読み戻せる", async () => {
     const created = await post("/v1/agenda", {
       kind: "question_to_human",
@@ -1454,16 +861,8 @@ describe("Conductor からの画像 (返事と判断)", () => {
     const data = await svc.attachment(body.attachments[0]?.id as string);
     expect(data?.data_base64).toBe(tiny);
   });
-  it("返事と判断の大きすぎる添付は 413 で断る", async () => {
+  it("判断の大きすぎる添付は 413 で断る", async () => {
     const big = Buffer.alloc(1_572_865, 7).toString("base64");
-    const reply = await req("/v1/console/replies", {
-      method: "POST",
-      body: JSON.stringify({
-        text: "大きい",
-        attachments: [{ mime: "image/png", data_base64: big }],
-      }),
-    });
-    expect(reply.status).toBe(413);
     const agenda = await post("/v1/agenda", {
       kind: "followup",
       content: "大きい",
@@ -1473,35 +872,7 @@ describe("Conductor からの画像 (返事と判断)", () => {
   });
 });
 
-describe("返事をすぐ出す (CN-25)", () => {
-  it("同じ turn_id の返事は1件に追記され、確定したら追記できない", async () => {
-    const post = (body: unknown) =>
-      req("/v1/console/replies", { method: "POST", body: JSON.stringify(body) });
-    const first = await post({ text: "まず様子を見ます", turn_id: "turn-cn25" });
-    expect(first.status).toBe(201);
-    const firstId = (first.body as { id: string }).id;
-    const second = await post({ text: "次に直します", turn_id: "turn-cn25" });
-    expect(second.status).toBe(201);
-    expect((second.body as { id: string }).id).toBe(firstId);
-    expect((second.body as { text: string }).text).toBe("まず様子を見ます\n\n次に直します");
-    const svc = createConsoleService(env.DB);
-    const snap = await svc.snapshot();
-    const replies = snap.conversation.filter((i) => i.kind === "reply" && i.id === firstId);
-    expect(replies).toHaveLength(1);
-    const fin = await req("/v1/console/replies/finalize", {
-      method: "POST",
-      body: JSON.stringify({ turn_id: "turn-cn25" }),
-    });
-    expect(fin.status).toBe(200);
-    expect((fin.body as { finalized: boolean }).finalized).toBe(true);
-    const late = await post({ text: "遅れた文", turn_id: "turn-cn25" });
-    expect(late.status).toBe(409);
-    const unknown = await req("/v1/console/replies/finalize", {
-      method: "POST",
-      body: JSON.stringify({ turn_id: "turn-nothing" }),
-    });
-    expect((unknown.body as { finalized: boolean }).finalized).toBe(false);
-  });
+describe("Console の更新待ち", () => {
   it("waitForChange は25秒で切り、変化があれば true を返す", async () => {
     const noInbox = createConsoleService(env.DB);
     await expect(noInbox.waitForChange(25_000)).resolves.toBe(false);
@@ -1898,7 +1269,7 @@ describe("エージェントの設定の変更", () => {
 describe("リソース画面のエージェントと台 (snapshot)", () => {
   const TS = "2026-12-10T00:00:00.000Z";
   const hostIds = ["mac-a", "mac-b", "win-a", "cloud"];
-  const agentIds = ["res-conductor", "res-claude", "res-claude-api", "res-muse"];
+  const agentIds = ["res-claude", "res-claude-api", "res-muse"];
   afterAll(async () => {
     await env.DB.prepare("DELETE FROM events WHERE lease_id LIKE 'lse_res%'").run();
     await env.DB.prepare("DELETE FROM leases WHERE id LIKE 'lse_res%'").run();
@@ -1984,15 +1355,6 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
         )
         .bind(id, kind, name, JSON.stringify(needs), max, JSON.stringify(config), sort, TS, TS)
         .run();
-    await agent(
-      "res-conductor",
-      "conductor",
-      "Conductor",
-      ["tool:claude"],
-      null,
-      { relay_host: "mac-a" },
-      10,
-    );
     await agent("res-claude", "claude", "Claude", ["tool:claude"], null, {}, 20);
     await agent(
       "res-claude-api",
@@ -2013,7 +1375,6 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
         .run();
     await lease("lse_res1", "res-muse", "mac-b");
     await lease("lse_res2", "res-muse", "win-a");
-    await lease("lse_res3", "res-conductor", "mac-a");
 
     // win-a だけ切れていることにする (つながりは D1 の relay_agent_status)
     await writeRelayAgentStatus(db, "mac-a", true);
@@ -2026,13 +1387,11 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     expect(agents.map((a) => a.id)).toEqual(agentIds);
     expect(hosts.map((h) => h.id)).toEqual(hostIds);
     const byAgent = new Map(agents.map((a) => [a.id, a] as const));
-    expect(byAgent.get("res-conductor")?.fit_host_ids).toEqual(["mac-a"]);
     expect(byAgent.get("res-claude")?.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a", "cloud"]);
     expect(byAgent.get("res-claude-api")?.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a"]);
     expect(byAgent.get("res-muse")?.fit_host_ids).toEqual(["mac-a", "mac-b", "win-a"]);
     expect(byAgent.get("res-muse")?.active).toBe(2);
     const byHost = new Map(hosts.map((h) => [h.id, h] as const));
-    // Conductor の lease は台の active に数えない
     expect(byHost.get("mac-a")?.active).toBe(0);
     expect(byHost.get("mac-b")?.active).toBe(1);
     expect(byHost.get("win-a")?.active).toBe(1);
@@ -2046,7 +1405,6 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     expect(leases.map((l) => [l.agent_id, l.host_id])).toEqual([
       ["res-muse", "mac-b"],
       ["res-muse", "win-a"],
-      ["res-conductor", "mac-a"],
     ]);
     expect(snap.agents?.find((e) => e.id === "res-muse")?.fit_host_ids).toContain("mac-b");
   });
@@ -2154,7 +1512,6 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     await event("lse_res9", "res-task", "lease.acquired", {});
     await event("lse_res9", "res-task", "worker.status", { state: "finished" });
     await event("lse_res9", "res-task", "lease.released", { reason: "closed" });
-    await event("lse_res3", null, "worker.status", { state: "working" });
     // 上限50件の確かめに、Muse の lease へ出来事を55件入れる
     await db.batch(
       Array.from({ length: 55 }, () =>
@@ -2188,11 +1545,10 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
     expect(api.events[0]?.host_id).toBe("cloud");
 
     const macA = await svc.host("mac-a");
-    // 作業中の一覧には Conductor の lease も出すが、台の active には数えない
-    expect(macA.leases.map((l) => l.id)).toEqual(["lse_res3"]);
+    expect(macA.leases.map((l) => l.id)).toEqual([]);
     expect(macA.host.active).toBe(0);
     expect(macA.host.connected).toBe(true);
-    expect(macA.events.map((e) => e.agent_id)).toEqual(["res-conductor"]);
+    expect(macA.events.map((e) => e.agent_id)).toEqual([]);
 
     const cloud = await svc.host("cloud");
     expect(cloud.leases).toEqual([]);
@@ -2249,78 +1605,6 @@ describe("リソース画面のエージェントと台 (snapshot)", () => {
         "lse_res1",
       ),
     ).toContain("events_lease");
-  });
-});
-
-describe("古い会話のページ (conversationBefore)", () => {
-  it("snapshot の一番古い発言から遡ると、同じ created_at が並んでも抜けも重なりも無く先頭まで読める", async () => {
-    const ts = (i: number) => new Date(Date.UTC(2025, 0, 1, 0, 0, Math.floor(i / 4))).toISOString();
-    // 4件ずつ同じ created_at にし、伝言と返事を交互に入れてページの境が同じ時刻の中に来るようにする
-    const statements = Array.from({ length: 130 }, (_, i) =>
-      i % 2 === 0
-        ? env.DB.prepare(
-            "INSERT INTO console_messages (id, action, ref, text, created_at) VALUES (?, 'note', NULL, ?, ?)",
-          ).bind(`old-msg-${String(i).padStart(3, "0")}`, `古い伝言 ${i}`, ts(i))
-        : env.DB.prepare(
-            "INSERT INTO console_replies (id, text, in_reply_to, turn_id, created_at, finalized_at) VALUES (?, ?, NULL, ?, ?, ?)",
-          ).bind(
-            `old-rep-${String(i).padStart(3, "0")}`,
-            `古い返事 ${i}`,
-            `turn-old-${i}`,
-            ts(i),
-            ts(i),
-          ),
-    );
-    await env.DB.batch(statements);
-    const svc = createConsoleService(env.DB);
-    const all = [
-      ...(
-        await env.DB.prepare("SELECT id, created_at FROM console_messages").all<{
-          id: string;
-          created_at: string;
-        }>()
-      ).results,
-      ...(
-        await env.DB.prepare("SELECT id, created_at FROM console_replies").all<{
-          id: string;
-          created_at: string;
-        }>()
-      ).results,
-    ]
-      .sort(compareConversationPosition)
-      .map((r) => r.id);
-    const snap = await svc.snapshot();
-    let read = snap.conversation.map((i) => i.id);
-    expect(read).toEqual(all.slice(-snap.conversation.length));
-    let hasMore = true;
-    let pages = 0;
-    while (hasMore) {
-      const head = read[0] as string;
-      const headItem = all.indexOf(head);
-      const cursorRow = (
-        await env.DB.prepare(
-          "SELECT created_at FROM console_messages WHERE id = ? UNION ALL SELECT created_at FROM console_replies WHERE id = ?",
-        )
-          .bind(head, head)
-          .first<{ created_at: string }>()
-      )?.created_at as string;
-      const page = await svc.conversationBefore({ created_at: cursorRow, id: head }, 7);
-      expect(page.items.map((i) => i.id)).toEqual(all.slice(Math.max(0, headItem - 7), headItem));
-      read = [...page.items.map((i) => i.id), ...read];
-      hasMore = page.has_more;
-      pages += 1;
-      expect(pages).toBeLessThan(200);
-    }
-    expect(read).toEqual(all);
-  });
-  it("before と limit は指定必須で、範囲の外は断る", async () => {
-    const svc = createConsoleService(env.DB);
-    const cursor = { created_at: "2025-01-01T00:00:00.000Z", id: "x" };
-    await expect(svc.conversationBefore({ created_at: "", id: "x" }, 10)).rejects.toThrow();
-    await expect(svc.conversationBefore({ created_at: "t", id: "" }, 10)).rejects.toThrow();
-    await expect(svc.conversationBefore(cursor, 0)).rejects.toThrow();
-    await expect(svc.conversationBefore(cursor, 101)).rejects.toThrow();
-    await expect(svc.conversationBefore(cursor, 1.5)).rejects.toThrow();
   });
 });
 

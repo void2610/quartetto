@@ -1,4 +1,4 @@
-// 成果物の行 (ChatArtifacts.dc.html の作業カードの行・タスクの詳細) と成果物の画面 (Artifacts.dc.html・ArtifactsPhone.dc.html)
+// 成果物の行 と成果物の画面
 import {
   ARTIFACT_GROUPS,
   ARTIFACT_GROUP_LABELS,

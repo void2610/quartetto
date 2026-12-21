@@ -53,8 +53,8 @@ it("ties an MCP request to the exact work host, never another Runner or a hostle
   );
   expect((await tool(submit, { ...start, host_id: "mac-a.local" })).error?.code).toBe(-32602);
   expect((await tool(submit, { ...start, kind: "codex" })).error?.data?.code).toBe("forbidden");
-  expect((await call("external/starts", start, rest)).status).toBe(400);
-  expect((await call("starts", start)).status).toBe(400);
+  expect((await call("external/starts", start, rest)).status).toBe(401);
+  expect((await call("starts", start)).status).toBe(404);
 
   const missing = { ...start, request_id: "missing", host_id: "other" };
   expect((await tool(submit, missing)).result.structuredContent.status).toBe("pending");

@@ -1,4 +1,3 @@
-// utterances / memories / agenda / journal (6.8, 11節)
 import {
   HUMAN_DONE_KIND,
   agendaCreateSchema,
@@ -8,13 +7,10 @@ import {
   eventCreateSchema,
   generateId,
   isServiceOnlyUrl,
-  journalPutSchema,
   memoryCreateSchema,
   memoryPatchSchema,
   memorySupersedeSchema,
   normalizeArtifactKind,
-  utteranceCreateSchema,
-  utterancePatchSchema,
   validateHumanQuestion,
 } from "@quartetto/core";
 import { WORKER_TEXT_ARTIFACT_EVENT, WORKER_TEXT_ARTIFACT_KIND } from "@quartetto/core/pure/report";
@@ -51,15 +47,6 @@ export function toFtsMatch(q: string): string {
     .join(" ");
 }
 
-interface UtteranceRow {
-  id: string;
-  session_id: string;
-  text: string;
-  classification: string | null;
-  classified_at: string | null;
-  created_at: string;
-  console_message_id: string | null;
-}
 interface MemoryRow {
   id: string;
   scope: string;
@@ -93,48 +80,7 @@ interface AgendaRow {
 const RULE_FIX_COMMIT =
   /^https:\/\/(github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}|app\.diversion\.dev\/repo\/[^/\s]+\/commit\/dv\.commit\.\d+)\b/i;
 const TASK_ID = /^tsk_[0-9a-f]{16}$/;
-const UTTERANCE_ID = /^utt_[0-9a-f]{16}$/;
-const REPLY_ID = /^cor_[0-9a-f]{16}$/;
 const MUSE_FILE_PREFIX = "https://muse.ai/files/";
-
-/** Console の人間の発言から作った followup は、その発言より後のターンの文の返事を fix に示さないと done にしない */
-async function humanFollowupResolution(
-  db: D1Database,
-  ref: string | null,
-  status: string,
-  fix: string | undefined,
-): Promise<Record<string, string> | null> {
-  if (status !== "done" || !ref || !UTTERANCE_ID.test(ref)) return null;
-  const said = await db
-    .prepare(
-      "SELECT m.id, m.created_at FROM utterances u JOIN console_messages m ON m.id = u.console_message_id WHERE u.id = ?",
-    )
-    .bind(ref)
-    .first<{ id: string; created_at: string }>();
-  if (!said) return null;
-  const reply =
-    fix && REPLY_ID.test(fix)
-      ? await db
-          .prepare("SELECT id, turn_id, created_at FROM console_replies WHERE id = ?")
-          .bind(fix)
-          .first<{ id: string; turn_id: string | null; created_at: string }>()
-      : null;
-  if (reply && reply.created_at >= said.created_at) {
-    if (reply.turn_id) return { fix: reply.id };
-    // 先の一言は、その発言への最初の qt_console_reply。created_at の索引で発言の後だけを読む
-    const first = await db
-      .prepare(
-        "SELECT id FROM console_replies WHERE created_at >= ? AND in_reply_to = ? ORDER BY created_at, id LIMIT 1",
-      )
-      .bind(said.created_at, said.id)
-      .first<{ id: string }>();
-    if (first?.id !== reply.id) return { fix: reply.id };
-  }
-  throw new ApiError(
-    "validation_failed",
-    `人間の発言 (${said.id}) から作った followup を done にするには、その発言より後に答えを書いた返事の id (cor_…) を fix に要ります。その発言への先の一言 (最初の qt_console_reply) は数えません。Console の会話で答えがあるかを確かめ、無ければ先に答えを書いてください`,
-  );
-}
 
 /** 人間の訂正は記憶に書くだけでは閉じさせない。done は直しのコミットかタスク、dropped は理由が要る */
 async function ruleCandidateResolution(
@@ -258,13 +204,6 @@ interface ArtifactRow {
   created_at: string;
   updated_at: string;
 }
-interface JournalRow {
-  date: string;
-  summary: string;
-  refs: string;
-  created_at: string;
-  updated_at: string;
-}
 
 interface EventRow {
   seq: number;
@@ -299,72 +238,6 @@ const eventOut = (r: EventRow) => ({
 
 export function recordRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
-
-  // --- utterances ---
-  app.post("/utterances", async (c) => {
-    const input = utteranceCreateSchema.parse(await c.req.json());
-    const db = c.env.DB;
-    const id = generateId("utterance");
-    const inserted = await db
-      .prepare(
-        "INSERT OR IGNORE INTO utterances (id, session_id, text, created_at, console_message_id) VALUES (?, ?, ?, ?, ?)",
-      )
-      .bind(id, input.session_id, input.text, now(), input.console_message_id ?? null)
-      .run();
-    if (inserted.meta.changes === 0 && input.console_message_id) {
-      // 同じ Console の発言は1行だけにし、二度目は分類させないよう duplicate を返す
-      const existing = await db
-        .prepare("SELECT id FROM utterances WHERE console_message_id = ?")
-        .bind(input.console_message_id)
-        .first<{ id: string }>();
-      if (existing) return c.json({ id: existing.id, duplicate: true }, 200);
-    }
-    return c.json({ id }, 201);
-  });
-
-  app.get("/utterances", async (c) => {
-    const url = new URL(c.req.url);
-    const classification = url.searchParams.get("classification");
-    const unclassified = url.searchParams.get("unclassified") === "1";
-    const conditions: string[] = [];
-    const binds: unknown[] = [];
-    if (classification) {
-      conditions.push("classification = ?");
-      binds.push(classification);
-    }
-    if (unclassified) conditions.push("classification IS NULL");
-    const since = url.searchParams.get("since");
-    if (since) {
-      conditions.push("created_at >= ?");
-      binds.push(since);
-    }
-    const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
-    const { results } = await c.env.DB.prepare(
-      `SELECT * FROM utterances${where} ORDER BY created_at DESC LIMIT 500`,
-    )
-      .bind(...binds)
-      .all<UtteranceRow>();
-    return c.json({ items: results, next_cursor: null });
-  });
-
-  app.patch("/utterances/:id", async (c) => {
-    const db = c.env.DB;
-    const row = await db
-      .prepare("SELECT * FROM utterances WHERE id = ?")
-      .bind(c.req.param("id"))
-      .first<UtteranceRow>();
-    if (!row) throw notFound("utterance");
-    const input = utterancePatchSchema.parse(await c.req.json());
-    await db
-      .prepare("UPDATE utterances SET classification = ?, classified_at = ? WHERE id = ?")
-      .bind(input.classification, now(), row.id)
-      .run();
-    const updated = await db
-      .prepare("SELECT * FROM utterances WHERE id = ?")
-      .bind(row.id)
-      .first<UtteranceRow>();
-    return c.json(updated);
-  });
 
   // --- memories ---
   app.post("/memories", async (c) => c.json(await createMemory(c.env.DB, await c.req.json()), 201));
@@ -549,9 +422,7 @@ export function recordRoutes() {
     const resolution =
       row.kind === "rule_candidate"
         ? await ruleCandidateResolution(db, input.status, input.fix, input.reason)
-        : row.kind === "followup"
-          ? await humanFollowupResolution(db, row.ref, input.status, input.fix)
-          : null;
+        : null;
     // カードの答え・取り消しとタスクの状態の再計算を1つの writeWaiting に入れ、知らせは最後に1回だけ出す
     await writeWaiting(c.env, async (writeRow) => {
       await writeRow({
@@ -570,84 +441,6 @@ export function recordRoutes() {
       .first<AgendaRow>();
     const metas = await attachmentMetasFor(db, [row.id]);
     return c.json(agendaOut(updated as AgendaRow, metas.get(row.id) ?? []));
-  });
-
-  // --- journal ---
-  app.put("/journal/:date", async (c) => {
-    const date = c.req.param("date");
-    const input = journalPutSchema.parse(await c.req.json());
-    const db = c.env.DB;
-    const ts = now();
-    const refs = JSON.stringify(input.refs ?? []);
-    const select = db
-      .prepare("SELECT date, summary, refs, created_at, updated_at FROM journal WHERE date = ?")
-      .bind(date);
-    const inserted = await db
-      .prepare(
-        "INSERT INTO journal (date, summary, refs, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(date) DO NOTHING",
-      )
-      .bind(date, input.summary, refs, ts, ts)
-      .run();
-    if (inserted.meta.changes === 0) {
-      // 読まずに丸ごと置き換えると、その日に先に書いた内容が消えるので、読んだ版にだけ上書きを許す
-      const updated =
-        input.base_updated_at === undefined
-          ? null
-          : await db
-              .prepare(
-                "UPDATE journal SET summary = ?, refs = ?, updated_at = ? WHERE date = ? AND updated_at = ?",
-              )
-              .bind(input.summary, refs, ts, date, input.base_updated_at)
-              .run();
-      if (!updated || updated.meta.changes === 0) {
-        const current = await select.first<JournalRow>();
-        throw new ApiError(
-          "stale_base",
-          input.base_updated_at === undefined
-            ? "その日の journal が既にあります。今の内容を読んで合わせ、base_updated_at を付けて書き直してください"
-            : "base_updated_at が今の journal と食い違います。今の内容に合わせて書き直してください",
-          {
-            summary: current?.summary ?? "",
-            refs: parseJson<string[]>(current?.refs ?? "[]", []),
-            updated_at: current?.updated_at ?? null,
-          },
-        );
-      }
-    }
-    const row = await select.first<JournalRow>();
-    return c.json({ ...row, refs: parseJson<string[]>(row?.refs ?? "[]", []) });
-  });
-
-  app.get("/journal/:date", async (c) => {
-    const row = await c.env.DB.prepare(
-      "SELECT date, summary, refs, created_at, updated_at FROM journal WHERE date = ?",
-    )
-      .bind(c.req.param("date"))
-      .first<{
-        date: string;
-        summary: string;
-        refs: string;
-        created_at: string;
-        updated_at: string;
-      }>();
-    if (!row) throw notFound("journal");
-    return c.json({ ...row, refs: parseJson<string[]>(row.refs, []) });
-  });
-
-  app.get("/journal", async (c) => {
-    const { results } = await c.env.DB.prepare(
-      "SELECT date, summary, refs, created_at, updated_at FROM journal ORDER BY date DESC",
-    ).all<{
-      date: string;
-      summary: string;
-      refs: string;
-      created_at: string;
-      updated_at: string;
-    }>();
-    return c.json({
-      items: results.map((r) => ({ ...r, refs: parseJson<string[]>(r.refs, []) })),
-      next_cursor: null,
-    });
   });
 
   // --- events (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
@@ -856,7 +649,7 @@ export function recordRoutes() {
     return c.json(artifactOut(row as ArtifactRow));
   });
 
-  // --- artifacts 一覧 (conductor-memory 4節)。kind / task_id / ref_prefix で絞れる ---
+  // --- artifacts 一覧。kind / task_id / ref_prefix で絞れる ---
   app.get("/artifacts", async (c) => {
     const url = new URL(c.req.url);
     const conditions: string[] = [];

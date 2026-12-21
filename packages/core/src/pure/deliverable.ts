@@ -110,8 +110,7 @@ function nonEmptyString(v: unknown): boolean {
  * 人の手の作業のタスクか。data.waiting_on が human だったことがあり
  * (いま human か、wasWaitingOnHuman)、data.human_action か data.why_human の
  * どちらかを持つもの。古いタスクには human_action が無く why_human だけのものがあり、
- * 人間が済んだと伝えた後は human_action が消えて waiting_on も conductor や
- * condition に移るので、いまの waiting_on だけでは見分けない
+ * 過去の完了記録も再計算できるよう、現在の waiting_on だけでは判定しない。
  */
 export function isHumanActionTask(
   data: Record<string, unknown> | null | undefined,
@@ -120,27 +119,4 @@ export function isHumanActionTask(
   if (!data) return false;
   if (!nonEmptyString(data.human_action) && !nonEmptyString(data.why_human)) return false;
   return data.waiting_on === "human" || wasWaitingOnHuman;
-}
-
-// 済んでいないことを言う文。済んだと言う語が含まれていても完了にしない
-const NOT_DONE_TEXT =
-  /まだ|済んでいない|済んでない|終わっていない|終わってない|やっていない|やってない|できていない|できてない|未完了|not\s+done|not\s+finished/i;
-// 済んだことを言う文
-const DONE_TEXT =
-  /済んだ|済みました|済み|終わった|終わりました|完了|やった|やりました|できた|できました|\bdone\b|\bfinished\b|\bcomplete[d]?\b/i;
-
-/**
- * Console の go の文が、人の手の作業が済んだことを言うか。
- * タスクの data.done_label (go ボタンの文) と同じ文も済んだと言うものとして扱う
- */
-export function isHumanDoneText(
-  text: string | null | undefined,
-  doneLabel?: string | null,
-): boolean {
-  if (typeof text !== "string" || text.trim().length === 0) return false;
-  const trimmed = text.trim();
-  if (typeof doneLabel === "string" && doneLabel.trim().length > 0 && trimmed === doneLabel.trim())
-    return true;
-  if (NOT_DONE_TEXT.test(trimmed)) return false;
-  return DONE_TEXT.test(trimmed);
 }

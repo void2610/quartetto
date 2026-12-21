@@ -11,7 +11,6 @@
   outputs =
     { self, nixpkgs }:
     let
-      # Apple Silicon の Mac (Conductor の台・もう1台の Mac) と、控えの Conductor を置く Windows の台 (NixOS-WSL) に配る
       systems = [
         "aarch64-darwin"
         "x86_64-linux"
@@ -143,9 +142,8 @@
 
           qt-relay = nodeTool "qt-relay" "tools/qt-relay/src/cli.ts" "SSH 中継のクライアント (6.13)。ssh の ProxyCommand として使う";
           qt-connection = nodeTool "qt-connection" "tools/connection/src/cli.ts" "接続先と鍵の管理";
-          qt-request = nodeTool "qt-request" "mods/conductor/runner/request.ts" "Worker 起動依頼の登録と照会";
-          qt-runner = nodeTool "qt-runner" "mods/conductor/runner/main.ts" "Mac の Worker 起動と監視";
-          qt-monitor = nodeTool "qt-monitor" "mods/conductor/monitor/main.ts" "Hub の定期監視と Console の発言の受け付け";
+          qt-runner = nodeTool "qt-runner" "apps/runner/runner/main.ts" "Worker の起動と監視";
+          qt-monitor = nodeTool "qt-monitor" "apps/runner/monitor/main.ts" "AI 利用量の定期計測";
           # Playwright は実行時に自分のパッケージからブラウザの定義を読む。
           qt-muse = nodeToolWithDeps {
             playwright-core = pkgs.fetchurl {

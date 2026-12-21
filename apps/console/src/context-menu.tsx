@@ -2,7 +2,7 @@ import { Check, CircleAlert, MoreHorizontal, Undo2 } from "lucide-react";
 import * as React from "react";
 import { createPortal } from "react-dom";
 
-// ---- 右クリックと長押しのメニュー (CN-27, ContextMenu.dc.html) ----
+// ---- 右クリックと長押しのメニュー ----
 export interface CtxMenuItem {
   label: string;
   icon: React.ReactNode;
@@ -479,7 +479,7 @@ export function NavMoreButton({
   buttonRef?: React.Ref<HTMLButtonElement>;
   items: CtxMenuItem[];
   label: string;
-  /** 下端に近い行では、行の上に「…」の右端へそろえて開く (WorkPanel.dc.html) */
+  /** 下端に近い行では、行の上に「…」の右端へそろえて開く */
   above?: boolean;
 }) {
   const api = useCtxMenu();

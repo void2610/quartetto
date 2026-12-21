@@ -57,9 +57,9 @@ export function SettingsMenu({
   enabled: boolean;
   max: number | null;
   controls: SettingsControls;
-  /** 詳細画面では上限なしのとき数を出す項目自体を置かない (ResourceDetail.dc.html) */
+  /** 詳細画面では上限なしのとき数を出す項目自体を置かない */
   hideUnlimitedCount?: boolean;
-  /** 提供先の「…」は使う／使わないと優先の順だけ (Resources.dc.html) */
+  /** 提供先の「…」は使う／使わないと優先の順だけ */
   hideCount?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
@@ -173,7 +173,7 @@ export function inPriorityOrder<T extends { id: string; sort_order: number }>(it
 /** エージェントとホストの有効／無効・同時実行数・優先順位の変更。
  * すぐ画面に出し、保存できなければ戻す。並びは sort_order の順。
  * reorderUrl を渡すと優先順位の行を出す。
- * excludeFromOrder のもの (Conductor) は位置の数え方と隣の選び方から外すが、
+ * excludeFromOrder のもの は位置の数え方と隣の選び方から外すが、
  * 保存する並び全体にはそのまま入れる */
 export function useSettingsControls<T extends SettingsItem>(
   items: T[],
@@ -345,7 +345,7 @@ export function useAgentSettings(agents: ConsoleAgentItem[]) {
   }, [saved, selected]);
   const settings = useSettingsControls(agents, agentSettingsUrl, {
     reorderUrl: "/api/agents/reorder",
-    excludeFromOrder: (a) => a.kind === "conductor" || a.id === current,
+    excludeFromOrder: (a) => a.id === current,
   });
   const select = async (agent: ConsoleAgentItem, undo: boolean) => {
     if (pending) return;
@@ -373,7 +373,6 @@ export function useAgentSettings(agents: ConsoleAgentItem[]) {
     .sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
   const controlsFor = (agent: ConsoleAgentItem): SettingsControls => {
     const controls = settings.controlsFor(agent);
-    if (agent.kind === "conductor") return controls;
     return {
       ...controls,
       order: agent.is_primary ? undefined : controls.order,

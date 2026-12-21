@@ -13,7 +13,6 @@ import {
   joinDir,
   splitCommandSegments,
 } from "./guard-context.js";
-import { type PrRef, extractPrRefs, isMergeGranted } from "./merge-grant.js";
 // --- G-06: direct のプロジェクトでは PR 作成を拒否 (R-35, FIX-26) ---
 // 先頭の語だけを見ると cd x && gh pr create や gh api で抜けるため、G-08 と同じく節ごとに見る
 
@@ -93,7 +92,7 @@ function isMergeSegment(segment: string): boolean {
   );
 }
 
-/** マージをする呼び出しか (G-08 の対象)。人間の言いつけを Hub に問い合わせるかを決めるのにも使う */
+/** マージをする呼び出しか (G-08 の対象) */
 export function isMergeCall(call: ToolCallLike): boolean {
   if (
     call.tool === "mcp__github__merge_pull_request" ||
@@ -105,117 +104,8 @@ export function isMergeCall(call: ToolCallLike): boolean {
   return Boolean(command && splitCommandSegments(command).some(isMergeSegment));
 }
 
-// 値を取る gh pr merge の旗。値を PR の指し先と読まないよう飛ばす
-const GH_MERGE_VALUE_FLAGS = new Set([
-  "-R",
-  "--repo",
-  "-b",
-  "--body",
-  "-F",
-  "--body-file",
-  "-t",
-  "--subject",
-  "-A",
-  "--author-email",
-  "--match-head-commit",
-]);
-
-/** 指し先の repo を決められないとき repo は null、番号を決められないとき number は null */
-interface MergeTarget {
-  repo: string | null;
-  number: number | null;
-  written: string;
-}
-
-function mergeTargetOfSegment(
-  segment: string,
-  dir: string | null,
-  unknownDir: boolean,
-  ctx: GuardContext,
-): MergeTarget {
-  const words = withoutRedirects(commandWords(segment)).map(unquote);
-  const joined = words.join(" ");
-  const api = /\/?repos\/([^/\s]+\/[^/\s]+)\/pulls\/(\d+)\/merge\b/.exec(joined);
-  if (api) return { repo: api[1] ?? null, number: Number(api[2]), written: segment };
-  if (!/^gh\s+pr\s+merge(\s|$)/.test(joined)) return { repo: null, number: null, written: segment };
-  let repo: string | null = null;
-  let arg: string | null = null;
-  for (let i = 3; i < words.length; i++) {
-    const w = words[i] ?? "";
-    if (GH_MERGE_VALUE_FLAGS.has(w)) {
-      if (w === "-R" || w === "--repo") repo = words[i + 1] ?? null;
-      i++;
-      continue;
-    }
-    const flag = /^(?:--repo=|-R=?)(.+)$/.exec(w);
-    if (flag) repo = flag[1] ?? null;
-    else if (!w.startsWith("-") && arg === null) arg = w;
-  }
-  const url = arg ? extractPrRefs(arg)[0] : undefined;
-  if (url?.repo) return { repo: url.repo, number: url.number, written: segment };
-  const number = arg && /^#?\d+$/.test(arg) ? Number(arg.replace("#", "")) : null;
-  // repo の指定が無ければ cd 先で決め、quartetto でないと分かったフォルダと決められないフォルダは repo 不明にする
-  if (!repo && !unknownDir && dir) repo = ctx.repositories?.get(dir) ?? null;
-  if (!repo && !unknownDir && !isOutsideQuartetto(dir, ctx)) repo = ctx.operationRepository ?? null;
-  return { repo, number, written: segment };
-}
-
-/** マージの呼び出しが指す PR (呼び出しの中のマージすべて) */
-export function mergeTargets(call: ToolCallLike, ctx: GuardContext = {}): MergeTarget[] {
-  if (
-    call.tool === "mcp__github__merge_pull_request" ||
-    call.tool === "mcp__github__enable_pr_auto_merge"
-  ) {
-    const owner = inputString(call.input, "owner");
-    const name = inputString(call.input, "repo");
-    const raw = call.input.pullNumber ?? call.input.pull_number ?? call.input.number;
-    const number = Number(raw);
-    return [
-      {
-        repo: owner && name ? `${owner}/${name}` : null,
-        number: Number.isInteger(number) && number > 0 ? number : null,
-        written: call.tool,
-      },
-    ];
-  }
-  const command = bashCommand(call);
-  if (!command) return [];
-  return segmentsWithDir(command)
-    .filter(({ segment }) => isMergeSegment(segment))
-    .map(({ segment, dir, unknownDir }) => mergeTargetOfSegment(segment, dir, unknownDir, ctx));
-}
-
-const prName = (r: PrRef): string => `${r.repo ?? ""}#${r.number}`;
-
-export function checkG08(call: ToolCallLike, ctx: GuardContext = {}): GuardDecision | null {
-  if (!isMergeCall(call)) return null;
-  const now = ctx.nowMs ?? Date.now();
-  const grant = ctx.mergeGrant ?? { prs: [], unresolvedUntil: null };
-  const live = grant.prs.filter((g) => now < g.until);
-  for (const target of mergeTargets(call, ctx)) {
-    if (target.repo && target.number !== null) {
-      const ref = { repo: target.repo, number: target.number };
-      if (isMergeGranted(grant, ref, now)) continue;
-      if (live.length > 0) {
-        return deny(
-          `人間がマージを言いつけたのは ${live.map(prName).join("、")} です。${prName(ref)} は言いつけに入っていないので、マージは人間が行います (G-08)`,
-        );
-      }
-    } else if (live.length > 0) {
-      return deny(
-        `マージする PR を決められません (${target.written})。gh pr merge <番号> --repo owner/name か repos/owner/name/pulls/<番号>/merge の形で書いてください (G-08)`,
-      );
-    }
-    if (grant.unresolvedUntil !== null && now < grant.unresolvedUntil) {
-      return deny(
-        "人間の「マージしろ」がどの PR を指すか、言いつけにも直前の Console の返事にも PR が無いので決められません。どの PR かを Console で人間に聞き返してください (G-08)",
-      );
-    }
-    return deny(
-      "PR のマージは人間が行います。人間が Console で PR を指して「マージしろ」と言った後の1時間だけ、その PR を Conductor がマージできます (G-08)",
-    );
-  }
-  return null;
+export function checkG08(call: ToolCallLike): GuardDecision | null {
+  return isMergeCall(call) ? deny("PR のマージは GitHub 上で行ってください (G-08)") : null;
 }
 
 // --- G-09 / G-11: push とデプロイ ---

@@ -30,7 +30,7 @@
   },
   "overrides": [
     {
-      "include": ["mods/conductor/src/**", "mods/worker/src/**"],
+      "include": ["mods/worker/src/**"],
       "linter": {
         "rules": {
           "style": {

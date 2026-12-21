@@ -4,10 +4,9 @@ set -eu
 root=$(CDPATH= cd -P "$(dirname "$0")/../../.." && pwd)
 case "${0##*/}" in
   qt-connection) entry=tools/connection/src/cli.ts ;;
-  qt-runner) entry=mods/conductor/runner/main.ts ;;
-  qt-monitor) entry=mods/conductor/monitor/main.ts ;;
-  qt-guard) entry=mods/conductor/guard/main.ts ;;
-  qt-request) entry=mods/conductor/runner/request.ts ;;
+  qt-runner) entry=apps/runner/runner/main.ts ;;
+  qt-monitor) entry=apps/runner/monitor/main.ts ;;
+  qt-guard) entry=apps/runner/guard/main.ts ;;
   qt-gui-run|qt-relay|qt-muse|relay-agent) entry=tools/${0##*/}/src/cli.ts ;;
   *) exit 2 ;;
 esac

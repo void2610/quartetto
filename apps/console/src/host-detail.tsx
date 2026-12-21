@@ -37,10 +37,8 @@ export function HostDetailView({
   const host = (controls.view.find((h) => h.id === detail.host.id) ??
     detail.host) as ConsoleHostItem;
   const agents = inPriorityOrder(snapshot.agents ?? []);
-  const conductorFirst = (list: ConsoleAgentItem[]) =>
-    [...list].sort((a, b) => Number(b.kind === "conductor") - Number(a.kind === "conductor"));
-  const fitAgents = conductorFirst(agents.filter((a) => a.fit_host_ids.includes(host.id)));
-  const unfitAgents = conductorFirst(agents.filter((a) => !a.fit_host_ids.includes(host.id)));
+  const fitAgents = agents.filter((a) => a.fit_host_ids.includes(host.id));
+  const unfitAgents = agents.filter((a) => !a.fit_host_ids.includes(host.id));
   const labelGroups: { head: string; labels: string[] }[] = [];
   for (const head of ["os", "tool", "key", "reach"]) {
     const labels = (host.labels ?? []).filter((l) => l.split(":")[0] === head);

@@ -12,7 +12,6 @@ import { captureGuiCommand } from "@quartetto/qt-gui-run/system";
 import { type Env, adminFile, origin, paths, readAdmin, readInstance, root } from "./config.js";
 import { controller, job } from "./jobs.js";
 import { hubClient } from "./registry.js";
-import { assignedHere } from "./services.js";
 import { profileEnvironment } from "./setup.js";
 
 type Level = "ok" | "warn" | "error";
@@ -160,7 +159,6 @@ export async function diagnose(env: Env, offline = false) {
       );
     }
   }
-  let conductor = false;
   const commands = new Set<string>();
   if (client && host) {
     try {
@@ -168,8 +166,6 @@ export async function diagnose(env: Env, offline = false) {
       if (!hosts.get(host)?.enabled)
         fail("ホストが未登録または無効です。Hub のホスト設定を確認してください");
       else ok("Hub のホスト登録");
-      conductor = assignedHere(agents.values(), host);
-      if (conductor) ok("Conductor の割り当て");
       for (const agent of agents.values()) {
         const def = agentDefinition(String(agent.kind));
         if (agent.enabled && def?.executable) commands.add(def.executable);
@@ -184,30 +180,23 @@ export async function diagnose(env: Env, offline = false) {
   }
   if (profile.operations?.repository === origin())
     ok("運用リポジトリと Git の origin が一致しています");
-  else if (conductor) fail("運用リポジトリと Git の origin が一致しません");
-  else if (profile.operations) warn("この作業コピーでは Conductor が有効になりません");
-  if (conductor || profile.operations) {
-    if (!existsSync(join(root, "plugins/quartetto-conductor/hooks/register.ts")))
-      fail("pnpm build:mods を実行してください");
-    if (!findExecutable("tmux", env))
-      warn("tmux がないため Conductor は quartetto conductor で直接開いてください");
-  }
+  else if (profile.operations) warn("運用リポジトリと Git の origin が一致しません");
   const executables = AGENT_EXECUTABLES.filter((cmd) => findExecutable(cmd, env));
   if (executables.length) ok(`利用できる CLI  ${executables.join(", ")}`);
   for (const cmd of commands)
     if (!executables.includes(cmd)) warn(`${cmd} がこのホストの PATH にありません`);
   const claude = findExecutable("claude", env);
-  if (conductor) {
-    if (!claude) fail("Conductor の実行には Claude Code が必要です");
-    else {
-      const login = await claudeLogin(claude, env);
-      if (!login) fail("Claude Code のログイン状態を確認できません");
-      else if (login === "gui") ok("Claude Code のログイン（macOS の常駐先）");
-      else ok("Claude Code のログイン");
-    }
+  if (claude && commands.has("claude") && !offline) {
+    const login = await claudeLogin(claude, env);
+    if (!login)
+      warn(
+        "Claude Code のログイン状態を確認できません。Claude の契約で実行する端末はログインを確認してください",
+      );
+    else if (login === "gui") ok("Claude Code のログイン（macOS の常駐先）");
+    else ok("Claude Code のログイン");
   }
   for (const exe of ["git", "gh", "python3"]) {
-    if (!findExecutable(exe, env) && (conductor || roles.includes("runner")))
+    if (!findExecutable(exe, env) && roles.includes("runner"))
       warn(`${exe} がありません。作業の種類によって必要です`);
   }
   for (const service of SERVICES) {

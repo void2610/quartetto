@@ -1,7 +1,7 @@
 export { AgentDetailView } from "./agent-detail.js";
 export { HostDetailView } from "./host-detail.js";
 
-/** エージェント詳細の読み込み中の形 (Loading.dc.html) */
+/** エージェント詳細の読み込み中の形 */
 export function ResourceSkeleton() {
   return (
     <div className="page-wrap" aria-busy="true" aria-label="読み込み中">

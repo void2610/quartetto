@@ -63,9 +63,6 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
       200,
     );
     expect(
-      (await agent("conductor", "conductor", ["tool:claude"], null, { relay_host: "mac" })).status,
-    ).toBe(200);
-    expect(
       (
         await agent("claude-api", "claude-api", ["tool:claude", "os:macos"], 1, {
           cli_path: "/bin/claude",
@@ -131,15 +128,13 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
     expect(res.body.error.details.host).toEqual({ id: "mac", active: 2, max: 2 });
   });
 
-  it("Conductor の作業の lease は、台の空きにも同じプロジェクトにも数えない", async () => {
-    expect((await lease({ project_id: "game", agent_id: "conductor" })).status).toBe(201);
-    expect((await lease({ project_id: "tool", agent_id: "conductor" })).status).toBe(201);
+  it("エージェントの種類にかかわらず台の稼働数に含める", async () => {
     expect((await lease({ project_id: "game", agent_id: "claude" })).status).toBe(201);
     expect((await lease({ project_id: "tool", agent_id: "muse", host_id: "mac" })).status).toBe(
       201,
     );
     const hosts = await req("/v1/hosts/mac");
-    expect(hosts.body.active).toBe(4);
+    expect(hosts.body.active).toBe(2);
   });
 
   it("エージェントの同時に動かせる数は、台をまたいで数える", async () => {
@@ -175,6 +170,5 @@ describe("台とエージェントの同時に動かせる数と同じプロジ�
       ),
     );
     expect(byId.claude).toEqual(["project_busy", "mac"]);
-    expect(byId.conductor).toEqual([null, "mac"]);
   });
 });

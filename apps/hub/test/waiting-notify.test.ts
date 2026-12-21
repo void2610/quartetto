@@ -133,18 +133,25 @@ describe("判断のカードと ConsoleInbox への知らせ", () => {
       },
     });
 
-    await svc.postMessage({ action: "answer", ref: card, text: "A" });
+    const version = async () =>
+      (await env.DB.prepare("SELECT updated_at FROM agenda WHERE id=?")
+        .bind(card)
+        .first<string>("updated_at")) ?? "";
+    await svc.answerQuestion(card, await version(), "A");
     expect(notified).toBe(1);
 
     notified = 0;
-    expect(await svc.unanswer(card)).toEqual({ ok: true });
+    expect(await svc.answerQuestion(card, await version(), null)).toEqual({ ok: true });
     expect(notified).toBe(1);
   });
 
   it("human_done の登録は、タスクの状態が変わらなくても知らせが1回出る", async () => {
     const taskId = await humanTask("済みの知らせ");
-    const svc = createConsoleService(env.DB);
-    const msg = await svc.postMessage({ action: "note", text: "済みました" });
+    const { body: msg } = await post("/v1/events", {
+      task_id: taskId,
+      type: "human.done",
+      payload: {},
+    });
 
     inbox.notifyCount = 0;
     const first = await put("/v1/artifacts", {

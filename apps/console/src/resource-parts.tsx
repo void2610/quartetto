@@ -28,11 +28,10 @@ import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
 import { leaseChip } from "./lease-activity.js";
 import { ProjectMark } from "./project-mark.js";
-import { isConductorLeaseOf } from "./resource-status.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
 /**
- * エージェントとホストの詳細 (ResourceDetail.dc.html)。
+ * エージェントとホストの詳細。
  * 見出し → 枠／ラベル・設定 → 組める相手 (組めない束を含む) → 条件・設定 → 作業中 → 経過。
  */
 
@@ -162,7 +161,7 @@ function RdWorkerChip({ lease }: { lease: ConsoleLeaseItem }) {
   );
 }
 
-/** 作業中の一覧。Conductor は最後、要対応を先に、あとは始めた順 */
+/** 作業中の一覧。要対応を先に、あとは始めた順 */
 export function RdWorkList({
   snapshot,
   leases,
@@ -176,9 +175,6 @@ export function RdWorkList({
   side: "agent" | "host";
 }) {
   const sorted = [...leases].sort((a, b) => {
-    const ca = isConductorLeaseOf(snapshot, a) ? 1 : 0;
-    const cb = isConductorLeaseOf(snapshot, b) ? 1 : 0;
-    if (ca !== cb) return ca - cb;
     const wa = a.latest_worker_status === "needs_input" ? 0 : 1;
     const wb = b.latest_worker_status === "needs_input" ? 0 : 1;
     if (wa !== wb) return wa - wb;
@@ -215,9 +211,6 @@ export function RdWorkList({
                   <span className="rd-row-name">{title}</span>
                 )}
                 <RdProjectChip snapshot={snapshot} projectId={lease.project_id} />
-                {isConductorLeaseOf(snapshot, lease) ? (
-                  <span className="chip chip-gray">Conductor</span>
-                ) : null}
                 {lease.activity_text ? (
                   <span className="rd-row-activity" data-lease-activity={lease.id}>
                     {lease.activity_text}
@@ -363,11 +356,6 @@ export function RdTimeline({
   );
 }
 
-/** 組めない相手の足りないもの。Conductor は中継の台そのものが要る */
 export function missingFor(agent: ConsoleAgentItem, host: ConsoleHostItem): string[] {
-  if (agent.kind === "conductor") {
-    const fit = agent.fit_host_ids[0];
-    return fit ? [`host:${fit}`] : agentMissingLabels(agent, host);
-  }
   return agentMissingLabels(agent, host);
 }

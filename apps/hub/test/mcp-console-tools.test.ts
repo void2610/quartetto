@@ -39,6 +39,10 @@ async function rpc(method: string, params: object = {}) {
 }
 const tool = (name: string, args: object = {}) => rpc("tools/call", { name, arguments: args });
 it("requires explicit Hub-wide grants per Console operation, including direct calls", async () => {
+  expect(
+    (await tool("console_reopen_task", { id: "x", expected_updated_at: new Date().toISOString() }))
+      .error?.data?.code,
+  ).toBe("forbidden");
   expect((await tool("console_tasks")).error?.data?.code).toBe("forbidden");
   env.MCP_EVENTS_CLIENTS = JSON.stringify([
     { ...(await owner()), console_tools: ["console_tasks"] },
@@ -58,7 +62,9 @@ it("publishes callable strict schemas and delegates Console operations to D1", a
   expect(tools.map((t) => t.name)).toEqual(consoleToolNames);
   expect(new Set(consoleToolNames).size).toBe(tools.length);
   for (const t of tools) expect(t.inputSchema.type).toBe("object");
-  expect(tools.find((t) => t.name === "console_message")?.annotations.readOnlyHint).toBe(false);
+  expect(tools.find((t) => t.name === "console_worker_instruction")?.annotations.readOnlyHint).toBe(
+    false,
+  );
   for (const name of [
     "summary",
     "projects",
@@ -68,8 +74,6 @@ it("publishes callable strict schemas and delegates Console operations to D1", a
     "leases",
     "pools",
     "agenda",
-    "conductor",
-    "conversation",
     "memory",
     "events",
     "prs",
@@ -86,13 +90,11 @@ it("publishes callable strict schemas and delegates Console operations to D1", a
   expect((await tool("console_projects")).result?.structuredContent.data).toContainEqual(
     expect.objectContaining({ id: "quartetto", hidden_at: expect.any(String) }),
   );
-  expect(
-    (await tool("console_message", { action: "note", text: "hello" })).result?.structuredContent
-      .data,
-  ).toMatchObject({ text: "hello" });
-  expect((await tool("console_conversation")).result?.structuredContent.data).toMatchObject({
-    items: [expect.objectContaining({ text: "hello" })],
-  });
+  expect(consoleToolNames).not.toContain("console_message");
+  expect(consoleToolNames).not.toContain("console_conversation");
+  expect((await tool("console_snapshot")).result?.structuredContent.data).not.toHaveProperty(
+    "conversation",
+  );
 });
 it("rechecks Bearer grants for existing tasks at intake and Runner polling", async () => {
   const member = {
@@ -141,4 +143,98 @@ it("rechecks Bearer grants for existing tasks at intake and Runner polling", asy
         ?.structuredContent.status,
     ).toBe(revoke ? "refused" : "accepted");
   }
+});
+
+it("中断したタスクの同じ版は一度だけ未着手に戻し、Worker を起動しない", async () => {
+  env.MCP_EVENTS_CLIENTS = JSON.stringify([
+    { ...(await owner()), console_tools: ["console_reopen_task"] },
+  ]);
+  const { id, updated_at } = (await call("tasks", { project_id: "quartetto", title: "再開の確認" }))
+    .body;
+  const reopen = (version: string) =>
+    tool("console_reopen_task", { id, expected_updated_at: version });
+  expect((await reopen(updated_at)).error?.data?.code).toBe("stale_base");
+  const lease = (
+    await call("leases", {
+      task_id: id,
+      project_id: "quartetto",
+      host_id: "mac-a",
+      agent_id: "codex",
+    })
+  ).body;
+  await call(`leases/${lease.id}/release`, { reason: "failed" });
+  const stopped = (await call(`tasks/${id}`)).body;
+  expect(stopped.status).toBe("interrupted");
+  expect((await reopen("2001-01-01T00:00:00.000Z")).error?.data?.code).toBe("stale_base");
+  const calls = await Promise.all([reopen(stopped.updated_at), reopen(stopped.updated_at)]);
+  expect(calls.filter((c) => c.result?.structuredContent)).toHaveLength(1);
+  expect(calls.filter((c) => c.error?.data?.code === "stale_base")).toHaveLength(1);
+  expect((await call(`tasks/${id}`)).body.status).toBe("open");
+  expect(
+    await env.DB.prepare("SELECT 1 FROM worker_starts WHERE task_id=?").bind(id).first(),
+  ).toBeNull();
+  expect(
+    await env.DB.prepare("SELECT count(*) n FROM events WHERE task_id=? AND type='task.reopened'")
+      .bind(id)
+      .first("n"),
+  ).toBe(1);
+});
+
+it("MCP で見直し候補に回答し、修正待ちだけを対応済みにできる", async () => {
+  const allowed = [
+    "console_memory",
+    "console_add_memory",
+    "console_organize",
+    "console_memory_review",
+    "console_memory_instruction",
+    "console_mark_memory_applied",
+  ];
+  env.MCP_EVENTS_CLIENTS = JSON.stringify([
+    { ...(await owner()), console_tools: [...allowed, "console_conversation", "console_message"] },
+  ]);
+  const exposed = (await rpc("tools/list")).result?.tools
+    .map((t) => t.name)
+    .filter((t) => t.startsWith("console_"));
+  expect(exposed?.sort()).toEqual([...allowed].sort());
+  expect((await tool("console_message", { text: "old" })).error).toBeTruthy();
+  const invoke = async (name: string, args: object = {}) =>
+    (await tool(`console_${name}`, args)).result?.structuredContent.data;
+  const add = async (content: string) =>
+    (await invoke("add_memory", { kind: "decision", scope: "quartetto", content })) as {
+      id: string;
+    };
+  const first = await add("マージは人間が行う");
+  const second = await add("Worker がマージする");
+  const load = async () =>
+    (await invoke("memory")) as {
+      reviews: { id: string; memory_ids: string[] }[];
+      waiting: { id: string; memory_ids: string[] }[];
+      memories: { id: string; content: string }[];
+    };
+  await invoke("organize");
+  const review = (await load()).reviews.find((r) => r.memory_ids.includes(first.id));
+  expect(review?.memory_ids).toContain(second.id);
+  expect((await tool("console_mark_memory_applied", { id: review?.id })).error).toBeTruthy();
+  await invoke("memory_review", { id: review?.id, choice: "keep" });
+  await invoke("memory_instruction", { id: first.id, text: "修正内容を確認する" });
+  const pending = (await load()).waiting.find((r) => r.memory_ids.includes(first.id));
+  expect(pending).toBeTruthy();
+  const id = pending?.id;
+  const twice = await Promise.all([
+    tool("console_mark_memory_applied", { id }),
+    tool("console_mark_memory_applied", { id }),
+  ]);
+  expect(twice.filter((r) => r.result)).toHaveLength(1);
+  const updated = await load();
+  expect(updated.waiting.map((r) => r.id)).not.toContain(id);
+  expect(updated.memories.find((m) => m.id === first.id)?.content).toBe("マージは人間が行う");
+  expect(
+    (
+      await env.DB.prepare(
+        "SELECT count(*) n FROM events WHERE type='memory_review.applied' AND json_extract(payload,'$.id')=?",
+      )
+        .bind(id)
+        .first()
+    )?.n,
+  ).toBe(1);
 });

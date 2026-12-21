@@ -123,9 +123,17 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push({ instruction: input });
         return { ...(input as object), state: "queued" };
       },
-      postMessage: async (input: unknown) => {
-        rpcCalls.push(input);
-        return { id: "con_0123456789abcdef", ...(input as object) } as never;
+      answerQuestion: async (...args: unknown[]) => {
+        rpcCalls.push({ question: args });
+        return { ok: true };
+      },
+      reopenTask: async (...args: unknown[]) => {
+        rpcCalls.push({ reopen: args });
+        return { ok: true };
+      },
+      completeHumanTask: async (...args: unknown[]) => {
+        rpcCalls.push({ manual: args });
+        return { ok: true };
       },
       updateProjectLabel: async (id: string, input: unknown) => {
         rpcCalls.push({ label: id, ...(input as object) });
@@ -172,6 +180,10 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push({ answer: id, input });
         return { ok: true } as never;
       },
+      markMemoryApplied: async (id: string) => {
+        rpcCalls.push({ applied: id });
+        return { ok: true };
+      },
       memoryInstruction: async (id: string, text: string) => {
         rpcCalls.push({ instruction: id, text });
         return { ok: true } as never;
@@ -187,12 +199,6 @@ describe("Console Worker の 403 (CN-02)", () => {
       cancelTask: async (id: string) => {
         rpcCalls.push({ cancel: id });
         return { ok: true } as never;
-      },
-      conductorPower: async (action: "start" | "stop") => {
-        rpcCalls.push({ power: action });
-        return action === "stop"
-          ? ({ ok: true, host: "relay-host" } as never)
-          : ({ ok: false, error: "起動できませんでした" } as never);
       },
       finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
         rpcCalls.push({ finished: projectId, limit, offset });
@@ -304,7 +310,7 @@ describe("Console Worker の 403 (CN-02)", () => {
     );
     expect(res.status).toBe(403);
   });
-  it("正しい JWT では RPC の snapshot が返り、伝言も RPC へ届く", async () => {
+  it("正しい JWT では RPC の snapshot が返る", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token };
@@ -313,16 +319,6 @@ describe("Console Worker の 403 (CN-02)", () => {
       e,
     );
     expect(snap.status).toBe(200);
-    const posted = await handleConsoleRequest(
-      new Request("https://console.example/api/messages", {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "note", text: "一言" }),
-      }),
-      e,
-    );
-    expect(posted.status).toBe(201);
-    expect(rpcCalls).toEqual([{ action: "note", text: "一言" }]);
   });
   it("FIX-58: プロジェクトの目印と表示名は RPC の updateProjectLabel へ届く", async () => {
     const token = await sign(validPayload);
@@ -343,28 +339,10 @@ describe("Console Worker の 403 (CN-02)", () => {
       { label: "proj-a", emoji: "🧪", display_name: "粒子培養" },
     ]);
   });
-  it("CN-26: 添付は RPC へそのまま届き、画像はバイナリで返る", async () => {
+  it("CN-26: 質問への添付画像はバイナリで返る", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token };
-    const withImage = await handleConsoleRequest(
-      new Request("https://console.example/api/messages", {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "note",
-          text: "画像つき",
-          attachments: [{ mime: "image/webp", data_base64: "AQIDBAU=" }],
-        }),
-      }),
-      e,
-    );
-    expect(withImage.status).toBe(201);
-    expect(rpcCalls[rpcCalls.length - 1]).toEqual({
-      action: "note",
-      text: "画像つき",
-      attachments: [{ mime: "image/webp", data_base64: "AQIDBAU=" }],
-    });
     const img = await handleConsoleRequest(
       new Request("https://console.example/api/attachments/att_0123456789abcdef", { headers }),
       e,
@@ -480,7 +458,24 @@ describe("Console Worker の 403 (CN-02)", () => {
       { instruction: "mem_a", text: "もう古いので外して" },
     ]);
   });
-  it("「いま整理する」は runDreaming の RPC へ届く", async () => {
+  it("修正済みの記録は認証したセッションから指定した 1 件だけを更新する", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    const apply = (t: string) =>
+      handleConsoleRequest(
+        new Request("https://console.example/api/memory-reviews/mrv_0123456789abcdef/applied", {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": t, "Content-Type": "application/json" },
+          body: "{}",
+        }),
+        e,
+      );
+    const before = rpcCalls.length;
+    expect((await apply("")).ok).toBe(false);
+    expect((await apply(token)).status).toBe(200);
+    expect(rpcCalls.slice(before)).toEqual([{ applied: "mrv_0123456789abcdef" }]);
+  });
+  it("「見直し候補を探す」は runDreaming の RPC へ届く", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
@@ -621,28 +616,43 @@ describe("Console Worker の 403 (CN-02)", () => {
     const body = (await res.json()) as { error: { message: string } };
     expect(body.error.message).toBe(reason);
   });
-  it("起動・終了は conductorPower の RPC へ届き、頼めなければ 503 で理由を返す", async () => {
+  it("確認の操作は同一オリジン・JSON・版の確認を経て対象の RPC へ届く", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
     const before = rpcCalls.length;
-    const post = (action: string) =>
+    const post = (path: string, body: unknown, origin = "https://console.example") =>
       handleConsoleRequest(
-        new Request("https://console.example/api/conductor/power", {
+        new Request(`https://console.example/api/${path}`, {
           method: "POST",
-          headers,
-          body: JSON.stringify({ action }),
+          headers: { ...headers, Origin: origin },
+          body: JSON.stringify(body),
         }),
         e,
       );
-    const stopped = await post("stop");
-    expect(stopped.status).toBe(200);
-    expect(await stopped.json()).toEqual({ ok: true, host: "relay-host" });
-    const failed = await post("start");
-    expect(failed.status).toBe(503);
-    expect(await failed.json()).toEqual({ ok: false, error: "起動できませんでした" });
-    expect((await post("restart")).status).toBe(400);
-    expect(rpcCalls.slice(before)).toEqual([{ power: "stop" }, { power: "start" }]);
+    const updated_at = "2026-01-01T00:00:00.000Z";
+    const task = "tasks/tsk_A/complete-human";
+    const question = "agenda/agd_Q/answer";
+    expect(
+      (await post("tasks/tsk_A/reopen", { updated_at }, "https://elsewhere.example")).status,
+    ).toBe(403);
+    expect((await post("tasks/tsk_A/reopen", { updated_at })).status).toBe(200);
+    expect((await post(task, {})).status).toBe(400);
+    expect((await post(question, { updated_at })).status).toBe(400);
+    expect((await post(task, { updated_at }, "https://example.org")).status).toBe(403);
+    expect((await post(question, { updated_at, answer: null }, "https://example.org")).status).toBe(
+      403,
+    );
+    expect((await post(task, { updated_at })).status).toBe(200);
+    expect((await post(question, { updated_at, answer: "A" })).status).toBe(200);
+    expect((await post(question, { updated_at, answer: null })).status).toBe(200);
+    expect(rpcCalls.slice(before)).toEqual([
+      { reopen: ["tsk_A", updated_at] },
+      { manual: ["tsk_A", updated_at] },
+      { question: ["agd_Q", updated_at, "A"] },
+      { question: ["agd_Q", updated_at, null] },
+    ]);
+    expect((await post("messages", {})).status).toBe(404);
   });
 });
 

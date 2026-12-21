@@ -17,7 +17,6 @@ import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState, seedTaskStates, syncHumanWait } from "../task-state.js";
 import { writeTask } from "../task-write.js";
 import { writeWaiting } from "../waiting-write.js";
-import { workerAdmission } from "../worker-admission.js";
 
 /** 状態は出来事から Hub が決める。直接変えられるのは取り消し (cancelled) と開き直し (open) だけ */
 const DIRECT_STATUS_ERROR =
@@ -36,7 +35,7 @@ function assertWaitingSummary(data: Record<string, unknown>): void {
   }
 }
 
-/** あなた待ちに上げるときだけ、人間にしかできない理由を求め、おすすめのあるものを拒む (data を書き換える要求に限る) */
+/** あなた待ちに上げるときだけ、作業の理由と場所を確認する (data を書き換える要求に限る) */
 function assertHumanAction(data: Record<string, unknown> | undefined): void {
   if (data === undefined) return;
   const errors = validateHumanAction(data);
@@ -255,7 +254,6 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     const row = taskOut(task);
     return c.json({
       ...row,
-      worker_start: await workerAdmission(db, task.project_id, row, symptoms),
       symptoms,
       leases: leases.results.map((l) => ({
         ...l,
@@ -336,40 +334,19 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     return c.json(taskOut(await getTask(db, task.id)));
   });
 
-  // 人間の言った症状を写す。Console の発言は原文を Hub が写し、Conductor の言い換えを入れない
+  // 症状と出典をタスクに残す
   app.post("/tasks/:id/symptoms", async (c) => {
     const db = c.env.DB;
     const task = await getTask(db, c.req.param("id"));
     const input = taskSymptomCreateSchema.parse(await c.req.json());
-    let words = input.words ?? "";
-    let saidAt = now();
-    if (input.message_id !== undefined) {
-      const msg = await db
-        .prepare("SELECT text, created_at FROM console_messages WHERE id = ?")
-        .bind(input.message_id)
-        .first<{ text: string | null; created_at: string }>();
-      if (!msg) throw notFound("console message");
-      if (!msg.text) {
-        throw new ApiError("validation_failed", "message_id: 文の無い発言は症状にできない", {
-          issues: ["message_id: 文の無い発言は症状にできない"],
-        });
-      }
-      const dup = await db
-        .prepare("SELECT * FROM task_symptoms WHERE task_id = ? AND message_id = ?")
-        .bind(task.id, input.message_id)
-        .first<TaskSymptomRow>();
-      if (dup) return c.json(dup, 200);
-      words = msg.text;
-      saidAt = msg.created_at;
-    }
     const row: TaskSymptomRow = {
       id: generateId("symptom"),
       task_id: task.id,
-      message_id: input.message_id ?? null,
-      source: input.source ?? null,
-      words,
+      message_id: null,
+      source: input.source,
+      words: input.words,
       scene: input.scene ?? null,
-      said_at: saidAt,
+      said_at: now(),
       created_at: now(),
       dropped_at: null,
       drop_reason: null,

@@ -42,7 +42,6 @@ export function parseRelayAgentTokens(raw: string | undefined): Record<string, s
 
 export type AuthPrincipal =
   | { kind: "hub_token" }
-  | { kind: "request_token" }
   | ConnectionKey
   | { kind: "relay_token"; host: string }
   | MuseKeyPrincipal
@@ -53,7 +52,6 @@ export interface AuthSecrets {
   RELAY_AGENT_TOKENS?: string;
 }
 
-/** ローカルの Conductor にはプロキシのトークン注入がなく、新しい秘密も増やさないため relay トークンも受ける (FIX-32) */
 export async function authenticate(
   header: string | undefined,
   secrets: AuthSecrets,

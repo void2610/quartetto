@@ -658,7 +658,7 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
   });
 
   it("check_suite の状態更新でも project_id が補われ、GET /v1/prs で返る", async () => {
-    // Conductor が先に作った想定の artifact (project_id なし) を直接入れる
+    // 先に作った想定の artifact (project_id なし) を直接入れる
     await db
       .prepare(
         "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES ('art_link5', NULL, NULL, 'pr', 'sample-team/link#5', 'open', ?, '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z')",
@@ -914,7 +914,7 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
       .run();
   });
 
-  it("head のブランチが変わったら結び直し、Conductor が付け替えたものは変えない", async () => {
+  it("head のブランチが変わったら結び直し、手動で付け替えたものは変えない", async () => {
     await webhook("pull_request", pr(7, "feature/y"));
     expect((await link("sample-team/auto#7")).task_id).toBeNull();
     await webhook("pull_request", pr(7, `work/${T2}`, "synchronize"));
@@ -928,7 +928,7 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
       lease_id: "lse_000000000000000b",
     });
 
-    // Conductor が付け替えた後は、ブランチが変わっても動かさない
+    // 手動で付け替えた後は、ブランチが変わっても動かさない
     await req("/v1/artifacts", {
       method: "PUT",
       body: JSON.stringify({ kind: "pr", ref: "sample-team/auto#7", task_id: T3, lease_id: null }),
@@ -936,7 +936,7 @@ describe("PR とタスク・lease の自動の結びつけ", () => {
     await webhook("pull_request", pr(7, `work/${T2}`, "synchronize"));
     expect(await link("sample-team/auto#7")).toEqual({ task_id: T3, lease_id: null });
 
-    // Conductor が先に作った artifact (未結合ではない) も同じ
+    // 先に作った artifact (未結合ではない) も同じ
     await req("/v1/artifacts", {
       method: "PUT",
       body: JSON.stringify({

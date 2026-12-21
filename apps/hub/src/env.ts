@@ -8,10 +8,8 @@ export interface Env {
   RUNNER_HUB_URL?: string;
   RUNNER_REPOSITORY?: string;
   RUNNER_BUNDLE?: Pick<Fetcher, "fetch">;
-  START_REQUEST_TOKEN?: string;
   /** 外部起動クライアントごとの資格情報ダイジェスト、許可範囲と期限 */
   EXTERNAL_START_CLIENTS?: string;
-  EXTERNAL_START_CLIENTS_EPHEMERAL?: string;
   /** Project-scoped read-only MCP observer identities and subscription-secret encryption key. */
   MCP_ENABLED?: string;
   MCP_EVENTS_CLIENTS?: string;
@@ -32,7 +30,7 @@ export interface Env {
   VERSION?: string;
   /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
-  /** 中継エージェントのトークン (ホスト名 → トークン の JSON) (6.11, RL-05)。ローカルの Conductor の認証にも使う (FIX-32) */
+  /** 中継エージェントのトークン (ホスト名 → トークン の JSON) (6.11, RL-05) */
   RELAY_AGENT_TOKENS?: string;
   /** GitHub webhook の署名検証用シークレット (H-09)。値は人間が入れる */
   GITHUB_WEBHOOK_SECRET?: string;

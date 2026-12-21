@@ -18,147 +18,18 @@
 >
 <title>Quartetto Console</title>
 <style>
-  /* 読み込み中のスケルトン (Loading.dc.html)。JS が来る前に出すため index.html に静的に置く */
-  :root {
-    --ld-bg: #fcfcfc;
-    --ld-text: #111112;
-    --ld-line: #ecedef;
-    --ld-sk: #ecedef;
-    --ld-sk-in: #e4e5e7;
-    --ld-surface: #f3f4f5;
-    --ld-faint: #9a9da1;
-    --ld-card: #ffffff;
-    --ld-bar-line: #e6e7e9;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --ld-bg: #111112;
-      --ld-text: #f2f2f3;
-      --ld-line: #2a2b2e;
-      --ld-sk: #2a2b2e;
-      --ld-sk-in: #34363a;
-      --ld-surface: #1e1f21;
-      --ld-faint: rgba(255, 255, 255, 0.38);
-      --ld-card: #1e1f21;
-      --ld-bar-line: #2a2b2e;
-    }
-  }
-  body { margin: 0; }
-  .ld-sk { background: var(--ld-sk); border-radius: 8px; animation: qt-shimmer 1.4s ease-in-out infinite; }
-  @keyframes qt-shimmer { 0% { opacity: 1; } 50% { opacity: 0.55; } 100% { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .ld-sk { animation: none; } }
-  .ld-root { display: flex; height: 100dvh; background: var(--ld-bg); color: var(--ld-text); font-family: Inter, "Noto Sans JP", system-ui, sans-serif; overflow: hidden; }
-  .ld-side { flex: 0 0 248px; box-sizing: border-box; padding: 14px 12px; border-right: 1px solid var(--ld-line); display: flex; flex-direction: column; gap: 10px; }
-  .ld-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 10px; }
-  .ld-logo { width: 28px; height: 28px; border-radius: 8px; background: var(--ld-text); box-sizing: border-box; padding: 7px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .ld-logo span { border-radius: 999px; background: var(--ld-bg); }
-  .ld-logo span:last-child { background: #8ab8f0; }
-  .ld-center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .ld-mheader { display: none; }
-  .ld-header { flex: 0 0 64px; display: flex; align-items: center; gap: 12px; padding: 0 24px; box-sizing: border-box; }
-  .ld-chat { flex: 1; min-height: 0; padding: 8px 24px; box-sizing: border-box; }
-  .ld-chat-inner { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
-  .ld-reply { display: flex; gap: 12px; }
-  .ld-reply-body { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-  .ld-bubble { background: var(--ld-surface); border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; }
-  .ld-bubble .ld-sk { background: var(--ld-sk-in); }
-  .ld-composer-wrap { padding: 0 24px 20px; }
-  .ld-composer { max-width: 880px; margin: 0 auto; box-sizing: border-box; height: 54px; background: var(--ld-card); border: 1px solid var(--ld-bar-line); border-radius: 26px; box-shadow: 0 4px 16px rgba(17, 17, 18, 0.06); display: flex; align-items: center; padding: 0 8px 0 20px; gap: 10px; }
-  .ld-panel { flex: 0 0 360px; box-sizing: border-box; border-left: 1px solid var(--ld-line); padding: 62px 20px 20px; display: flex; flex-direction: column; gap: 18px; }
-  @media (max-width: 1023px) { .ld-panel { display: none; } }
-  @media (max-width: 767px) {
-    .ld-side, .ld-panel, .ld-header { display: none; }
-    .ld-mheader { flex: 0 0 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; border-bottom: 1px solid var(--ld-line); box-sizing: border-box; }
-    .ld-chat { padding: 8px 16px; }
-    .ld-composer-wrap { padding: 0 12px 30px; }
-  }
+  :root { color-scheme:light dark; --load-bg:#fcfcfc; --load-text:#22252a; --load-line:#e3e4e6; }
+  @media (prefers-color-scheme:dark){:root { --load-bg:#17181b; --load-text:#eaebec; --load-line:#37383b; }}
+  body{margin:0;background:var(--load-bg)}
+  #qt-loading {display:grid;place-content:center;min-height:100dvh;justify-items:center;gap:16px;color:var(--load-text);font:500 14px system-ui,sans-serif}
+  #qt-loading span {height:28px;width:28px;box-sizing:border-box;border:3px solid var(--load-line);border-top-color:#2680ee;border-radius:50%}
+  @media (prefers-reduced-motion:no-preference){#qt-loading span{animation:qt-loading .95s linear infinite}}
+  @keyframes qt-loading {to {transform:rotate(360deg)}}
 </style>
 </head>
 <body>
 <div id="app">
-  <div class="ld-root" aria-busy="true" aria-label="読み込み中">
-    <div class="ld-side" aria-hidden="true">
-      <div class="ld-brand">
-        <div class="ld-logo"><span></span><span></span><span></span><span></span></div>
-        <span style="font-size: 15px; font-weight: 600">Quartetto</span>
-      </div>
-      <div class="ld-sk" style="height: 36px; border-radius: 12px"></div>
-      <div class="ld-sk" style="width: 72px; height: 10px; margin: 14px 10px 4px"></div>
-      <div class="ld-sk" style="width: 78%; height: 14px; margin: 6px 10px"></div>
-      <div class="ld-sk" style="width: 64%; height: 14px; margin: 6px 10px"></div>
-      <div class="ld-sk" style="width: 70%; height: 14px; margin: 6px 10px"></div>
-      <div class="ld-sk" style="width: 56%; height: 14px; margin: 6px 10px"></div>
-      <div class="ld-sk" style="width: 48px; height: 10px; margin: 18px 10px 4px"></div>
-      <div class="ld-sk" style="width: 40%; height: 14px; margin: 6px 10px"></div>
-      <div class="ld-sk" style="width: 46%; height: 14px; margin: 6px 10px"></div>
-      <div class="ld-sk" style="width: 38%; height: 14px; margin: 6px 10px"></div>
-    </div>
-    <div class="ld-center">
-      <div class="ld-mheader" aria-hidden="true">
-        <div class="ld-sk" style="width: 40px; height: 40px; border-radius: 999px"></div>
-        <div class="ld-sk" style="width: 110px; height: 16px"></div>
-        <div class="ld-sk" style="width: 40px; height: 40px; border-radius: 999px"></div>
-      </div>
-      <div class="ld-header" aria-hidden="true">
-        <span style="font-size: 16px; font-weight: 600">Conductor</span>
-        <div class="ld-sk" style="width: 120px; height: 24px; border-radius: 999px"></div>
-      </div>
-      <div class="ld-chat" aria-hidden="true">
-        <div class="ld-chat-inner">
-          <div style="display: flex; justify-content: flex-end"><div class="ld-sk" style="width: 46%; height: 48px; border-radius: 22px"></div></div>
-          <div class="ld-reply">
-            <div class="ld-sk" style="flex: 0 0 32px; height: 32px; border-radius: 999px"></div>
-            <div class="ld-reply-body">
-              <div class="ld-sk" style="width: 140px; height: 14px"></div>
-              <div class="ld-bubble">
-                <div class="ld-sk" style="width: 92%; height: 14px"></div>
-                <div class="ld-sk" style="width: 84%; height: 14px"></div>
-                <div class="ld-sk" style="width: 60%; height: 14px"></div>
-              </div>
-            </div>
-          </div>
-          <div style="display: flex; justify-content: flex-end"><div class="ld-sk" style="width: 30%; height: 48px; border-radius: 22px"></div></div>
-          <div class="ld-reply">
-            <div class="ld-sk" style="flex: 0 0 32px; height: 32px; border-radius: 999px"></div>
-            <div class="ld-reply-body">
-              <div class="ld-sk" style="width: 140px; height: 14px"></div>
-              <div class="ld-bubble">
-                <div class="ld-sk" style="width: 88%; height: 14px"></div>
-                <div class="ld-sk" style="width: 70%; height: 14px"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="ld-composer-wrap" aria-hidden="true">
-        <div class="ld-composer">
-          <span style="flex: 1; font-size: 15px; color: var(--ld-faint)">Conductor にメッセージ</span>
-          <span style="width: 36px; height: 36px; border-radius: 999px; background: var(--ld-sk)"></span>
-        </div>
-      </div>
-    </div>
-    <div class="ld-panel" aria-hidden="true">
-      <div style="display: flex; flex-direction: column; align-items: center; gap: 10px">
-        <div class="ld-sk" style="width: 80px; height: 80px; border-radius: 999px"></div>
-        <div class="ld-sk" style="width: 120px; height: 18px"></div>
-        <div class="ld-sk" style="width: 150px; height: 12px"></div>
-      </div>
-      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
-        <div class="ld-sk" style="height: 86px; border-radius: 16px"></div>
-        <div class="ld-sk" style="height: 86px; border-radius: 16px"></div>
-        <div class="ld-sk" style="height: 86px; border-radius: 16px"></div>
-      </div>
-      <div class="ld-sk" style="height: 40px; border-radius: 999px"></div>
-      <div style="display: flex; gap: 12px; padding: 12px">
-        <div class="ld-sk" style="flex: 0 0 36px; height: 36px; border-radius: 999px"></div>
-        <div style="flex: 1; display: flex; flex-direction: column; gap: 8px">
-          <div class="ld-sk" style="width: 80%; height: 14px"></div>
-          <div class="ld-sk" style="width: 50%; height: 12px"></div>
-          <div class="ld-sk" style="width: 90%; height: 12px"></div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <div id="qt-loading" role="status"><span aria-hidden="true"></span>稼働状況を読み込んでいます</div>
 </div>
 <script type="module" src="/src/client.tsx"></script>
 </body>

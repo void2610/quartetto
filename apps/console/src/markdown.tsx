@@ -40,7 +40,7 @@ function MarkdownPre({ children }: { children?: React.ReactNode }) {
   );
 }
 
-/** Conductor の返事の Markdown。GFM を描き、生の HTML は描かない */
+/** 作業内容の Markdown。GFM を描き、生の HTML は描かない */
 export function Markdown({ children }: { children: string }) {
   return (
     <div className="markdown">

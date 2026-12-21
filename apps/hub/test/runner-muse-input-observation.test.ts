@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { call, env, fakeMuse, input, withRunner } from "./runner-fixture.js";
 
 it("Muse の未観測では入力待ちを維持し、確認できた変化だけ通知する", async () => {
-  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
     faults.muse = true;
     const statusLine = '    if name=="status":\n';
     expect(fakeMuse).toContain(statusLine);
@@ -19,15 +19,15 @@ it("Muse の未観測では入力待ちを維持し、確認できた変化だ�
       ),
       { mode: 0o700 },
     );
-    const start = await conductor("start", {
+    const start = await launch({
       project_id: "quartetto",
-      agent_id: "muse",
+      kind: "muse",
       host_id: "mac-a",
       goal: "試験入力の状態を確認",
       acceptance: ["結果を返す"],
     });
-    const lease_id = start.lease.id;
-    const current = async () => (await call(`starts/${start.request_id}`)).body;
+    const lease_id = start.lease_id;
+    const current = async () => (await call(`starts/${start.key}`)).body;
     const eventCount = async () =>
       env.DB.prepare("SELECT count(*) FROM events WHERE type='worker.status' AND lease_id=?")
         .bind(lease_id)
@@ -41,7 +41,6 @@ it("Muse の未観測では入力待ちを維持し、確認できた変化だ�
       permission_request: "確認その1",
       permission_digest: "approval-1",
     };
-    await poll();
     await observe(inputStatus);
     const held = await current();
     const events = await eventCount();

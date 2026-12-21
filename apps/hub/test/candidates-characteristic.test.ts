@@ -120,7 +120,7 @@ describe("配り先の特性 (案A の段1)", () => {
       ],
       ["cloud", "container", ["os:linux", "tool:claude"], { environment_id: "env_x" }, 30],
     ];
-    // id, kind, pool, needs, abilities, max, config, sort。影の行の pool は muse / conductor が null (本番と同じ)
+    // id, kind, pool, needs, abilities, max, config, sort。影の行の pool は muse が null (本番と同じ)
     const agents: [
       string,
       string,
@@ -131,16 +131,6 @@ describe("配り先の特性 (案A の段1)", () => {
       Record<string, unknown>,
       number,
     ][] = [
-      [
-        "conductor",
-        "conductor",
-        "claude-subscription",
-        [],
-        ["coding"],
-        null,
-        { relay_host: "mac-a" },
-        5,
-      ],
       [
         "muse",
         "muse",
@@ -252,10 +242,9 @@ describe("配り先の特性 (案A の段1)", () => {
            VALUES ('${id}', '${kind}', '${id}', ${q(pool)}, ${json(needs)}, ${json(abilities)}, ${max ?? "NULL"}, ${json(config)}, 1, ${sort}, '${TS}', '${TS}')`,
       ),
       ...agents.map(([id, kind, pool, , abilities, max, , sort]) => {
-        const shadowPool = id === "muse" || id === "conductor" ? null : pool;
-        const hostId = id === "conductor" ? "'mac-a'" : "NULL";
+        const shadowPool = id === "muse" ? null : pool;
         return `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, host_id, created_at, updated_at)
-           VALUES ('${id}', '${kind}', '${id}', ${q(shadowPool)}, ${json(abilities)}, ${max ?? "NULL"}, '{"one_lease_per_project":false}', 1, ${sort}, '${id}', ${hostId}, '${TS}', '${TS}')`;
+           VALUES ('${id}', '${kind}', '${id}', ${q(shadowPool)}, ${json(abilities)}, ${max ?? "NULL"}, '{"one_lease_per_project":false}', 1, ${sort}, '${id}', NULL, '${TS}', '${TS}')`;
       }),
       // 終わった提供元の lease。影の行を消す migration が参照で落ちないことも兼ねる
       `INSERT INTO leases (id, executor_id, agent_id, host_id, project_id, status, acquired_at, updated_at, released_at)
@@ -290,7 +279,6 @@ describe("配り先の特性 (案A の段1)", () => {
       expect(await selected()).toEqual([]);
       expect((await candidates()).some((c) => c.is_primary)).toBe(false);
       expect(await select("antigravity")).toEqual({ ok: true });
-      expect(await select("conductor")).toEqual({ ok: false });
       expect(await select("missing")).toEqual({ ok: false });
       await db.prepare("UPDATE agents SET enabled=0 WHERE id='muse'").run();
       expect(await select("muse")).toEqual({ ok: false });
@@ -311,7 +299,6 @@ describe("配り先の特性 (案A の段1)", () => {
       "muse@-",
       "muse@mac-a",
       "muse@mac-b",
-      "conductor@mac-a",
       "claude@mac-a",
       "claude@mac-b",
       "claude-api@mac-a",
@@ -327,9 +314,8 @@ describe("配り先の特性 (案A の段1)", () => {
     expect(list.every((c) => c.available && c.reason === null)).toBe(true);
   });
 
-  it("Conductor は relay_host の台にだけ、Muse は台なしでも組める", async () => {
+  it("Muse は台なしでも組める", async () => {
     const list = await candidates();
-    expect(list.filter((c) => c.agent_id === "conductor").map((c) => c.host_id)).toEqual(["mac-a"]);
     expect(find(list, "muse", null)?.available).toBe(true);
   });
 
@@ -346,7 +332,6 @@ describe("配り先の特性 (案A の段1)", () => {
     const unity = seq(await candidates("tool:unity"));
     expect(unity).not.toContain("muse@-");
     expect(unity).not.toContain("claude@cloud");
-    expect(unity).toContain("conductor@mac-a");
   });
 
   it("使わないエージェントは理由付きで出て、使わない台は出ない", async () => {
@@ -405,12 +390,11 @@ describe("配り先の特性 (案A の段1)", () => {
     }
   });
 
-  it("台の同時数はエージェントをまたいで効き、Conductor は数えない", async () => {
+  it("台の同時数はエージェントをまたいで効く", async () => {
     await db.prepare("UPDATE hosts SET max_concurrency = 1 WHERE id = 'mac-a'").run();
     await insertLease("lse_00000000000000b3", "muse", "mac-a", "other");
     try {
       const list = await candidates();
-      expect(find(list, "conductor", "mac-a")?.available).toBe(true);
       expect(find(list, "muse", null)?.available).toBe(true);
       expect(find(list, "muse", "mac-a")?.reason).toBe("capacity_exceeded");
       expect(find(list, "claude", "mac-a")?.reason).toBe("capacity_exceeded");

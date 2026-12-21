@@ -2,11 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const files = [
-  "../src/styles.css",
-  "../../../docs/design/console/Resources.dc.html",
-  "../../../docs/design/console/ResourceSettings.dc.html",
-].map((rel) => fileURLToPath(new URL(rel, import.meta.url)));
+const files = ["../src/styles.css"].map((rel) => fileURLToPath(new URL(rel, import.meta.url)));
 
 function block(text: string, pattern: RegExp): string {
   const m = pattern.exec(text);

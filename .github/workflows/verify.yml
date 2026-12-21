@@ -1,4 +1,4 @@
-# G-11 の CI verify: Conductor が push した一時ブランチ verify/<sha> で pnpm verify の段を走らせる。
+# 一時ブランチ verify/<sha> の push で検証を実行する。
 # 結果は GitHub の webhook で Hub が sha ごとに記録し、G-11 は Hub の読み口だけを見る (GitHub API は叩かない)。
 # 段ごとに job を分けると各 job が分単位に切り上げて数えられ、pnpm install も段の数だけ走るので、
 # 1つの job の中の step に段を並べる。どの段で落ちたかは job のログの step 名で分かる。

@@ -166,13 +166,6 @@ export async function revokeDevice(env: Env, id: string) {
   return row;
 }
 
-export function isStartRequest(method: string, path: string) {
-  return (
-    (method === "POST" && path === "/v1/starts") ||
-    (method === "GET" && /^\/v1\/starts\/[a-zA-Z0-9_-]+$/.test(path))
-  );
-}
-
 async function runnerAllows(env: Env, key: ConnectionKey, req: Request) {
   const { device } = key;
   if (!(await runnerKeyMatches(env, device, key.id))) return false;
@@ -266,7 +259,7 @@ export async function connectionAllows(env: Env, key: ConnectionKey, req: Reques
     case "runner":
       if (path === "/v1/connections/runner" && ["GET", "POST"].includes(req.method)) return true;
       return runnerAllows(env, key, req);
-    case "request":
-      return isStartRequest(req.method, path);
+    default:
+      return false;
   }
 }

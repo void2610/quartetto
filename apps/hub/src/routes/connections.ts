@@ -82,7 +82,6 @@ export function connectionRoutes() {
         legacy: true,
         runner_host: (await runnerKeyMatches(c.env, user.host, null)) ? user.host : undefined,
       });
-    if (user.kind === "request_token") return c.json({ role: "request", legacy: true });
     const hosts = await authorizedRunners(c.env);
     if (user.kind === "hub_token")
       return c.json({

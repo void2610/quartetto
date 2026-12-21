@@ -104,7 +104,7 @@ it("別の作業の操作、権限の承認、任意の引数、メインチャ�
     expect(driver[action]).not.toHaveBeenCalled();
 });
 
-it("承認と拒否は Conductor からだけ受け付け、操作直前の内容を照合する", async () => {
+it("承認と拒否は Runner からだけ受け付け、操作直前の内容を照合する", async () => {
   const { dir, driver, run } = setup();
   const choice = { approve: vi.fn(), deny: vi.fn() };
   await run(["submit", "--goal", goal]);

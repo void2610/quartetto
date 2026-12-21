@@ -7,7 +7,6 @@ import {
   humanDoneEventSeq,
   isHumanActionTask,
   isHumanDoneArtifact,
-  isHumanDoneRef,
 } from "@quartetto/core";
 import { addEvent, now, parseJson, stringifyJson } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
@@ -54,8 +53,7 @@ function humanDoneError(message: string): ApiError {
 
 /**
  * human_done の登録を認めてよいか確かめる。人の手の作業のタスクに限り、
- * ref の記録が実在し、con_… なら人間の発言、evt_… ならそのタスクの出来事であること。
- * 満たさなければ ApiError で断る
+ * ref がそのタスクにひも付いた実在の出来事であることを確かめる。
  */
 export async function assertHumanDoneRef(
   db: D1Database,
@@ -64,14 +62,12 @@ export async function assertHumanDoneRef(
 ): Promise<string> {
   if (!taskId) {
     throw humanDoneError(
-      "human_done: 人の手の作業のタスクの task_id が要ります。ref は人間の発言 (con_…) か、そのタスクの出来事 (evt_<seq>) です",
+      "human_done: 人の手の作業のタスクの task_id が要ります。ref はそのタスクの出来事 (evt_<seq>) です",
     );
   }
-  if (!isHumanDoneRef(ref)) {
-    throw humanDoneError(
-      `human_done: ref ${ref} は人間の発言 (con_…) でも、そのタスクの出来事 (evt_<seq>) でもありません`,
-    );
-  }
+  const seq = humanDoneEventSeq(ref);
+  if (seq === null)
+    throw humanDoneError(`human_done: ref ${ref} はタスクの出来事 (evt_<seq>) にしてください`);
   const found = await taskDataAndHumanHistory(db, taskId);
   if (!found) throw humanDoneError(`human_done: タスク ${taskId} がありません`);
   if (!isHumanActionTask(found.data, found.wasWaitingOnHuman)) {
@@ -79,37 +75,15 @@ export async function assertHumanDoneRef(
       "human_done: 人の手の作業のタスク (waiting_on が human だったことがあり、human_action か why_human を持つもの) にだけ登録できます。ほかのタスクは成果物の URL で完了にしてください",
     );
   }
-  const seq = humanDoneEventSeq(ref);
-  if (seq !== null) {
-    const event = await db
-      .prepare("SELECT task_id FROM events WHERE seq = ?")
-      .bind(seq)
-      .first<{ task_id: string | null }>();
-    if (!event) throw humanDoneError(`human_done: 出来事 ${ref} がありません`);
-    if (event.task_id !== taskId) {
-      throw humanDoneError(`human_done: 出来事 ${ref} はこのタスクの出来事ではありません`);
-    }
-    return taskId;
+  const event = await db
+    .prepare("SELECT task_id FROM events WHERE seq = ?")
+    .bind(seq)
+    .first<{ task_id: string | null }>();
+  if (!event) throw humanDoneError(`human_done: 出来事 ${ref} がありません`);
+  if (event.task_id !== taskId) {
+    throw humanDoneError(`human_done: 出来事 ${ref} はこのタスクの出来事ではありません`);
   }
-  const message = await db
-    .prepare("SELECT source FROM console_messages WHERE id = ?")
-    .bind(ref)
-    .first<{ source: string }>();
-  if (!message) {
-    const reply = await db
-      .prepare("SELECT 1 AS x FROM console_replies WHERE id = ? LIMIT 1")
-      .bind(ref)
-      .first()
-      .catch(() => null);
-    throw humanDoneError(
-      reply
-        ? `human_done: ${ref} は人間の発言ではありません (Conductor の返事です)`
-        : `human_done: 人間の発言 ${ref} がありません`,
-    );
-  }
-  if (message.source !== "console" && message.source !== "chat") {
-    throw humanDoneError(`human_done: ${ref} は人間の発言ではありません`);
-  }
+
   return taskId;
 }
 

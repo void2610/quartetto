@@ -1,10 +1,8 @@
 // Console は Hub 全体の操作。project の権限からは導かず、明示された操作だけを登録する。
-import { CONSOLE_MESSAGE_ACTIONS } from "@quartetto/core/pure/console";
 import { z } from "zod/v4";
 import { bytesToBase64 } from "./attachments.js";
-import { relayPowerSend, requestConductorPower, reviveConductorIfDown } from "./conductor-power.js";
 import { consoleInboxClient, notifyConsoleView } from "./console-inbox.js";
-import { createConsoleService, getConductorState, getConversation } from "./console-service.js";
+import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
@@ -126,16 +124,6 @@ const operations = [
     { status: z.enum(["open", "done"]), cursor: z.string().max(1024).optional() },
     (s, a) => s.agendaList(a),
   ),
-  operation(
-    "conversation",
-    "Read recent Conductor messages or page backwards.",
-    { before: cursor.optional(), limit },
-    (s, a, env) =>
-      a.before
-        ? s.conversationBefore(a.before, a.limit ?? 30)
-        : getConversation(env.DB, a.limit ?? 30).then((items) => ({ items })),
-  ),
-  operation("conductor", "Read Conductor state.", {}, (_, __, env) => getConductorState(env.DB)),
   operation("attachment", "Read an attachment by ID.", { id }, (s, a) => s.attachment(a.id)),
   operation("agents", "List agents.", {}, (s) => s.agents()),
   operation("agent", "Read agent details.", { id }, (s, a) => s.agent(a.id)),
@@ -151,35 +139,28 @@ const operations = [
     (s) => s.connectionKeys(),
   ),
   operation("memory", "Read memories and outstanding reviews.", {}, (s) => s.memoryData()),
+  operation(
+    "answer_question",
+    "Record the user's choice from a question's options, or pass null to reopen the answered question. Use its current updated_at.",
+    { ...agenda, answer: z.string().min(1).nullable() },
+    (s, a) => s.answerQuestion(a.id, a.updated_at, a.answer),
+    true,
+  ),
+  operation(
+    "complete_human_task",
+    "Record explicit user confirmation of a manual task. Requires its current updated_at, no active Worker and no unanswered questions.",
+    { id, expected_updated_at: z.string().datetime() },
+    (s, a) => s.completeHumanTask(a.id, a.expected_updated_at),
+    true,
+  ),
+  operation(
+    "reopen_task",
+    "Return an interrupted, unassigned task to open. Requires its current updated_at. Starting another Worker requires a separate MCP request.",
+    { id, expected_updated_at: z.string().datetime() },
+    (s, a) => s.reopenTask(a.id, a.expected_updated_at),
+    true,
+  ),
   operation("cancel_task", "Cancel a task.", { id }, (s, a) => s.cancelTask(a.id), true),
-  operation(
-    "message",
-    "Send a Console action to Conductor within the 16 KiB RPC request limit. Answer only on explicit user direction.",
-    {
-      action: z.enum(CONSOLE_MESSAGE_ACTIONS),
-      ref: id.optional(),
-      text: text.optional(),
-      attachments: z
-        .array(z.strictObject({ mime: z.string().max(80), data_base64: z.string().max(16000) }))
-        .max(4)
-        .optional(),
-    },
-    async (s, a, env) => {
-      const result = await s.postMessage(a);
-      const send = relayPowerSend(env);
-      if (send) await reviveConductorIfDown(env.DB, send).catch(() => undefined);
-      return result;
-    },
-    true,
-  ),
-  operation("unanswer", "Undo a Console answer.", { ref: id }, (s, a) => s.unanswer(a.ref), true),
-  operation(
-    "conductor_power",
-    "Start or stop Conductor.",
-    { action: z.enum(["start", "stop"]) },
-    (s, a) => s.conductorPower(a.action),
-    true,
-  ),
   operation(
     "reminder",
     "Set a reminder to now or an ISO timestamp. Pass null to clear.",
@@ -268,10 +249,16 @@ const operations = [
     },
     true,
   ),
-  operation("organize", "Run memory organization now.", {}, (s) => s.runDreaming(), true),
+  operation(
+    "organize",
+    "Merge duplicates and list conflicting or stale memories for review. See console_memory for results. Does not start a Worker.",
+    {},
+    (s) => s.runDreaming(),
+    true,
+  ),
   operation(
     "organizer_settings",
-    "Assign the memory organizer.",
+    "Save a preferred Worker for memory review requests. Does not schedule or start work.",
     { agent_id: id.nullable(), provider_id: id.nullable(), host_id: id.nullable() },
     (s, a) => s.updateOrganizerSettings(a),
     true,
@@ -284,6 +271,13 @@ const operations = [
     true,
   ),
   operation("delete_memory", "Remove a memory.", { id }, (s, a) => s.deleteMemory(a.id), true),
+  operation(
+    "mark_memory_applied",
+    "Mark an answered memory review as handled after making the requested changes. Does not change the memory itself.",
+    { id },
+    (s, a) => s.markMemoryApplied(a.id),
+    true,
+  ),
   operation(
     "memory_instruction",
     "Request a change to a memory.",
@@ -317,12 +311,10 @@ export async function callConsoleTool(
   const op = operations.find((o) => o.name === name);
   if (!op || !principal.console_tools?.includes(name))
     throw new ApiError("forbidden", "Console operation is not permitted");
-  const send = relayPowerSend(env);
   const service = createConsoleService(env.DB, {
     runners: () => readyRunners(env),
-    waitInbox: env.CONSOLE_INBOX ? (ms) => consoleInboxClient(env).wait(ms, "view") : undefined,
+    waitInbox: env.CONSOLE_INBOX ? (ms) => consoleInboxClient(env).wait(ms) : undefined,
     notifyInbox: env.CONSOLE_INBOX ? () => consoleInboxClient(env).notify() : undefined,
-    conductorPower: send ? (action) => requestConductorPower(env.DB, action, send) : undefined,
     scheduleTaskEvent: env.scheduleTaskEvent,
   });
   return { data: await op.invoke(service, args, env) };

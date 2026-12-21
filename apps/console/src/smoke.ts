@@ -1,6 +1,6 @@
 // デプロイ直後のスモーク (本番の Console が読めるかの確かめ)。
 // 2026-11-30 に snapshot が D1 の上限で 400 になり Console が読めなくなった事故を受け、
-// snapshot 本体だけでなく、その中身 (会話・判断待ち) とタスク詳細まで 200 で読めるかを見る。
+// snapshot 本体だけでなく、その中身 (マシン・AI・稼働状況・判断待ち) とタスク詳細まで 200 で読めるかを見る。
 // fetch は差し替え可能にしてテストする (実物は tools/console-smoke が wrangler dev 経由で渡す)。
 export interface SmokeCheck {
   name: string;
@@ -63,7 +63,11 @@ export async function runConsoleSmoke(opts: {
   const snapshotUrl = `${base}/api/snapshot`;
   const { check: snapCheck, text: snapText } = await get("snapshot", "/api/snapshot");
   interface SnapshotLike {
-    conversation?: unknown;
+    hosts?: unknown;
+    agents?: unknown;
+    pools?: unknown;
+    leases?: unknown;
+    events?: unknown;
     agenda?: unknown;
     tasks?: { id?: unknown }[];
   }
@@ -75,9 +79,14 @@ export async function runConsoleSmoke(opts: {
       snap = null;
     }
   }
-  // 会話と判断待ちは snapshot の中身として届く。配列で無ければ snapshot が壊れている
+  // 初期状態でも各コレクションは空の配列で届く。
   for (const [name, key] of [
-    ["conversation (会話)", "conversation"],
+    ["hosts (マシン)", "hosts"],
+    ["agents (AI)", "agents"],
+    ["pools (利用枠)", "pools"],
+    ["leases (稼働状況)", "leases"],
+    ["events (履歴)", "events"],
+    ["tasks (タスク)", "tasks"],
     ["agenda (判断待ち)", "agenda"],
   ] as const) {
     const value = snap?.[key];
@@ -91,7 +100,9 @@ export async function runConsoleSmoke(opts: {
     });
   }
   // タスクの詳細 (1件): snapshot の先頭のタスクを開けるか
-  const taskId = snap?.tasks?.find((t) => typeof t.id === "string")?.id;
+  const taskId = Array.isArray(snap?.tasks)
+    ? snap.tasks.find((t) => typeof t?.id === "string")?.id
+    : undefined;
   if (typeof taskId === "string") {
     await get("task detail (タスク詳細)", `/api/tasks/${encodeURIComponent(taskId)}`);
   } else {
@@ -99,9 +110,9 @@ export async function runConsoleSmoke(opts: {
       name: "task detail (タスク詳細)",
       url: snapshotUrl,
       status: snapCheck.status,
-      ok: false,
-      bodyHead: snapCheck.bodyHead,
-      note: "snapshot にタスクが無いため詳細を確かめられません",
+      ok: snapCheck.ok && Array.isArray(snap?.tasks) && snap.tasks.length === 0,
+      bodyHead: "",
+      note: "タスクが空の場合は詳細検査を省略します",
     });
   }
   const failures = checks.filter((c) => !c.ok);

@@ -12,13 +12,17 @@ function fakeFetch(routes: Record<string, { status: number; body: string }>) {
 }
 
 const snapshotBody = JSON.stringify({
-  conversation: [{ id: "mac-a" }],
+  hosts: [{ id: "mac-a" }],
+  agents: [],
+  pools: [],
+  leases: [],
+  events: [],
   agenda: [{ id: "a1" }],
   tasks: [{ id: "tsk_1" }],
 });
 
 describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
-  it("snapshot・会話・判断待ち・タスク詳細が 200 なら ok", async () => {
+  it("snapshot・マシン・判断待ち・タスク詳細が 200 なら ok", async () => {
     const result = await runConsoleSmoke({
       baseUrl: BASE,
       fetchFn: fakeFetch({
@@ -29,11 +33,16 @@ describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
     expect(result.ok).toBe(true);
     expect(result.checks.map((c) => c.name)).toEqual([
       "snapshot",
-      "conversation (会話)",
+      "hosts (マシン)",
+      "agents (AI)",
+      "pools (利用枠)",
+      "leases (稼働状況)",
+      "events (履歴)",
+      "tasks (タスク)",
       "agenda (判断待ち)",
       "task detail (タスク詳細)",
     ]);
-    expect(result.checks.find((c) => c.name.startsWith("task"))?.url).toBe(
+    expect(result.checks.find((c) => c.name.startsWith("task detail"))?.url).toBe(
       `${BASE}/api/tasks/tsk_1`,
     );
   });
@@ -64,7 +73,7 @@ describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
     expect(result.failures.map((f) => f.name)).toEqual(["task detail (タスク詳細)"]);
   });
 
-  it("snapshot に会話の配列が無ければ落ちる", async () => {
+  it("snapshot にマシンの配列が無ければ落ちる", async () => {
     const result = await runConsoleSmoke({
       baseUrl: BASE,
       fetchFn: fakeFetch({
@@ -72,7 +81,20 @@ describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
       }),
     });
     expect(result.ok).toBe(false);
-    expect(result.failures.map((f) => f.name)).toContain("conversation (会話)");
+    expect(result.failures.map((f) => f.name)).toContain("hosts (マシン)");
+  });
+
+  it("新規の Hub の空の一覧は正常で、タスク詳細だけ省略する", async () => {
+    const result = await runConsoleSmoke({
+      baseUrl: BASE,
+      fetchFn: fakeFetch({
+        "/api/snapshot": {
+          status: 200,
+          body: JSON.stringify({ ...JSON.parse(snapshotBody), tasks: [] }),
+        },
+      }),
+    });
+    expect(result.ok).toBe(true);
   });
 
   it("届かなければ status 0 で落ちる", async () => {

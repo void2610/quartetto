@@ -1,7 +1,5 @@
 // デプロイ後のスモークの実行部。run.sh が立てた wrangler dev (Hub は本番に remote) へ
 // 試験用の Access 鍵で読みに行き、結果を1行ずつ出す。落ちたら exit 1。
-// 失敗の行は `SMOKE FAIL <名前>: <URL> -> <状態> <応答の先頭200字>` の形で、
-// Conductor の mod がそのまま通知へ拾えるようにする。
 import { readFileSync } from "node:fs";
 import { runConsoleSmoke, smokeFailureLine } from "../../apps/console/src/smoke.ts";
 

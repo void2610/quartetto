@@ -193,7 +193,7 @@ export function checkWorkerToolCall(
   const words = commandWords(command);
   // W-02: gh pr merge は拒否
   if (words[0] === "gh" && words[1] === "pr" && words[2] === "merge") {
-    return { action: "deny", reason: "PR のマージは Conductor と人間が行います (W-02)" };
+    return { action: "deny", reason: "PR のマージは GitHub 上で行ってください (W-02)" };
   }
   // W-05 の前提: pull --rebase の実行を控える
   if (isPullRebaseCommand(command)) state.pulledRebase = true;

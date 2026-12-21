@@ -4,7 +4,6 @@ import {
   humanDoneEventSeq,
   isHumanActionTask,
   isHumanDoneArtifact,
-  isHumanDoneText,
   isServiceOnlyUrl,
   normalizeArtifactKind,
 } from "../src/pure/deliverable.js";
@@ -149,29 +148,17 @@ describe("human_done (人の手の作業の済みの記録)", () => {
       isHumanActionTask({ waiting_on: "human", human_action: "実機で見る", why_human: "人の目" }),
     ).toBe(true);
     // 古いタスク: human_action が無く why_human だけ。済んだ後は waiting_on も移る
-    expect(isHumanActionTask({ waiting_on: "conductor", why_human: "人の目" }, true)).toBe(true);
+    expect(isHumanActionTask({ waiting_on: "worker", why_human: "人の目" }, true)).toBe(true);
     expect(isHumanActionTask({ waiting_on: "condition", why_human: "人の目" }, true)).toBe(true);
-    expect(isHumanActionTask({ waiting_on: "conductor", human_action: "実機で見る" }, true)).toBe(
+    expect(isHumanActionTask({ waiting_on: "worker", human_action: "実機で見る" }, true)).toBe(
       true,
     );
     // human だったことが無い、または理由も作業も無いものは人の手の作業ではない
-    expect(isHumanActionTask({ waiting_on: "conductor", why_human: "人の目" })).toBe(false);
+    expect(isHumanActionTask({ waiting_on: "worker", why_human: "人の目" })).toBe(false);
     expect(isHumanActionTask({ waiting_on: "human" }, true)).toBe(false);
     expect(isHumanActionTask({ waiting_on: "human", human_action: " ", why_human: "" })).toBe(
       false,
     );
     expect(isHumanActionTask(null, true)).toBe(false);
-  });
-
-  it("go の文が済んだことを言うかは1か所で判定する", () => {
-    for (const text of ["済んだ", "やった", "done", "終わりました", "完了にする", "できました"]) {
-      expect(isHumanDoneText(text)).toBe(true);
-    }
-    expect(isHumanDoneText("ログインした", "ログインした")).toBe(true);
-    for (const text of ["まだ済んでない", "やってない", "not done", "様子を見ています", ""]) {
-      expect(isHumanDoneText(text)).toBe(false);
-    }
-    expect(isHumanDoneText(null)).toBe(false);
-    expect(isHumanDoneText(undefined, "済んだ")).toBe(false);
   });
 });

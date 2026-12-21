@@ -39,7 +39,7 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(brief).toContain('"branch": "work/tsk_0123456789abcdef"');
     expect(brief).toContain("最大2回まで報告のやり直しを求められる");
     expect(brief).toContain(
-      "返事は send_message で送らず、最後の応答に書く。Conductor はセッションのログを読む",
+      "返事は send_message で送らず、最後の応答に書く。Runner がセッションのログを読む",
     );
     expect(brief).not.toContain("qt/<task_id>-<slug>");
   });
@@ -211,12 +211,6 @@ describe("agent の config の必須の鍵", () => {
     expect(workerConfigProblems("muse", { ...muse, mac_access: null })).toEqual([]);
     expect(workerConfigProblems("muse", muse)).toEqual(["config.mac_access"]);
     expect(workerConfigProblems("unknown-kind", {})).toEqual(["kind"]);
-    expect(
-      workerConfigProblems("conductor", { relay_host: "mac-a", one_lease_per_project: false }),
-    ).toEqual([]);
-    expect(workerConfigProblems("conductor", { one_lease_per_project: false })).toEqual([
-      "config.relay_host",
-    ]);
   });
 
   it("workerConfigString / workerConfigNullable は無いときに投げる", () => {
@@ -532,7 +526,7 @@ describe("qt-report (8.1)", () => {
 });
 
 import { buildDreamingProposals } from "../src/pure/dreaming.js";
-describe("dreaming の提案 (conductor-memory)", () => {
+describe("dreaming の提案", () => {
   const base = {
     scope: "global",
     kind: "fact",
@@ -573,13 +567,13 @@ describe("dreaming の提案 (conductor-memory)", () => {
     expect(conflictsOf(pairs.flat())).toHaveLength(0);
   });
   it("同じ行為の担い手が逆の組は矛盾になり、理由と出典・日付が1行で付く", () => {
-    const conflicts = conflictsOf(["マージは人間が行う", "Conductor がマージする"]);
+    const conflicts = conflictsOf(["マージは人間が行う", "Duet がマージする"]);
     expect(conflicts).toHaveLength(1);
     expect(conflicts[0]).toMatchObject({ auto: false, ids: ["mem_c0", "mem_c1"] });
     if (conflicts[0]?.type === "conflict") {
       expect(conflicts[0].reason).toContain("マージ");
       expect(conflicts[0].reason).toContain("人間");
-      expect(conflicts[0].reason).toContain("Conductor");
+      expect(conflicts[0].reason).toContain("Duet");
       expect(conflicts[0].detail).toContain(conflicts[0].reason);
       expect(conflicts[0].detail).toContain("2026-12-02");
       expect(conflicts[0].detail).toContain("human");
@@ -591,38 +585,5 @@ describe("dreaming の提案 (conductor-memory)", () => {
   it("同じ対象への反対語は矛盾になるが、対象が違えばならない", () => {
     expect(conflictsOf(["マージは自動で行う", "マージは手動で行う"])).toHaveLength(1);
     expect(conflictsOf(["マージは自動で行う", "デプロイは手動で行う"])).toHaveLength(0);
-  });
-  it("lesson は昇格候補として承認制で出る", () => {
-    const proposals = buildDreamingProposals([
-      {
-        ...base,
-        id: "mem_l",
-        kind: "lesson",
-        content: "教訓です",
-        updated_at: "2026-12-02T00:00:00Z",
-      },
-    ]);
-    expect(proposals.some((p) => p.type === "promotion_candidate" && !p.auto)).toBe(true);
-  });
-  it("昇格候補は前回の提案より後に作られた・変わった lesson だけ。前回が無ければすべて", () => {
-    const lesson = (id: string, updated_at: string) => ({
-      ...base,
-      id,
-      kind: "lesson",
-      content: `教訓${id}`,
-      created_at: "2026-11-01T00:00:00Z",
-      updated_at,
-    });
-    const mems = [
-      lesson("mem_old", "2026-12-01T00:00:00Z"),
-      lesson("mem_new", "2026-12-03T00:00:00Z"),
-    ];
-    const ids = (since?: string | null) =>
-      buildDreamingProposals(mems, { since }).flatMap((p) =>
-        p.type === "promotion_candidate" ? [p.memoryId] : [],
-      );
-    expect(ids("2026-12-02T00:00:00Z")).toEqual(["mem_new"]);
-    expect(ids(null)).toEqual(["mem_old", "mem_new"]);
-    expect(ids()).toEqual(["mem_old", "mem_new"]);
   });
 });

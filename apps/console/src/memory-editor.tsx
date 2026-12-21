@@ -140,7 +140,7 @@ export function MemoryDetail({
 }: {
   memory: ConsoleMemoryItem;
   all: readonly ConsoleMemoryItem[];
-  /** この記憶へ送り、整理役がまだ直していない指示 */
+  /** この記憶についての未処理の修正指示 */
   sent: readonly ConsoleMemoryWaitingItem[];
   projects: readonly ConsoleProjectItem[];
   onClose: () => void;
@@ -192,7 +192,6 @@ export function MemoryDetail({
           <section className="mem-detail-quote" aria-label="元の発言">
             <span className="mem-detail-cap">元の発言 · {memoryDate(memory.created_at)}</span>
             <span className="mem-detail-quote-text">「{memory.quote}」</span>
-            <a href="#/conductor">会話で開く</a>
           </section>
         ) : null}
         {old ? (

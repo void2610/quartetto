@@ -6,7 +6,7 @@ import type {
   ConsoleProjectItem,
 } from "@quartetto/core/pure/console";
 import { Menu } from "lucide-react";
-// 記憶の画面 (Memory.dc.html)。人間は記憶を書き換えず、足す・消すか、見直しに答えるか整理役に指示を出す
+// 記憶の登録、削除、見直し、修正依頼を管理する。
 import * as React from "react";
 import { showToast, useUndoableDelete } from "./context-menu.js";
 import { MemoryAddPanel, MemoryDetail } from "./memory-editor.js";
@@ -23,10 +23,11 @@ export interface MemoryViewProps {
   reviewCount: number;
   onLoad: () => Promise<ConsoleMemoryData>;
   onAnswer: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
+  onApplied?: (id: string) => Promise<void>;
   onInstruction: (memoryId: string, text: string) => Promise<void>;
   onAdd: (input: ConsoleMemoryCreate) => Promise<void>;
   onDelete: (id: string, keepalive?: boolean) => Promise<void>;
-  /** 「今すぐ整理」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
+  /** 「見直し候補を探す」: Hub の POST /v1/dreaming/run を呼ぶ。失敗したら HTTP の状態を文言にした Error を投げる */
   onDreamingRun: () => Promise<void>;
   /** 整理役の担当の保存。無ければプルダウンは出すだけ */
   onOrganizerSettingsSave?: (input: {
@@ -45,6 +46,7 @@ export function MemoryView({
   onLoad,
   onAnswer,
   onInstruction,
+  onApplied,
   onAdd,
   onDelete,
   onDreamingRun,
@@ -189,8 +191,7 @@ export function MemoryView({
         <header className="mem-head">
           <h1>記憶</h1>
           <p>
-            Conductor
-            が参照するルールや事実を管理します。矛盾や重複が見つかると、「見直し」に修正案が表示されます。
+            共有するルールや事実を管理します。矛盾や重複が見つかると、「見直し」に修正案が表示されます。
           </p>
         </header>
         {split ? null : (
@@ -238,7 +239,19 @@ export function MemoryView({
               ) : null}
               {reviewBody}
               {waiting.length > 0 ? (
-                <WaitingSection waiting={waiting} memories={memories} onOpen={setOpenId} />
+                <WaitingSection
+                  waiting={waiting}
+                  memories={memories}
+                  onOpen={setOpenId}
+                  onApplied={
+                    onApplied
+                      ? async (id) => {
+                          await onApplied(id);
+                          await reload();
+                        }
+                      : undefined
+                  }
+                />
               ) : null}
             </div>
           ) : null}

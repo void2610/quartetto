@@ -34,7 +34,6 @@ const patch = (path: string, body: unknown) =>
   req(path, { method: "PATCH", body: JSON.stringify(body) });
 
 let taskId = "";
-let requestMessage = "";
 
 async function makeAgent(id: string, opts: Record<string, unknown> = {}): Promise<void> {
   const { kind, ...rest } = opts;
@@ -106,7 +105,7 @@ async function makeTask(opts: Record<string, unknown> = {}): Promise<string> {
 }
 
 async function workerTask(title: string) {
-  return makeTask({ project_id: "demo", title, data: { human_message_id: requestMessage } });
+  return makeTask({ project_id: "demo", title });
 }
 
 async function makeLease(
@@ -153,15 +152,8 @@ beforeAll(async () => {
     paused_until: null,
     description: "subscription",
   });
-  const asked = await post("/v1/console/messages", {
-    source: "chat",
-    text: "テストをお願いします",
-  });
-  requestMessage = (asked.body as { id: string }).id;
-  await post(`/v1/console/messages/${requestMessage}/delivered`, {});
   const task = await post("/v1/tasks", {
     project_id: "demo",
-    data: { human_message_id: requestMessage },
     title: "最初のタスク",
     requires: ["unity"],
   });
@@ -634,73 +626,6 @@ describe("人間の訂正 (rule_candidate) の閉じ方", () => {
   });
 });
 
-describe("人間の発言の followup の閉じ方", () => {
-  it("発言より後の答えの返事が fix に無ければ done にできない", async () => {
-    const said = await post("/v1/console/messages", { source: "chat", text: "残りタスクは？" });
-    const conId = (said.body as { id: string }).id;
-    const utt = await post("/v1/utterances", {
-      session_id: "console",
-      text: "残りタスクは？",
-      console_message_id: conId,
-    });
-    const uttId = (utt.body as { id: string }).id;
-    const follow = await post("/v1/agenda", { kind: "followup", content: "残り", ref: uttId });
-    const id = (follow.body as { id: string }).id;
-    const ack = await post("/v1/console/replies", { text: "すぐに書きます", in_reply_to: conId });
-    const ackId = (ack.body as { id: string }).id;
-
-    expect((await patch(`/v1/agenda/${id}`, { status: "done" })).status).toBe(400);
-    expect((await patch(`/v1/agenda/${id}`, { status: "done", fix: ackId })).status).toBe(400);
-    expect(
-      (await patch(`/v1/agenda/${id}`, { status: "done", fix: "cor_ffffffffffffffff" })).status,
-    ).toBe(400);
-
-    const answer = await post("/v1/console/replies", {
-      text: "残りは 3 点です",
-      in_reply_to: conId,
-      turn_id: "turn-answer",
-    });
-    const answerId = (answer.body as { id: string }).id;
-    const res = await patch(`/v1/agenda/${id}`, { status: "done", fix: answerId });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: "done", resolution: { fix: answerId } });
-  });
-
-  it("先の一言の後の qt_console_reply に書いた答えでも閉じられる", async () => {
-    const said = await post("/v1/console/messages", { source: "chat", text: "残りは？" });
-    const conId = (said.body as { id: string }).id;
-    const utt = await post("/v1/utterances", {
-      session_id: "console",
-      text: "残りは？",
-      console_message_id: conId,
-    });
-    const uttId = (utt.body as { id: string }).id;
-    const follow = await post("/v1/agenda", { kind: "followup", content: "残り", ref: uttId });
-    const id = (follow.body as { id: string }).id;
-    const ack = await post("/v1/console/replies", { text: "すぐに書きます", in_reply_to: conId });
-    const ackId = (ack.body as { id: string }).id;
-    const again = await post("/v1/console/messages", { source: "chat", text: "「残りは？」" });
-    const answer = await post("/v1/console/replies", {
-      text: "残りは 3 点です",
-      in_reply_to: (again.body as { id: string }).id,
-    });
-    const answerId = (answer.body as { id: string }).id;
-
-    expect((await patch(`/v1/agenda/${id}`, { status: "done", fix: ackId })).status).toBe(400);
-    const res = await patch(`/v1/agenda/${id}`, { status: "done", fix: answerId });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: "done", resolution: { fix: answerId } });
-  });
-
-  it("端末の発言や ref の無い followup は今までどおり閉じられる", async () => {
-    const utt = await post("/v1/utterances", { session_id: "unknown", text: "x" });
-    const uttId = (utt.body as { id: string }).id;
-    const follow = await post("/v1/agenda", { kind: "followup", content: "x", ref: uttId });
-    const id = (follow.body as { id: string }).id;
-    expect((await patch(`/v1/agenda/${id}`, { status: "done" })).status).toBe(200);
-  });
-});
-
 describe("Lease の取得 (6.5, 6.6)", () => {
   it("同じ lease のタスクを付け替えると前の経過を引き継がず、両方のタスクの状態を更新する", async () => {
     await makeAgent("transfer", { capabilities: ["coding"] });
@@ -736,26 +661,30 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await post(`${url}/release`, {});
   });
 
-  it("起動元によらず人間の依頼・プロジェクト・終了状態を割り当て時と付け替え時に照合する", async () => {
+  it("リソースを予約または付け替えるときはプロジェクトと終了状態を照合する", async () => {
     await makeAgent("origin-worker", { capabilities: ["coding"] });
     const acquire = (task_id?: string) =>
       makeLease({ project_id: "demo", task_id, agent_id: "origin-worker" });
-    const unasked = await makeTask({ project_id: "demo", notes: "con_0000000000000000" });
-    expect((await acquire(unasked)).body).toMatchObject({ error: { code: "not_asked_by_human" } });
-    expect((await req(`/v1/tasks/${unasked}`)).body).toMatchObject({
-      worker_start: { allowed: false, code: "not_asked_by_human" },
-    });
     const cancelled = await workerTask("取り消し済み");
     await patch(`/v1/tasks/${cancelled}`, { status: "cancelled" });
-    const unclassified = await makeTask({ notes: requestMessage });
+    const unclassified = await makeTask();
     const other = await acquire();
     const id = (other.body as { id: string }).id;
-    for (const task_id of [cancelled, unclassified, unasked]) {
+    for (const task_id of [cancelled, unclassified]) {
       expect((await acquire(task_id)).status).toBe(409);
       expect((await patch(`/v1/leases/${id}`, { task_id })).status).toBe(409);
     }
-    const linked = await makeTask({ project_id: "demo", notes: `人間の依頼（${requestMessage}）` });
+    const linked = await makeTask({ project_id: "demo" });
     expect((await patch(`/v1/leases/${id}`, { task_id: linked })).status).toBe(200);
+    expect(
+      (await patch(`/v1/leases/${id}`, { external_ref_patch: { runner_request_id: "fake" } }))
+        .status,
+    ).toBe(403);
+    expect(
+      await env.DB.prepare("SELECT count(*) AS n FROM worker_starts WHERE task_id=?")
+        .bind(linked)
+        .first("n"),
+    ).toBe(0);
     expect((await post(`/v1/leases/${id}/release`, {})).status).toBe(200);
   });
 
@@ -1286,78 +1215,6 @@ describe("記憶と FTS5 (V-08)", () => {
   });
 });
 
-describe("文脈ダイジェスト (6.9)", () => {
-  it("decision が含まれる", async () => {
-    await post("/v1/memories", {
-      scope: "global",
-      kind: "decision",
-      content: "言語は TypeScript にする",
-      source: "user",
-      source_kind: "human",
-      quote: "TypeScriptで",
-    });
-    const res = await req("/v1/context?max_chars=8000");
-    const body = res.body as { text: string; truncated: boolean };
-    expect(body.text).toContain("言語は TypeScript にする");
-    expect(body.text).toContain("TypeScriptで");
-  });
-});
-
-describe("Console の発言の utterances", () => {
-  it("console_message_id 付きで入り、同じ発言の二度目は同じ id を duplicate で返す", async () => {
-    const body = {
-      session_id: "console",
-      text: "様子を見て",
-      console_message_id: "con_00000000000000aa",
-    };
-    const first = await post("/v1/utterances", body);
-    expect(first.status).toBe(201);
-    const id = (first.body as { id: string }).id;
-    const again = await post("/v1/utterances", body);
-    expect(again.status).toBe(200);
-    expect(again.body).toEqual({ id, duplicate: true });
-    const list = (await req("/v1/utterances")).body as {
-      items: { id: string; console_message_id: string | null }[];
-    };
-    expect(list.items.filter((u) => u.console_message_id === "con_00000000000000aa")).toEqual([
-      expect.objectContaining({ id }),
-    ]);
-    // 端末の発言は console_message_id 無しでいままでどおり何度でも入る
-    expect((await post("/v1/utterances", { session_id: "unknown", text: "x" })).status).toBe(201);
-    expect((await post("/v1/utterances", { session_id: "unknown", text: "x" })).status).toBe(201);
-  });
-});
-
-describe("journal の上書き", () => {
-  it("無い日は base_updated_at 無しで書け、ある日は読んだ版にだけ上書きできる", async () => {
-    const first = await put("/v1/journal/2026-01-02", { summary: "朝", refs: ["r1"] });
-    expect(first.status).toBe(200);
-    const base = (first.body as { updated_at: string }).updated_at;
-
-    const blind = await put("/v1/journal/2026-01-02", { summary: "上書き" });
-    expect(blind.status).toBe(409);
-    expect(blind.body).toMatchObject({
-      error: { code: "stale_base", details: { summary: "朝", refs: ["r1"], updated_at: base } },
-    });
-
-    const stale = await put("/v1/journal/2026-01-02", {
-      summary: "上書き",
-      base_updated_at: "2000-01-01T00:00:00.000Z",
-    });
-    expect(stale.status).toBe(409);
-    expect(stale.body).toMatchObject({ error: { details: { summary: "朝", updated_at: base } } });
-
-    const ok = await put("/v1/journal/2026-01-02", {
-      summary: "朝と昼",
-      refs: ["r1", "r2"],
-      base_updated_at: base,
-    });
-    expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ summary: "朝と昼", refs: ["r1", "r2"] });
-    expect((await req("/v1/journal/2026-01-02")).body).toMatchObject({ summary: "朝と昼" });
-  });
-});
-
 describe("検証エラー (6.8)", () => {
   it("不正な入力は 400 validation_failed", async () => {
     const res = await post("/v1/tasks", { project_id: "demo" });
@@ -1645,7 +1502,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         ["GET", "/v1/agents"],
         ["GET", "/v1/projects"],
         ["POST", "/v1/tasks", { title: "x" }],
-        ["GET", "/v1/console/conversation"],
+        ["GET", "/v1/agenda"],
         ["GET", "/v1/muse-keys"],
         ["POST", "/v1/muse-keys", { hosts: ["mac-a"] }],
         ["POST", `/v1/muse-keys/${id}/revoke`],
@@ -1720,7 +1577,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
   });
 });
 
-describe("conductor-memory の記憶スキーマ (0016)", () => {
+describe("記憶スキーマ (0016)", () => {
   it("lesson を登録でき、明示した source_kind をそのまま返す", async () => {
     const created = await post("/v1/memories", {
       scope: "global",
@@ -1794,39 +1651,10 @@ describe("conductor-memory の記憶スキーマ (0016)", () => {
   });
 });
 
-describe("conductor-memory の文脈と summary", () => {
-  it("/v1/context の索引に fact と lesson が ID・scope・出所つきで出て、未処理の依頼と直近の成果物も出る", async () => {
-    await post("/v1/memories", {
-      scope: "quartetto",
-      kind: "fact",
-      content: "索引に出る事実XYZ",
-      source: "doc:test",
-      source_kind: "system",
-    });
-    await post("/v1/memories", {
-      scope: "global",
-      kind: "lesson",
-      content: "索引に出る教訓XYZ",
-      source: "user",
-      source_kind: "human",
-    });
-    await post("/v1/agenda", { kind: "followup", content: "未処理の依頼XYZ" });
-    await put("/v1/artifacts", { kind: "doc", ref: "docs/design/xyz.md" });
-    const res = await req("/v1/context?max_chars=8000");
-    const text = (res.body as { text: string }).text;
-    expect(text).toContain("## 記憶の索引");
-    expect(text).toContain("索引に出る事実XYZ");
-    expect(text).toContain("索引に出る教訓XYZ");
-    expect(text).toContain("mem_");
-    expect(text).toContain("未処理の依頼");
-    expect(text).toContain("未処理の依頼XYZ");
-    expect(text).toContain("直近の成果物");
-    expect(text).toContain("docs/design/xyz.md");
-  });
-  it("/v1/summary に未処理の依頼と active な memory の件数が出る", async () => {
+describe("summary と成果物", () => {
+  it("/v1/summary にactive な memory の件数が出る", async () => {
     const res = await req("/v1/summary");
-    const body = res.body as { unprocessed_instructions: number; active_memories: number };
-    expect(body.unprocessed_instructions).toBeGreaterThanOrEqual(1);
+    const body = res.body as { active_memories: number };
     expect(body.active_memories).toBeGreaterThanOrEqual(1);
   });
   it("/v1/artifacts は kind と task_id で絞れる", async () => {
@@ -1857,7 +1685,7 @@ describe("conductor-memory の文脈と summary", () => {
   });
 });
 
-describe("dreaming (conductor-memory)", () => {
+describe("記憶の手動整理", () => {
   it("重複は自動で統合され、提案が artifact に登録され、2回目は走らない", async () => {
     const { runDreaming } = await import("../src/dreaming.js");
     await post("/v1/memories", {
@@ -1884,7 +1712,7 @@ describe("dreaming (conductor-memory)", () => {
     const second = await runDreaming(env, "2099-01-01");
     expect(second.already).toBe(true);
   });
-  it("提案は整理役が読む artifact に残し、昇格の候補だけを Conductor の要対応にする。矛盾は逆の組だけ", async () => {
+  it("記憶の提案は artifact に残し、矛盾は逆の組だけを検出する", async () => {
     const { runDreaming } = await import("../src/dreaming.js");
     const addMemory = async (kind: string, content: string): Promise<string> => {
       const res = await post("/v1/memories", {
@@ -1906,34 +1734,32 @@ describe("dreaming (conductor-memory)", () => {
       "Muse の作業の取り込み",
       "使用量が尽きそうなら Muse に任せる",
       "上限の手前では返事と振り分けだけ",
-      "Console はリアルタイムのチャット",
+      "Console は稼働状況を表示する",
       "Console の見た目は手本に従う",
     ]) {
       falseIds.push(await addMemory("decision", content));
     }
     const trueA = await addMemory("decision", "マージは人間が行う");
-    const trueB = await addMemory("decision", "Conductor がマージする");
-    await addMemory("lesson", "昇格候補の教訓です");
+    const trueB = await addMemory("decision", "Worker がマージする");
+    await addMemory("lesson", "教訓です");
 
+    await env.DB.prepare("UPDATE memories SET created_at = ? WHERE id = ?")
+      .bind("2020-01-01T00:00:00.000Z", trueB)
+      .run();
     const result = await runDreaming(env, "2099-01-02");
     expect(result.already).toBe(false);
 
-    // 人間へのカードは作らない。整理役が受け持つ提案は要対応にせず、昇格の候補だけを Conductor の要対応にする
+    // 検出だけで判断カードや要対応は増えない
     const agenda = await req("/v1/agenda?status=open");
     const all = (agenda.body as { items: { kind: string; ref: string | null; content: string }[] })
       .items;
     expect(all.some((i) => i.ref === "dreaming:2099-01-02")).toBe(false);
-    const items = all.filter((i) => i.ref === "promotion:2099-01-02");
-    expect(items.some((i) => i.kind === "question_to_human")).toBe(false);
-    expect(items.filter((i) => i.kind === "followup")).toHaveLength(1);
-    expect(items[0]?.content).toContain("CLAUDE.md への昇格");
-
-    // artifact は整理役待ちで、矛盾は逆の組 (マージの担い手) だけ
+    // Hub が見直し項目を直接作り、矛盾は逆の組だけに絞る。
     const list = await req("/v1/artifacts?kind=dreaming_proposal");
     const artifact = (
       list.body as { items: { ref: string; state: string; data: unknown }[] }
     ).items.find((i) => i.ref === "dreaming:2099-01-02");
-    expect(artifact?.state).toBe("needs_organizer");
+    expect(artifact?.state).toBe("done");
     const data =
       typeof artifact?.data === "string" ? JSON.parse(artifact.data) : (artifact?.data as never);
     const proposals = (data as { proposals: { type: string; ids?: string[] }[] }).proposals;
@@ -1941,33 +1767,71 @@ describe("dreaming (conductor-memory)", () => {
     expect(conflicts).toHaveLength(1);
     expect([...(conflicts[0]?.ids ?? [])].sort()).toEqual([trueA, trueB].sort());
     expect(conflicts.some((p) => (p.ids ?? []).some((id) => falseIds.includes(id)))).toBe(false);
-    expect(proposals.some((p) => p.type === "promotion_candidate")).toBe(true);
+    const svc = createConsoleService(env.DB);
+    const reviewList = async () =>
+      (await svc.memoryData()).reviews.filter((r) => r.memory_ids.includes(trueB));
+    const reviews = await reviewList();
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]).toMatchObject({ kind: "conflict", memory_ids: [trueB, trueA] });
+    expect((await svc.memoryData()).organizer).toMatchObject({
+      trigger: "now",
+      reviews: 1,
+      changed: 0,
+    });
+    await runDreaming(env, "2099-01-03");
+    expect(await reviewList()).toHaveLength(1);
+    await svc.answerMemoryReview(reviews[0]?.id ?? "", { choice: "keep" });
+    await runDreaming(env, "2099-01-04");
+    expect(await reviewList()).toHaveLength(0);
   });
-  it("POST /v1/dreaming/run はその日の分が済んでいても時刻つきの ref で洗い出し、cron の2回目は飛ばす", async () => {
-    const { handleDreamingScheduled } = await import("../src/dreaming.js");
-    const refs = async () =>
-      (
-        (await req("/v1/artifacts?kind=dreaming_proposal&limit=200")).body as {
-          items: { ref: string }[];
-        }
-      ).items.map((i) => i.ref);
-    await handleDreamingScheduled(env);
-    const daily = (await refs()).filter(
-      (r) => /^dreaming:\d{4}-\d{2}-\d{2}$/.test(r) && !r.startsWith("dreaming:2099"),
+  it("同時に届いた同一の見直しは一度だけ実行し、古い重複を候補に含めない", async () => {
+    const { runDreaming } = await import("../src/dreaming.js");
+    const svc = createConsoleService(env.DB);
+    const ids: string[] = [];
+    for (const content of ["古いテスト記録", "古いテスト記録。"]) {
+      const r = await post("/v1/memories", {
+        scope: "scan-sample",
+        kind: "fact",
+        content,
+        source: "doc:test",
+        source_kind: "system",
+      });
+      ids.push((r.body as { id: string }).id);
+      await env.DB.prepare("UPDATE memories SET updated_at=?,last_used_at=NULL WHERE id=?")
+        .bind(`2021-01-0${ids.length}T00:00:00.000Z`, ids.at(-1))
+        .run();
+    }
+    const both = await Promise.all([
+      runDreaming(env, "2099-01-05"),
+      runDreaming(env, "2099-01-05"),
+    ]);
+    expect(both.filter((x) => x.already)).toHaveLength(1);
+    const runs = await env.DB.prepare(
+      "SELECT data FROM artifacts WHERE kind='organizer_run' AND json_extract(data,'$.source')=?",
+    )
+      .bind("dreaming:2099-01-05")
+      .all<{ data: string }>();
+    expect(runs.results.map(({ data }) => JSON.parse(data))).toEqual([
+      { trigger: "now", source: "dreaming:2099-01-05", merged: 1, review_count: 1 },
+    ]);
+    const view = await svc.memoryData();
+    expect(view.organizer).toMatchObject({ trigger: "now", changed: 1, reviews: 1 });
+    const review = view.reviews.filter((r) => r.scope === "scan-sample");
+    expect(review).toHaveLength(1);
+    expect(review[0]).toMatchObject({ kind: "stale", memory_ids: [ids[1]] });
+    await svc.answerMemoryReview(review[0]?.id ?? "", { choice: "keep" });
+    await runDreaming(env, "2099-01-06");
+    expect((await svc.memoryData()).reviews.filter((r) => r.scope === "scan-sample")).toHaveLength(
+      0,
     );
-    expect(daily).toHaveLength(1);
-
+  });
+  it("POST /v1/dreaming/run は操作ごとに時刻つきの ref で見直す", async () => {
     const run = await post("/v1/dreaming/run", {});
     expect(run.status).toBe(200);
     const out = run.body as { ref: string; proposals: number; already: boolean };
     expect(out.already).toBe(false);
-    expect(out.ref).toMatch(new RegExp(`^${daily[0]}T\\d{2}:\\d{2}$`));
+    expect(out.ref).toMatch(/^dreaming:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}$/);
     expect(typeof out.proposals).toBe("number");
-    expect(await refs()).toContain(out.ref);
-
-    await handleDreamingScheduled(env);
-    expect((await refs()).filter((r) => r === daily[0])).toHaveLength(1);
-
     const latest = await req("/v1/dreaming/latest");
     expect((latest.body as { latest: { ref: string } | null }).latest?.ref).toBe(out.ref);
   });
@@ -2115,7 +1979,7 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     expect(await lastUsed()).not.toBeNull();
   });
 
-  it("自分で書くと記憶への指示は、Conductor の要対応を作らずに整理役を待つ", async () => {
+  it("自分で書くと記憶への指示は、要対応を作らずに整理役を待つ", async () => {
     const mem1 = await mem("古い決まり");
     const m2 = await mem("新しい決まり");
     const created = await post("/v1/memory-reviews", {
@@ -2302,7 +2166,7 @@ describe("記憶の見直し (docs/design/memory-review.md)", () => {
     );
     // runDreaming はその場の ref (時刻つき) で洗い出す
     const run = await svc.runDreaming();
-    expect(run.ref).toMatch(/^dreaming:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    expect(run.ref).toMatch(/^dreaming:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}$/);
   });
 });
 

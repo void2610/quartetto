@@ -2,7 +2,6 @@ import {
   type ConsoleLeaseItem,
   type ConsolePrItem,
   type ConsoleSnapshot,
-  conductorUsageLimitUntil,
   describeRecentEvent,
   filterConsoleEvents,
   leaseOwner,
@@ -28,8 +27,8 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { taskMenuItems } from "./action-menus.js";
+import type { AppProps } from "./app-props.js";
 import { type CtxMenuItem, CtxTarget, NavMoreButton, copyWithToast } from "./context-menu.js";
-import type { DecisionSession } from "./decisions.js";
 import type { PanelTab } from "./swipe.js";
 import { recentEventIconNode } from "./timeline.js";
 import {
@@ -44,7 +43,7 @@ import {
 } from "./view.js";
 import { ProjectChip, WaitingSections } from "./waiting.js";
 
-/** 作業パネルの「稼働中」の1件 (WorkPanel.dc.html) */
+/** 作業パネルの「稼働中」の1件 */
 function PanelLeaseItem({
   lease,
   snapshot,
@@ -81,7 +80,6 @@ function PanelLeaseItem({
       </div>
     </article>
   );
-  // 「…」と右クリックは同じメニュー。画面の最前面に出るので会話の欄の後ろに隠れない
   return task ? (
     <CtxTarget
       label="タスクのメニュー"
@@ -249,23 +247,19 @@ export function RightPanelContent({
   vm,
   snapshot,
   now,
-  decisionSession,
-  inSheet,
+  onAnswerQuestion,
   tab,
   onTabChange,
 }: {
   vm: ConsoleViewModel;
   snapshot: ConsoleSnapshot;
   now: Date;
-  decisionSession: DecisionSession;
-  /** FIX-61 (4): シートの中では閉じるボタンをシート側の1つだけにする */
-  inSheet?: boolean;
+  onAnswerQuestion?: AppProps["onAnswerQuestion"];
   /** タブの状態は AppView が持ち、スワイプでのタブ移動と共有する */
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
 }) {
   const setTab = onTabChange;
-  const conductor = vm.conductor;
   const running = panelRunningLeases(snapshot);
   const cards: {
     key: PanelTab;
@@ -296,60 +290,10 @@ export function RightPanelContent({
       panel: "最近の出来事",
     },
   ];
-  const status = conductor ? (
-    conductorUsageLimitUntil(conductor, now) ? (
-      <div className="panel-status is-stale conductor-usage-limit">
-        <span className="status-dot" style={{ background: "var(--amber)" }} />
-        {`使用量上限のため停止中（${formatHm(conductorUsageLimitUntil(conductor, now) as string)} まで）`}
-      </div>
-    ) : vm.conductorStale ? (
-      <div className="panel-status is-stale conductor-stale">
-        <span className="status-dot" style={{ background: "var(--red)" }} />
-        停止中
-      </div>
-    ) : conductor.state === "working" ? (
-      <div className="panel-status">
-        <span className="status-dot" style={{ background: "var(--green)" }} />
-        作業中
-        {conductor.turn_started_at ? ` · ${formatHm(conductor.turn_started_at)} から` : ""}
-      </div>
-    ) : (
-      <div className="panel-status">
-        <span className="status-dot" style={{ background: "var(--faint)" }} />
-        待機中
-        {conductor.turn_completed_at
-          ? ` · 最後の返事 ${formatHm(conductor.turn_completed_at)}`
-          : ""}
-      </div>
-    )
-  ) : (
-    <div className="panel-status">
-      <span className="status-dot" style={{ background: "var(--faint)" }} />
-      様子はまだありません
-    </div>
-  );
   const current = cards.find((c) => c.key === tab) as (typeof cards)[number];
   return (
     <>
-      <div className="panel-identity">
-        <div className="panel-avatar" aria-hidden="true">
-          <Bot size={20} />
-        </div>
-        <div className="panel-who">
-          <div className="panel-name">Conductor</div>
-          {status}
-        </div>
-        {inSheet ? null : (
-          <button
-            type="button"
-            className="icon-button panel-close"
-            data-panel-close
-            aria-label="作業パネルを閉じる"
-          >
-            <X size={18} />
-          </button>
-        )}
-      </div>
+      <h2 className="panel-heading">作業パネル</h2>
       <div className="panel-cards">
         {cards.map((c) => (
           <button
@@ -407,8 +351,7 @@ export function RightPanelContent({
               snapshot={snapshot}
               now={now}
               vm={vm}
-              session={decisionSession}
-              variant="panel"
+              onAnswerQuestion={onAnswerQuestion}
             />
           </>
         ) : tab === "running" ? (

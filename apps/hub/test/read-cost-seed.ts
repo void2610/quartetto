@@ -74,14 +74,14 @@ export async function seedRealistic(db: D1Database): Promise<void> {
   add(
     `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 4999),
        k AS (SELECT i, CASE i % 8 WHEN 0 THEN 'worker.status' WHEN 1 THEN 'worker.status'
-         WHEN 2 THEN 'lease.acquired' WHEN 3 THEN 'lease.released' WHEN 4 THEN 'conductor.wake'
-         WHEN 5 THEN 'conductor.wake' WHEN 6 THEN 'task.status' ELSE 'artifact.updated' END AS type FROM n)
+         WHEN 2 THEN 'lease.acquired' WHEN 3 THEN 'lease.released' WHEN 4 THEN 'monitor.sample'
+         WHEN 5 THEN 'monitor.sample' WHEN 6 THEN 'task.status' ELSE 'artifact.updated' END AS type FROM n)
      INSERT INTO events (task_id, lease_id, type, payload, created_at)
-     SELECT CASE WHEN type = 'conductor.wake' THEN NULL ELSE printf('t%03d', (i % 200) % 150) END,
-            CASE WHEN type = 'conductor.wake' THEN NULL ELSE printf('l%03d', i % 200) END,
+     SELECT CASE WHEN type = 'monitor.sample' THEN NULL ELSE printf('t%03d', (i % 200) % 150) END,
+            CASE WHEN type = 'monitor.sample' THEN NULL ELSE printf('l%03d', i % 200) END,
             type,
-            CASE WHEN type = 'conductor.wake'
-              THEN json_object('route', CASE WHEN i % 3 = 0 THEN 'submit' ELSE 'inbox' END)
+            CASE WHEN type = 'monitor.sample'
+              THEN json_object('n', i)
               ELSE json_object('n', i, 'state', 'working') END,
             strftime('%Y-%m-%dT%H:%M:%fZ', ?, printf('+%d minutes', i * 9))
      FROM k`,
@@ -116,36 +116,10 @@ export async function seedRealistic(db: D1Database): Promise<void> {
       at(i * 500),
     );
   }
-  // console_messages / replies 400 ずつ
-  for (let i = 0; i < 400; i++) {
-    add(
-      "INSERT INTO console_messages (id, action, ref, text, created_at, picked_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      `cm${String(i).padStart(3, "0")}`,
-      i % 10 === 0 ? "answer" : "note",
-      i % 10 === 0 ? `a${String(i % 300).padStart(3, "0")}` : null,
-      `発言 ${i}`,
-      at(i * 100),
-      i >= 398 ? null : at(i * 100 + 1),
-      i >= 398 ? null : at(i * 100 + 1),
-    );
-    add(
-      "INSERT INTO console_replies (id, turn_id, text, created_at, finalized_at) VALUES (?, ?, ?, ?, ?)",
-      `cr${String(i).padStart(3, "0")}`,
-      `turn${i}`,
-      `返事 ${i}`,
-      at(i * 100 + 2),
-      at(i * 100 + 3),
-    );
-  }
-  // console_attachments 100: 伝言・返事・判断のカードに付く
+  // console_attachments 100: 判断のカードに付く
   for (let i = 0; i < 100; i++) {
-    const kind = ["message", "reply", "agenda"][i % 3];
-    const owner =
-      kind === "message"
-        ? `cm${String(i * 4).padStart(3, "0")}`
-        : kind === "reply"
-          ? `cr${String(i * 4).padStart(3, "0")}`
-          : `a${String(200 + i).padStart(3, "0")}`;
+    const kind = "agenda";
+    const owner = `a${String(200 + i).padStart(3, "0")}`;
     add(
       "INSERT INTO console_attachments (id, message_id, mime, size, data, created_at, owner_kind, owner_id) VALUES (?, ?, 'image/png', 4, ?, ?, ?, ?)",
       `att${String(i).padStart(3, "0")}`,
@@ -186,16 +160,6 @@ export async function seedRealistic(db: D1Database): Promise<void> {
       i < 5 ? null : at(i * 900 + 10),
     );
   }
-  // utterances 2000: 4件に1件が instruction。直近の instruction の一部は agenda の ref に入る
-  add(
-    `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 1999)
-     INSERT INTO utterances (id, session_id, text, classification, created_at)
-     SELECT printf('u%04d', i), 's', '発言 ' || i,
-            CASE i % 4 WHEN 0 THEN 'instruction' WHEN 1 THEN 'other' ELSE NULL END,
-            strftime('%Y-%m-%dT%H:%M:%fZ', ?, printf('+%d seconds', i * 1410))
-     FROM n`,
-    "2026-11-01T00:00:00.000Z",
-  );
   for (let i = 0; i < 10; i++) {
     add(
       "UPDATE agenda SET ref = ? WHERE id = ?",
@@ -203,6 +167,5 @@ export async function seedRealistic(db: D1Database): Promise<void> {
       `a${String(280 + i).padStart(3, "0")}`,
     );
   }
-  add("INSERT INTO conductor_state (id, state, updated_at) VALUES ('conductor', 'idle', ?)", at(0));
   for (let i = 0; i < stmts.length; i += 500) await db.batch(stmts.slice(i, i + 500));
 }

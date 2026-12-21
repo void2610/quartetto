@@ -6,7 +6,7 @@ export interface ThreadTarget {
   validUrl: (url: unknown) => url is string;
 }
 
-// Hub・Conductor・Console が共有する宣言。実行に必要な関数は各アダプターで実装する。
+// Hub・Runner・Console が共有する宣言。実行に必要な関数は各アダプターで実装する。
 export type WorkerProfile = (
   | { session: "browser"; thread: ThreadTarget }
   | { session: "remote" | "cli"; thread?: never }
@@ -70,12 +70,10 @@ const platformHost = (platform: readonly string[]) => ({
   platform,
   repo_root: host.repo_root,
 });
-const relay = { relay_host: "string" } as const;
 const api = { api_key_file: "string", ...cli } as const;
 const commandLine = { config: cli, legacy: { ...host, ...cli }, profile: headless };
 
 export const AGENT_CATALOG = {
-  conductor: { label: "Conductor", logo: "claude", config: relay, legacy: relay },
   claude: {
     label: "Claude",
     logo: "claude",
@@ -243,7 +241,7 @@ export function publicAgentKind(kind: string): AgentKind | null {
 }
 
 // 一つの担当に複数の起動方式がある場合は、方式ごとに実行と旧形式の設定を定義する
-const { claude, conductor, ...others } = AGENT_CATALOG;
+const { claude, ...others } = AGENT_CATALOG;
 const variants = {
   "claude-local": {
     agent: "claude",
@@ -284,5 +282,5 @@ export const WORKER_PROFILES = Object.fromEntries(
   Object.entries(adapters).map(([k, v]) => [k, v.profile]),
 ) as Readonly<Record<WorkerKind, WorkerProfile>>;
 export const LEGACY_CONFIG = Object.fromEntries<RequiredKeys>(
-  Object.entries({ ...adapters, conductor }).map(([k, v]) => [k, v.legacy]),
+  Object.entries(adapters).map(([k, v]) => [k, v.legacy]),
 );

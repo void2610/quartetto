@@ -56,6 +56,7 @@ export interface ProviderShape {
 // 端末用の鍵と API キーが同じディレクトリにある環境でも、端末の権限を外部に渡さない。
 const reservedKeys = new Set<string>([
   ...CONNECTION_ROLES,
+  "request", // 旧端末の鍵ファイルを API キーとして再利用しない。
   "admin",
   "connection.json",
   "instance.json",
@@ -156,20 +157,10 @@ function relayNameOf(config: Record<string, unknown> | undefined): string | null
 
 /**
  * エージェントが組める台の id を、台の並びのまま返す。
- * Conductor は config.relay_host の台でだけ動くので、その台だけを返す
- * (relay_host は中継名なので、台の id と config.ssh_host のどちらに合ってもよい)。
- * それ以外は needs ⊆ labels の計算 (agentFitsHost) だけで決める。
  */
 export function agentFitHostIds(
   agent: { kind: string; needs: string[]; config?: Record<string, unknown> },
   hosts: readonly { id: string; labels: string[]; config?: Record<string, unknown> }[],
 ): string[] {
-  if (agent.kind === "conductor") {
-    const relayHost = agent.config?.relay_host;
-    if (typeof relayHost !== "string" || !relayHost) return [];
-    return hosts
-      .filter((h) => h.id === relayHost || relayNameOf(h.config) === relayHost)
-      .map((h) => h.id);
-  }
   return hosts.filter((h) => agentFitsHost(agent, h)).map((h) => h.id);
 }

@@ -5,7 +5,6 @@ import type {
   ConsoleApiShape,
   ConsoleMemoryCreate,
   ConsoleMemoryReviewAnswer,
-  ConsoleMessageCreate,
 } from "@quartetto/core/pure/console";
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
@@ -105,7 +104,6 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && hostMatch) {
       return Response.json(await env.HUB.host(decodeURIComponent(hostMatch[1] ?? "")));
     }
-    // CN-26: 添付の画像をバイナリで返す (会話のサムネイルと拡大表示)
     const attachmentMatch = /^\/api\/attachments\/(.+)$/.exec(url.pathname);
     if (request.method === "GET" && attachmentMatch) {
       const found = await env.HUB.attachment(decodeURIComponent(attachmentMatch[1] ?? ""));
@@ -147,18 +145,6 @@ export async function handleConsoleRequest(
         ),
       );
     }
-    // 会話を遡る: 画面の一番古い発言より前のページを引く (値の検証は Hub が行う)
-    if (request.method === "GET" && url.pathname === "/api/conversation/before") {
-      return Response.json(
-        await env.HUB.conversationBefore(
-          {
-            created_at: url.searchParams.get("created_at") ?? "",
-            id: url.searchParams.get("id") ?? "",
-          },
-          Number(url.searchParams.get("limit") ?? ""),
-        ),
-      );
-    }
     // 成果物の画面: 開いたときとタブ・絞り込み・「もっと見る」のときだけ引く (値の検証は Hub が行う)
     if (request.method === "GET" && url.pathname === "/api/artifacts") {
       const createdAt = url.searchParams.get("created_at");
@@ -171,7 +157,31 @@ export async function handleConsoleRequest(
         }),
       );
     }
-    // 控えの画面: 開いたときとタブ・「もっと見る」のときだけ引く (値の検証は Hub が行う)
+    // 表示時の更新時刻を照合してから操作する。
+    const question = /^\/api\/agenda\/([^/]+)\/answer$/.exec(url.pathname);
+    const manual = /^\/api\/tasks\/([^/]+)\/(complete-human|reopen)$/.exec(url.pathname);
+    if (request.method === "POST" && (question || manual)) {
+      if (!consoleJson(request, url)) return forbidden("Console から操作してください");
+      const { updated_at, answer } = await request.json<{
+        updated_at?: unknown;
+        answer?: unknown;
+      }>();
+      if (typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at)))
+        throw new Error("表示したときの更新時刻が必要です。");
+      if (question) {
+        if (answer !== null && (typeof answer !== "string" || !answer))
+          throw new Error("選択肢が不正です。");
+        return Response.json(
+          await env.HUB.answerQuestion(decodeURIComponent(question[1] ?? ""), updated_at, answer),
+        );
+      }
+      const id = decodeURIComponent(manual?.[1] ?? "");
+      return Response.json(
+        manual?.[2] === "reopen"
+          ? await env.HUB.reopenTask(id, updated_at)
+          : await env.HUB.completeHumanTask(id, updated_at),
+      );
+    }
     if (request.method === "POST" && url.pathname === "/api/agenda") {
       return Response.json(await env.HUB.changeAgenda(await request.json<ConsoleAgendaChange>()));
     }
@@ -191,10 +201,6 @@ export async function handleConsoleRequest(
       if (!consoleJson(request, url)) return forbidden("Console から追加指示を送信してください");
       const input = await request.json<InstructionInput>();
       return Response.json(await env.HUB.submitWorkerInstruction(input), { status: 201 });
-    }
-    if (request.method === "POST" && url.pathname === "/api/messages") {
-      const input = (await request.json()) as ConsoleMessageCreate;
-      return Response.json(await env.HUB.postMessage(input), { status: 201 });
     }
     // FIX-66: プロジェクトの並びの保存
     if (request.method === "POST" && url.pathname === "/api/projects/reorder") {
@@ -295,17 +301,6 @@ export async function handleConsoleRequest(
         }),
       );
     }
-    // CN-29: 判断の answer の取り消し
-    if (request.method === "POST" && url.pathname === "/api/unanswer") {
-      const input = (await request.json()) as { ref?: unknown };
-      if (typeof input.ref !== "string" || input.ref === "") {
-        return Response.json(
-          { error: { code: "validation_failed", message: "ref が要ります" } },
-          { status: 400 },
-        );
-      }
-      return Response.json(await env.HUB.unanswer(input.ref));
-    }
     // 記憶の画面 (docs/design/memory-review.md): 開いたときだけ引く
     if (request.method === "GET" && url.pathname === "/api/memory") {
       return Response.json(await env.HUB.memoryData());
@@ -358,17 +353,11 @@ export async function handleConsoleRequest(
         );
       }
     }
-    // 起動・終了ボタン: 頼めなかったら Hub の口と同じ 503 で返し、ボタンの下に理由を出させる
-    if (request.method === "POST" && url.pathname === "/api/conductor/power") {
-      const input = (await request.json()) as { action?: unknown };
-      if (input.action !== "start" && input.action !== "stop") {
-        return Response.json(
-          { error: { code: "validation_failed", message: "action は start か stop です" } },
-          { status: 400 },
-        );
-      }
-      const result = await env.HUB.conductorPower(input.action);
-      return Response.json(result, { status: result.ok ? 200 : 503 });
+    const appliedMatch = /^\/api\/memory-reviews\/([^/]+)\/applied$/.exec(url.pathname);
+    if (request.method === "POST" && appliedMatch) {
+      return Response.json(
+        await env.HUB.markMemoryApplied(decodeURIComponent(appliedMatch[1] ?? "")),
+      );
     }
     const reviewAnswerMatch = /^\/api\/memory-reviews\/(.+)\/answer$/.exec(url.pathname);
     if (request.method === "POST" && reviewAnswerMatch) {

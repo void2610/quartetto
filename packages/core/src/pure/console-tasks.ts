@@ -178,7 +178,7 @@ export function taskNowLine(
   const prs = openPrs.map((n) => `#${n}`).join("・");
   switch (task.status) {
     case "deploy_waiting":
-      return "本番へのデプロイ待ちです（Conductor が出します）";
+      return "本番へのデプロイ待ちです";
     case "done":
       return "完了しています";
     case "cancelled":
@@ -191,7 +191,7 @@ export function taskNowLine(
       return action ? `要対応: ${action}` : "人の返事か、外の出来事を待っています";
     }
     case "interrupted":
-      return "Worker が済まずに外れました（Conductor が次を決めます）";
+      return "Worker が作業を終える前に切断されました";
   }
   if (active.length > 1) return "複数の Worker が担当しています";
   const name = workerName ?? "Worker";

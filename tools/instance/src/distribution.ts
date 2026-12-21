@@ -27,7 +27,7 @@ async function bundle(source: string) {
 export async function buildDistribution(dir: string) {
   const [installer, runner, relay, gui] = await Promise.all([
     bundle("tools/instance/src/install-entry.ts"),
-    bundle("mods/conductor/runner/main.ts"),
+    bundle("apps/runner/runner/main.ts"),
     bundle("tools/relay-agent/src/cli.ts"),
     bundle("tools/qt-gui-run/src/cli.ts"),
   ]);

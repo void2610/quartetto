@@ -18,9 +18,8 @@ import { type Env, origin, paths, root } from "./config.js";
 
 const entry = {
   relay: "tools/relay-agent/src/cli.ts",
-  runner: "mods/conductor/runner/main.ts",
-  monitor: "mods/conductor/monitor/main.ts",
-  conductor: "tools/instance/src/session.ts",
+  runner: "apps/runner/runner/main.ts",
+  monitor: "apps/runner/monitor/main.ts",
 } satisfies Record<Service, string>;
 
 export function jobEnvironment(env: Env, host: string, distribution?: string) {

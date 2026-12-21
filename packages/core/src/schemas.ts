@@ -171,24 +171,14 @@ export const taskPatchSchema = z.object({
   pr_action: z.object({ action: z.enum(["close", "keep"]), reason: z.string().min(1) }).optional(),
 });
 
-// --- 人間の言った症状。Console の発言なら Hub が原文を写し、ほかの出どころは words と source を渡す ---
+// --- 作業のきっかけになった症状と出典 ---
 export const taskSymptomCreateSchema = z
   .object({
-    message_id: z
-      .string()
-      .regex(/^con_[0-9a-f]{16}$/)
-      .optional(),
-    words: z.string().min(1).optional(),
-    source: z.string().min(1).optional(),
+    words: z.string().trim().min(1),
+    source: z.string().trim().min(1),
     scene: z.string().min(1).optional(),
   })
-  .strict()
-  .refine((v) => (v.message_id === undefined) !== (v.words === undefined), {
-    message: "message_id か words のどちらか一方を渡す",
-  })
-  .refine((v) => v.words === undefined || v.source !== undefined, {
-    message: "words を渡すときは出どころ (source) も渡す",
-  });
+  .strict();
 
 export const taskSymptomDropSchema = z.object({ reason: z.string().min(1) }).strict();
 
@@ -243,7 +233,6 @@ export const workerBriefSchema = z
     branch: z.string().min(1).max(1024).optional(),
     work_kind: z.enum(["code", "research", "docs"]).optional(),
     model: z.string().max(200).optional(),
-    claude_reason: z.string().max(2000).optional(),
     from_lease_id: z
       .string()
       .regex(/^lse_[0-9a-f]{16}$/)
@@ -268,14 +257,6 @@ export const leaseCreateSchema = z.object({
   /** 台の決まっていないエージェント (Muse) がどの台で動くか。agent_id と一緒に渡す */
   host_id: slugSchema.optional(),
 });
-
-export const workerDispatchSchema = leaseCreateSchema
-  .extend({
-    task_id: leaseCreateSchema.shape.task_id.unwrap().unwrap(),
-    monitor_owner: z.string().trim().min(1).max(200).optional(),
-    start: workerBriefSchema,
-  })
-  .strict();
 
 export const leasePatchSchema = z.object({
   external_ref_patch: jsonObjectSchema.optional(),
@@ -341,18 +322,6 @@ export const deploymentRecordSchema = z.object({
   surface: z.enum(["hub", "console"]),
   sha: z.string().regex(/^[0-9a-f]{7,64}$/i),
   includes: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(500),
-});
-
-// --- Utterance ---
-export const utteranceCreateSchema = z.object({
-  session_id: z.string().min(1),
-  text: z.string(),
-  /** Console の発言から入れたときの元の発言 (console_messages の id) */
-  console_message_id: z.string().min(1).optional(),
-});
-
-export const utterancePatchSchema = z.object({
-  classification: z.enum(["decision", "preference", "correction", "instruction", "other"]),
 });
 
 // --- Memory ---
@@ -427,7 +396,7 @@ export const agendaCreateSchema = z
     due_at: z.string().nullable().optional(),
     /** CN-07: question_to_human の選択肢 (JSON 配列で agenda.options に保存する) */
     options: z.array(z.string().min(1)).optional(),
-    /** Conductor からの画像: 最大4枚まで (大きさは Hub が実バイトで判定する) */
+    /** 添付画像: 最大4枚まで (大きさは Hub が実バイトで判定する) */
     attachments: z.array(attachmentInputSchema).max(4).optional(),
   })
   // CN-29: question_to_human は選択肢が2〜4個要る
@@ -448,103 +417,12 @@ export const agendaCreateSchema = z
     }
   });
 
-// --- Console の伝言 (CN-06, CN-07)。検証の本体は pure/console.ts と形を揃える ---
-export const consoleMessageActionSchema = z.enum([
-  "answer",
-  "go",
-  "stop",
-  "check",
-  "retry",
-  "note",
-]);
-
-export const consoleMessageCreateSchema = z
-  .object({
-    action: consoleMessageActionSchema,
-    ref: z.string().min(1).nullable().optional(),
-    text: z.string().nullable().optional(),
-    // CN-26: 画像の添付は最大4枚まで (大きさは Hub が実バイトで判定する)
-    attachments: z.array(attachmentInputSchema).max(4).optional(),
-  })
-  .superRefine((input, ctx) => {
-    if (
-      input.action === "answer" ||
-      input.action === "go" ||
-      input.action === "stop" ||
-      input.action === "check" ||
-      input.action === "retry"
-    ) {
-      if (!input.ref) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["ref"],
-          message: "この action には ref が要る",
-        });
-      }
-    }
-    if (input.action === "answer") {
-      if (!input.text) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["text"],
-          message: "この action には text が要る",
-        });
-      }
-    }
-    // CN-26: note は画像だけでも送れる
-    if (input.action === "note" && !input.text && !(input.attachments?.length ?? 0)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["text"],
-        message: "この action には text が要る",
-      });
-    }
-  });
-
-/** CN-13: Conductor の返事。pure/console.ts の validateConsoleReplyCreate と形を揃える */
-export const consoleReplyCreateSchema = z.object({
-  text: z.string().min(1),
-  in_reply_to: z
-    .string()
-    .regex(/^con_[0-9a-f]{16}$/)
-    .nullable()
-    .optional(),
-  turn_id: z.string().min(1).nullable().optional(),
-  attachments: z.array(attachmentInputSchema).max(4).optional(),
-});
-
-/** CN-16: chat からの発言 (source: "chat")。pure の validateConsoleChatMessageCreate と揃える */
-export const consoleChatMessageCreateSchema = z.object({
-  source: z.literal("chat"),
-  text: z.string().min(1),
-  action: consoleMessageActionSchema.optional(),
-  ref: z.string().min(1).nullable().optional(),
-});
-
-/** CN-15: Conductor の様子の更新。pure の validateConductorStateUpdate と揃える */
-export const conductorStateUpdateSchema = z.object({
-  state: z.enum(["working", "idle"]),
-  session_id: z.string().min(1).nullable().optional(),
-  turn_started_at: z.string().min(1).nullable().optional(),
-  turn_completed_at: z.string().min(1).nullable().optional(),
-  heartbeat_at: z.string().min(1).nullable().optional(),
-  usage_limit_until: z.string().min(1).nullable().optional(),
-});
-
 export const agendaPatchSchema = z.object({
   status: z.enum(["open", "done", "dropped"]),
-  /** 人間の訂正 (rule_candidate) を done にするときの、仕組みの直しのコミットの URL か直すタスクの id。人間の発言の followup では、その発言への先の一言でない答えの返事の id */
+  /** 人間の訂正 (rule_candidate) を done にするときの、仕組みの直しのコミットの URL か直すタスクの id */
   fix: z.string().min(1).optional(),
   /** 人間の訂正を仕組みにせず dropped にするときの理由 */
   reason: z.string().min(1).optional(),
-});
-
-// --- Journal ---
-export const journalPutSchema = z.object({
-  summary: z.string(),
-  refs: z.array(z.string()).optional(),
-  /** 読んだときの updated_at。その日の journal が既にあるときは要る */
-  base_updated_at: z.string().optional(),
 });
 
 // --- qt-report (8.1)。pure/report.ts と同じ形を保つ (5.2) ---

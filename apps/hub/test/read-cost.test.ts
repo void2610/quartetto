@@ -133,19 +133,6 @@ describe("読み取り行数を抑えた問い合わせが、直す前と同じ�
     expect(got.length).toBeGreaterThan(0);
     expect((await req("/v1/agenda?refs=")).items).toEqual([]);
   });
-
-  it("GET /v1/utterances?since= は created_at が since 以降の発言だけを返す", async () => {
-    const since = "2026-12-03T03:00:00.000Z";
-    const got = (await req(`/v1/utterances?classification=instruction&since=${since}`)).items as {
-      id: string;
-    }[];
-    const all = (await req("/v1/utterances?classification=instruction")).items as {
-      id: string;
-      created_at: string;
-    }[];
-    expect(got.map((u) => u.id)).toEqual(all.filter((u) => u.created_at >= since).map((u) => u.id));
-    expect(got.length).toBeGreaterThan(0);
-  });
 });
 
 describe("snapshot の読み取り行数", () => {
@@ -154,33 +141,6 @@ describe("snapshot の読み取り行数", () => {
     await createConsoleService(env.DB).snapshot();
     const total = rec.records.reduce((n, r) => n + r.rowsRead, 0);
     expect(total).toBeLessThan(800);
-  });
-});
-
-describe("古い会話のページ (Console が会話を遡るときに読む)", () => {
-  it("conversationBefore は created_at の索引で範囲を引き、1ページの rows_read が limit の約2倍に収まる", async () => {
-    const head = await raw
-      .prepare("SELECT id, created_at FROM console_messages WHERE id = 'cm200'")
-      .first<{ id: string; created_at: string }>();
-    rec.reset();
-    const page = await createConsoleService(env.DB).conversationBefore(
-      { created_at: head?.created_at ?? "", id: head?.id ?? "" },
-      50,
-    );
-    expect(page.items.length).toBe(50);
-    const selects = rec.records.filter(
-      (r) => r.sql.includes("FROM console_messages") || r.sql.includes("FROM console_replies"),
-    );
-    expect(selects.length).toBe(2);
-    for (const sel of selects) {
-      // limit+1 行を索引と表から1回ずつ読む (最新の50件を引く snapshot の問い合わせも約100行)
-      expect(sel.rowsRead).toBeLessThanOrEqual(110);
-      const plan = await queryPlan(raw, sel.sql, sel.binds);
-      expect(plan).toMatch(
-        /SEARCH console_(messages|replies) USING INDEX console_(messages|replies)_created \(created_at<\?\)/,
-      );
-      expect(plan).not.toMatch(/SCAN console_/);
-    }
   });
 });
 
@@ -205,7 +165,7 @@ describe("PR の突き合わせ (reconcilePrs) の読み取り行数", () => {
   });
 });
 
-describe("最新の dreaming の提案 (整理役の見回りが2分ごとに読む)", () => {
+describe("最新の見直し候補の取得", () => {
   it("GET /v1/dreaming/latest は artifacts_kind_created で1行だけ読み、一番新しい提案を返す", async () => {
     const stmts = Array.from({ length: 60 }, (_, i) => {
       const ts = new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
@@ -227,7 +187,12 @@ describe("最新の dreaming の提案 (整理役の見回りが2分ごとに読
 });
 
 describe("Console の記憶の整理役の項目 (memoryData)", () => {
-  it("organizer_run は artifacts_kind_created で読み、その後の記憶の数は memories_status_created で数える", async () => {
+  it("organizer_run は artifacts_kind_created で読み、その後の記憶の数は memories_status_created で数える", async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(async () => {
+      await raw.prepare("DELETE FROM artifacts WHERE id = 'or_future'").run();
+    });
     // seed の記憶は 2026 年の日付なので、2099 年の整理より後に足したものは無い
     await raw
       .prepare(
@@ -255,12 +220,10 @@ describe("Console の記憶の整理役の項目 (memoryData)", () => {
     expect(plan).not.toContain("SCAN memories");
     // 数える問い合わせが1回で読む行数 (索引の範囲だけ)
     expect(count?.rowsRead ?? 99).toBeLessThanOrEqual(5);
-    // 後のテストが読む「最新の organizer_run」を変えないよう、入れた行は消して戻す
-    await raw.prepare("DELETE FROM artifacts WHERE id = 'or_future'").run();
   });
 });
 
-describe("最新の整理役の記録 (整理役が前回の時刻を読む)", () => {
+describe("最新の見直しの実行記録", () => {
   it("GET /v1/artifacts?kind=organizer_run&order=created&limit=1 は artifacts_kind_created で1行だけ読む", async () => {
     const stmts = Array.from({ length: 60 }, (_, i) => {
       const ts = new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();

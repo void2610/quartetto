@@ -686,15 +686,28 @@ it("stores and returns one private plain-text artifact only for an exact owned t
 it("leaves a pre-existing REST submission unowned by lifecycle tools even after a matching retry", async () => {
   const args = { ...target, request_id: "rest-lifecycle" };
   const brief = { ...input, ...args, kind: "codex" };
-  expect((await call("external/starts", brief, rest)).body.status).toBe("pending");
-  expect((await tool("submit_worker_start", brief)).result.structuredContent.status).toBe(
-    "pending",
-  );
+  // Rows received before authenticated MCP ownership have no principal.
+  const stamp = new Date().toISOString();
+  await env.DB.prepare(
+    "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES('client',?,?,'pending',?,?)",
+  )
+    .bind(
+      args.request_id,
+      JSON.stringify({
+        goal: brief.goal,
+        acceptance: brief.acceptance,
+        request_id: args.request_id,
+        project_id: args.project_id,
+        kind: brief.kind,
+      }),
+      stamp,
+      stamp,
+    )
+    .run();
+  expect((await tool("submit_worker_start", brief)).error?.data?.code).toBe("not_found");
   await call(`${runner}poll`, undefined, "relay");
   const key = await externalStartId("client", args.request_id);
-  expect((await call(`${runner}${key}/claim`, {}, "relay")).body.start.status).toBe("starting");
-  expect((await tool("get_worker_start", args)).result.structuredContent.worker_status).toBe(
-    "starting",
-  );
+  expect((await call(`${runner}${key}/claim`, {}, "relay")).status).toBe(404);
+  expect((await tool("get_worker_start", args)).error?.data?.code).toBe("not_found");
   expect((await tool("get_worker_run", args)).error?.data?.code).toBe("not_found");
 });

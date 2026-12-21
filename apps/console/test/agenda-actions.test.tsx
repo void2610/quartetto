@@ -10,8 +10,6 @@ const item: ConsoleAgendaListItem = {
   content: "リリースを確認",
   ref: null,
   ref_title: null,
-  ref_text: null,
-  ref_message_id: null,
   created_at: now.toISOString(),
   updated_at: now.toISOString(),
   status: "open",

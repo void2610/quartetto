@@ -1,5 +1,3 @@
-import type { MergeGrant } from "./merge-grant.js";
-
 export type GuardDecision =
   | { action: "allow" }
   | { action: "deny"; reason: string }
@@ -21,19 +19,6 @@ export interface GuardContext {
   repositories?: ReadonlyMap<string, string>;
   /** G-09・G-11: remote が運用対象でないと分かった push・デプロイ先のフォルダ (コマンドに書かれた綴りのまま) */
   nonQuartettoDirs?: ReadonlySet<string>;
-  /** G-15: Claude の契約枠の使用量の水準と、その数字 */
-  usageLevel?: "ok" | "save" | "stop";
-  usageText?: string;
-  /** G-15: Claude の契約枠を使う agent の id */
-  claudeAgentIds?: readonly string[];
-  /** G-08: 人間が「マージしろ」と言いつけた PR */
-  mergeGrant?: MergeGrant | null;
-  /** G-15: 人間が Claude の Worker を言いつけてから、この時刻 (ms) までは G-15 を通す */
-  usageGrantedUntil?: number | null;
-  /** G-08 の時刻の比べに使ういまの時刻 (ms)。省略時は Date.now() */
-  nowMs?: number;
-  /** G-20: セッションの作業コピーの root */
-  sessionRoot?: string | null;
 }
 
 export interface ToolCallLike {

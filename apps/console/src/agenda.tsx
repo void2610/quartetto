@@ -1,4 +1,4 @@
-// 確認事項の画面 (Agenda.dc.html)。判断のカード以外の確認事項を、未完了の項目と
+// 確認事項の画面。判断のカード以外の確認事項を、未完了の項目と
 // 直近7日に完了した項目に分けて出す。
 import type {
   ConsoleAgendaChange,
@@ -96,23 +96,15 @@ function dueChip(item: ConsoleAgendaListItem, now: Date): DueChip | null {
   };
 }
 
-/** 関わるものへのリンク。タスクは題、Console の発言は会話のその発言へ。引けなければ出さない */
+/** 参照タスクへのリンク。引けなければ出さない */
 function refLink(item: ConsoleAgendaListItem): { href: string; label: string } | null {
   if (item.ref?.startsWith("tsk_") && item.ref_title) {
     return { href: routeHash({ kind: "task", taskId: item.ref }), label: item.ref_title };
-  }
-  if (item.ref_message_id) {
-    return {
-      href: routeHash({ kind: "conductor", messageId: item.ref_message_id }),
-      label: "元の発言を表示",
-    };
   }
   return null;
 }
 
 function bodyText(item: ConsoleAgendaListItem): string {
-  // rule_candidate はもとの発言の原文をかぎ括弧で出す。引けなければ確認事項の本文のまま
-  if (item.kind === "rule_candidate" && item.ref_text) return `「${item.ref_text}」`;
   return item.content;
 }
 

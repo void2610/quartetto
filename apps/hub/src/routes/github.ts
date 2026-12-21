@@ -404,7 +404,7 @@ interface PrData {
   ci_observed_at?: string | null;
   /** 最後に GitHub と突き合わせた時刻 (突き合わせは古い順に数件ずつ) */
   synced_at?: string;
-  /** Hub が head のブランチから自動で結んだ task_id。Conductor が付け替えると task_id と食い違い、再び結ばない */
+  /** Hub が head のブランチから自動で結んだ task_id。利用者が付け替えると task_id と食い違い、再び結ばない */
   auto_linked_task?: string;
 }
 
@@ -436,7 +436,7 @@ async function resolveBranchLink(
   return { taskId, leaseId: (byBranch ?? results[0])?.id ?? null };
 }
 
-/** PR の artifact を作成または更新する。head のブランチが work/tsk_… ならタスクと lease に結ぶ。Conductor が付け替えたものは触らない */
+/** PR の artifact を作成または更新する。head のブランチが work/tsk_… ならタスクと lease に結ぶ。利用者が付け替えたものは触らない */
 async function upsertPrArtifact(
   env: Env,
   ref: string,
@@ -457,7 +457,7 @@ async function upsertPrArtifact(
       merged.ci_head_sha = null;
       merged.ci_observed_at = null;
     }
-    // 未結合か、Hub が結んだままのとき (Conductor が付け替えていない) だけ、いまの head のブランチで結ぶ
+    // 未結合か、Hub が結んだままのとき (利用者が付け替えていない) だけ、いまの head のブランチで結ぶ
     let taskId = existing.task_id;
     let leaseId = existing.lease_id;
     let linked = false;
@@ -925,7 +925,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           const sameHead = !eventSha || !prev.head_sha || eventSha === prev.head_sha;
           const next = sameHead || current === null ? nextPrState(current, ev) : current;
           const ci = sameHead ? (suitesCi ?? ciFromCheck(ev)) : null;
-          // 状態の更新に合わせて project_id も補う (Conductor が先に作った artifact 用)
+          // 状態の更新に合わせて project_id も補う (利用者が先に作った artifact 用)
           const exactCiHead =
             ci !== null &&
             eventSha &&
@@ -971,7 +971,7 @@ export const RECONCILE_BATCH = 5;
  * GH-07: merged・closed でない PR を、最後に確かめた時刻の古い順に数件だけ GitHub から取り直し、
  * 食い違えば書き直す (取りこぼした webhook の穴埋め)。合っている PR は synced_at だけを更新する
  */
-/** data に repo・number が無い PR (Conductor が ref だけで足したもの) は、ref の「owner/repo#番号」から読む */
+/** data に repo・number が無い PR (利用者が ref だけで足したもの) は、ref の「owner/repo#番号」から読む */
 export function prKeyOf(
   ref: string,
   data: Partial<PrData>,

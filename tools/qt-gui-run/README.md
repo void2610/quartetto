@@ -20,7 +20,7 @@ qt-gui-run [--label <label>] [--workdir <dir>] [--stdout <path>]
 - 終わったら LaunchAgent を外し (bootout)、plist を消す。結果のファイルは残す
 - 同じラベルの plist が残っている場合は二重に起動しない
 - `--keep` は登録と起動だけを行う (待ちも後片付けもしない)。
-  claude-local の常駐ホストのように、起動した側が終了まで責任を持つ場合に使う
+  長時間動くジョブなど、起動した側が終了まで責任を持つ場合に使う
 
 例:
 

@@ -61,9 +61,7 @@ export function AgendaActions({
   const remind = (at: string) =>
     run(
       { ...version, action: "remind", at },
-      at === "now"
-        ? "次の定期確認で Conductor に通知します"
-        : `${formatJst(at)} にリマインドを設定しました`,
+      at === "now" ? "期限を現在時刻に変更しました" : `${formatJst(at)} にリマインドを設定しました`,
     );
   const schedule = () => {
     const at = Date.parse(`${date}:00+09:00`);
@@ -114,9 +112,9 @@ export function AgendaActions({
               <div className="agenda-options">
                 <div className="agenda-action-title">
                   <Bell size={15} />
-                  Conductor にリマインド
+                  リマインドの設定
                 </div>
-                <p>指定時刻を過ぎた後の定期確認で通知します。</p>
+                <p>指定時刻を過ぎると期限切れの一覧に表示されます。</p>
                 <div className="agenda-buttons">
                   <button
                     type="button"

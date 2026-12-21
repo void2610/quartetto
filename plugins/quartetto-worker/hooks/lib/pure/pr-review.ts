@@ -1,4 +1,4 @@
-// 作業パネルのレビュー待ちの行の状態。PR の state と、webhook で覚えた CI・下書きから決める (docs/design/console/PanelStatusIcons.dc.html)
+// 作業パネルのレビュー待ちの行の状態。PR の state と、webhook で覚えた CI・下書きから決める
 
 export type PrReviewStatus = "ok" | "running" | "changes" | "fail" | "draft" | "none";
 

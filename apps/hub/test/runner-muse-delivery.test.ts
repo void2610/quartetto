@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { call, fakeMuse, input, withRunner } from "./runner-fixture.js";
 
 it("Muse の一時受付を配送済みにせず、同じ指示を自動で送り直さない", async () => {
-  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
     faults.muse = true;
     const original = `        with (home/"received").open("x") as output:
             output.write(args[4])
@@ -15,18 +15,17 @@ it("Muse の一時受付を配送済みにせず、同じ指示を自動で送�
       fakeMuse.replace(original, `        print('{"ok":true,"queued":true}')`),
       { mode: 0o700 },
     );
-    const start = await conductor("start", {
+    const start = await launch({
       project_id: "quartetto",
-      agent_id: "muse",
+      kind: "muse",
       host_id: "mac-a",
       goal: "追加指示を待つ",
       acceptance: ["結果を返す"],
     });
-    const lease_id = start.lease.id;
-    const path = `starts/${start.request_id}`;
-    await poll();
+    const lease_id = start.lease_id;
+    const path = `starts/${start.key}`;
     expect((await call(path)).body).toMatchObject({ lease_id, status: "running" });
-    await conductor("send", { lease_id, text: "続けてください" }, "unconfirmed-muse");
+    await start.send("続けてください", "unconfirmed-muse");
     await poll();
     await poll();
 
@@ -44,7 +43,7 @@ it("Muse の一時受付を配送済みにせず、同じ指示を自動で送�
     const operations = (await readFile(join(home, "operations"), "utf8")).trim().split("\n");
     expect(operations.filter((name) => name === "submit")).toHaveLength(1);
     expect(operations.filter((name) => name === "reply")).toHaveLength(1);
-    await conductor("cancel", { lease_id });
+    await start.control("cancel");
     await poll();
     await writeFile(join(home, "stopped"), "");
     await poll();
@@ -53,28 +52,27 @@ it("Muse の一時受付を配送済みにせず、同じ指示を自動で送�
 }, 30_000);
 
 it("旧qt-museが返す確認済み応答を受理し、Hub応答を失っても一度だけ配送する", async () => {
-  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
     faults.muse = true;
     faults.loseDelivery = true;
     // 旧qt-museが保存を確認済みの場合は {ok:true} のみ返す。
     await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
-    const start = await conductor("start", {
+    const start = await launch({
       project_id: "quartetto",
-      agent_id: "muse",
+      kind: "muse",
       host_id: "mac-a",
       goal: "旧クライアントの応答を確認",
       acceptance: ["同じ会話が終わる"],
     });
-    const lease_id = start.lease.id;
+    const lease_id = start.lease_id;
     const text = "確認された指示";
-    await poll();
-    await conductor("send", { lease_id, text }, "legacy-confirmed-muse");
+    await start.send(text, "legacy-confirmed-muse");
     await poll();
     expect(faults.loseDelivery).toBe(false);
     const delivered = await call(`leases/${lease_id}/instructions`);
     expect(delivered.body.items).toEqual([expect.objectContaining({ state: "delivered" })]);
     await poll();
-    const terminal = await call(`starts/${start.request_id}`);
+    const terminal = await call(`starts/${start.key}`);
     expect(terminal.body).toMatchObject({
       lease_id,
       status: "finished",
@@ -89,7 +87,7 @@ it("旧qt-museが返す確認済み応答を受理し、Hub応答を失っても
 
 for (const action of ["interrupt", "cancel"] as const) {
   it(`Muse の ${action} は未クリックを再確認し、押せた後は停止を待つ`, async () => {
-    await withRunner(input, async ({ home, conductor, poll, faults }) => {
+    await withRunner(input, async ({ home, launch, poll, faults }) => {
       faults.muse = true;
       const original = `    elif name=="cancel":
         print('{"ok":true}')`;
@@ -118,16 +116,15 @@ ${stoppedMarker}`,
             print('{"ok":true,"clicked":false}')`,
         );
       await writeFile(join(home, ".local/bin/qt-muse"), fake, { mode: 0o700 });
-      const start = await conductor("start", {
+      const start = await launch({
         project_id: "quartetto",
-        agent_id: "muse",
+        kind: "muse",
         host_id: "mac-a",
         goal: "停止ボタンの再確認",
         acceptance: ["結果を返す"],
       });
-      const lease_id = start.lease.id;
-      const path = `starts/${start.request_id}`;
-      await poll();
+      const lease_id = start.lease_id;
+      const path = `starts/${start.key}`;
       const running = (await call(path)).body;
       expect(running.status).toBe("running");
       expect((await call(`${path}/control`, { lease_id, action })).status).toBe(200);
@@ -162,7 +159,7 @@ ${stoppedMarker}`,
       if (action === "interrupt") {
         expect((await call(path)).body).toMatchObject({ result: { interrupted: true } });
         expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
-        await conductor("cancel", { lease_id });
+        await start.control("cancel");
         await poll();
         await poll();
       } else {
@@ -177,7 +174,7 @@ ${stoppedMarker}`,
 }
 
 it("Muse の停止操作の応答が失われても、停止を二重送信しない", async () => {
-  await withRunner(input, async ({ home, conductor, poll, faults }) => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
     faults.muse = true;
     const original = `    elif name=="cancel":
         print('{"ok":true}')`;
@@ -191,16 +188,15 @@ it("Muse の停止操作の応答が失われても、停止を二重送信し�
       ),
       { mode: 0o700 },
     );
-    const start = await conductor("start", {
+    const start = await launch({
       project_id: "quartetto",
-      agent_id: "muse",
+      kind: "muse",
       host_id: "mac-a",
       goal: "停止の結果が返らない試験",
       acceptance: ["結果を返す"],
     });
-    await poll();
-    const lease_id = start.lease.id;
-    const path = `starts/${start.request_id}`;
+    const lease_id = start.lease_id;
+    const path = `starts/${start.key}`;
     expect((await call(`${path}/control`, { lease_id, action: "interrupt" })).status).toBe(200);
     await poll();
     await poll();

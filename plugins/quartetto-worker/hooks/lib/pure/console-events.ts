@@ -165,26 +165,34 @@ export function describeRecentEvent(
       desc: from ? `${taskStatusLabel(from)} → ${label}` : null,
     };
   }
-  if (ev.type === "lease.watch") {
-    // mod の見張りが Worker の止まりに取った手。detail は動かなかった長さや届かなかった理由
-    const look: Record<string, [RecentEventTone, RecentEventIcon, string]> = {
-      nudge: ["amber", "send", "進捗報告を依頼"],
-      nudge_failed: ["red", "x", "進捗報告の依頼に失敗"],
-      wake: ["amber", "info", "監視プロセスが Conductor を起動"],
-      ask_deliverable: ["amber", "send", "成果物の URL をリクエスト"],
-    };
-    const [tone, icon, label] = look[payloadString(ev.payload, "action") ?? ""] ?? [
-      "gray",
-      "info",
-      "監視イベント",
-    ];
+  if (ev.type === "start.external") {
+    const accepted = ev.payload.status === "accepted";
     return {
       ...base,
-      tone,
-      icon,
-      title: opts.withinTask ? label : `${taskName}${label}`,
-      desc: payloadString(ev.payload, "detail") ?? where,
+      tone: accepted ? "blue" : "red",
+      icon: accepted ? "start" : "x",
+      title: accepted ? "起動依頼を受け付けました" : "起動依頼を受け付けられませんでした",
+      desc: accepted
+        ? opts.withinTask
+          ? null
+          : (task?.title ?? null)
+        : payloadString(ev.payload, "reason"),
     };
+  }
+  const taskActions: Record<string, [RecentEventTone, RecentEventIcon, string]> = {
+    "task.human_request": ["amber", "input", "確認を依頼しました"],
+    "task.human_answered": ["green", "check", "確認が終わりました"],
+    "task.reopened": ["blue", "start", "タスクを再開しました"],
+    "task.cancelled": ["gray", "x", "タスクを取り消しました"],
+    "task.accepted": ["green", "check", "検収が完了しました"],
+    "task.symptom_added": ["amber", "input", "検収項目を追加しました"],
+    "task.symptom_dropped": ["gray", "info", "検収項目を取り消しました"],
+    "task.acceptance_failed": ["red", "x", "検収項目が残っています"],
+    "deploy.satisfied": ["green", "check", "配信を確認しました"],
+  };
+  if (Object.hasOwn(taskActions, ev.type)) {
+    const [tone, icon, title] = taskActions[ev.type] ?? ["gray", "info", "更新しました"];
+    return { ...base, tone, icon, title, desc: opts.withinTask ? null : (task?.title ?? null) };
   }
   if (ev.type === "lease.acquired") {
     return {
@@ -310,16 +318,6 @@ export function describeRecentEvent(
       icon: "pr",
       title: ref ? `成果物 ${ref} 更新` : "成果物 更新",
       desc: kind ?? null,
-    };
-  }
-  if (ev.type === "console.delivery_failed") {
-    const attempts = ev.payload.attempts;
-    return {
-      ...base,
-      tone: "red",
-      icon: "send",
-      title: "配信失敗",
-      desc: typeof attempts === "number" ? `${attempts}回試行` : null,
     };
   }
   if (ev.type === "hub.deployed") {

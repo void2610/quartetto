@@ -3,62 +3,39 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { taskQueries } from "../src/console-tasks.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { call, env, fakeMuse, input, runner, withRunner } from "./runner-fixture.js";
 
-it("登録用の鍵と他ホストには起動権を渡さない", async () => {
+it("MCP の起動権限は旧 HTTP 経路や別ホストに渡らない", async () => {
   expect((await call("leases", undefined, "dot")).status).toBe(401);
   expect((await call(`${runner}poll`, undefined, "dot")).status).toBe(401);
   expect((await call(`${runner}poll`, undefined, "other")).status).toBe(403);
   expect((await call("runner/other/poll")).status).toBe(403);
-  expect((await call("starts", { ...input, project_id: "game" }, "dot")).status).toBe(400);
-  expect((await call("starts", { ...input, agent_id: "claude" }, "dot")).status).toBe(400);
-  for (const kind of ["claude-cli", "claude-cloud", "claude-local", "../codex", "constructor"])
-    expect((await call("starts", { ...input, kind }, "dot")).status).toBe(400);
-  expect(
-    (await call("starts", { ...input, kind: "codex", provider_id: "provider-a" }, "dot")).status,
-  ).toBe(400);
+  for (const path of ["starts", "starts/dispatch", "external/starts"]) {
+    expect((await call(path, input)).status).toBe(404);
+    expect((await call(path, input, "dot")).status).toBe(401);
+  }
+  expect((await call("connections/invite", { role: "request", device: "dot-a" })).status).toBe(400);
 });
-it("依頼用の鍵には自分が登録した依頼だけを見せ、同じ ID の再送も受けない", async () => {
-  const key = async (device: string) => {
-    const invite = await call("connections/invite", { role: "request", device });
-    return (await call("connections/redeem", {}, invite.body.invitation)).body.token as string;
-  };
-  const [mine, other] = [await key("dot-a"), await key("dot-b")];
-  const own = { ...input, request_id: "scoped", goal: "鍵ごとの照会" };
-  const created = await call("starts", own, mine);
-  expect(created.status).toBe(200);
-  expect(created.body).not.toHaveProperty("requester");
-  expect((await call("starts/scoped", undefined, mine)).status).toBe(200);
-  expect((await call("starts/scoped", undefined, other)).status).toBe(404);
-  expect((await call("starts/scoped", undefined, "dot")).status).toBe(404);
-  expect((await call("starts", own, other)).status).toBe(409);
-  expect((await call("starts", own, mine)).body.task_id).toBe(created.body.task_id);
-  expect((await call("starts/scoped")).status).toBe(200);
-  // 後のテストの取得に混ざらないよう、取得される前に閉じる
-  await env.DB.prepare(
-    "UPDATE worker_starts SET status='failed',reason='test' WHERE request_id='scoped'",
-  ).run();
-});
+
 it("再送と同時取得を一度に限り、不明な起動は保留し、確定した失敗だけを回収する", async () => {
   const ordinary = await call("tasks", { project_id: "quartetto", title: "通常の依頼" });
   expect(ordinary.status).toBe(201);
-  const [a, b] = await Promise.all([call("starts", input, "dot"), call("starts", input, "dot")]);
-  expect(a.status).toBe(200);
-  expect(b.body.task_id).toBe(a.body.task_id);
+  const [a, b] = await Promise.all([startOnMcp(env, input), startOnMcp(env, input)]);
+  expect(b.task_id).toBe(a.task_id);
   expect(await env.DB.prepare("SELECT count(*) n FROM tasks WHERE title='確認'").first("n")).toBe(
     1,
   );
-  expect((await call("starts", { ...input, goal: "別件" }, "dot")).status).toBe(409);
-  expect((await call(`${runner}poll`, undefined, "relay")).body.queued).toEqual(["example"]);
+  expect((await call(`${runner}poll`, undefined, "relay")).body.queued).toEqual([a.key]);
   const manual = { project_id: "quartetto", agent_id: "codex", host_id: "mac-a" };
-  expect((await call("leases", { ...manual, task_id: a.body.task_id })).status).toBe(409);
+  expect((await call("leases", { ...manual, task_id: a.task_id })).status).toBe(409);
   const busy = await call("leases", { ...manual, task_id: ordinary.body.id });
   expect(busy.status).toBe(201);
-  const claim = () => call(`${runner}example/claim`, {}, "relay");
+  const claim = () => call(`${runner}${a.key}/claim`, {}, "relay");
   expect((await claim()).body.start).toBeNull();
-  const read = async () => (await call("starts/example", undefined, "dot")).body;
+  const read = async () => (await call(`starts/${a.key}`)).body;
   expect((await read()).reason).toBe("project_busy");
-  const detail = () => taskQueries(env.DB).task(a.body.task_id);
+  const detail = () => taskQueries(env.DB).task(a.task_id);
   expect((await detail()).start).toEqual({
     status: "queued",
     kind: "codex",
@@ -76,27 +53,25 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
     { id: lease_id, project_id: "quartetto" },
   ]);
   const route = `leases/${lease_id}/instructions`;
-  const owner = { task_id: a.body.task_id, runner_request_id: "example" };
+  const owner = { task_id: a.task_id, runner_request_id: a.key };
   const extra = {
-    task_id: a.body.task_id,
+    task_id: a.task_id,
     request_id: "acceptance",
     text: "テストを足してください",
   };
   expect((await call(route, extra, key)).status).toBe(403);
   expect((await call(route, extra)).body.state).toBe("queued");
-  expect((await call(`${route}/claim`, { task_id: a.body.task_id, turn_ended: true })).status).toBe(
-    409,
-  );
+  expect((await call(`${route}/claim`, { task_id: a.task_id, turn_ended: true })).status).toBe(409);
   expect((await call(`${route}/claim`, { ...owner, turn_ended: true }, "other")).status).toBe(403);
   expect(
     (
       await call(
-        `${runner}example/report`,
+        `${runner}${a.key}/report`,
         {
           lease_id,
           version,
           status: "finished",
-          result: { lease_id, task_id: a.body.task_id, status: "done" },
+          result: { lease_id, task_id: a.task_id, status: "done" },
         },
         key,
       )
@@ -119,22 +94,22 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
     options: ["確認済み", "対象外"],
   };
   expect((await call("agenda", { ...question, ref: ordinary.body.id }, key)).status).toBe(403);
-  expect((await call("agenda", { ...question, ref: a.body.task_id }, key)).status).toBe(201);
+  expect((await call("agenda", { ...question, ref: a.task_id }, key)).status).toBe(201);
   const artifact = { kind: "url", ref: "https://example.org/check" };
   expect(
     (await call("artifacts", { ...artifact, task_id: ordinary.body.id }, "hub", "PUT")).status,
   ).toBe(200);
-  const owned = { ...artifact, lease_id, task_id: a.body.task_id };
+  const owned = { ...artifact, lease_id, task_id: a.task_id };
   expect((await call("artifacts", owned, key, "PUT")).status).toBe(403);
   expect(
     (await call("artifacts", { ...owned, ref: "https://example.org/new" }, key, "PUT")).status,
   ).toBe(200);
   expect((await call(`leases/${lease_id}/release`, {})).status).toBe(403);
   const report = (status: string, v = version) =>
-    call(`${runner}example/report`, { lease_id, status, reason: "確認", version: v });
+    call(`${runner}${a.key}/report`, { lease_id, status, reason: "確認", version: v });
   expect(
     (
-      await call(`${runner}example/report`, {
+      await call(`${runner}${a.key}/report`, {
         lease_id,
         version,
         status: "finished",
@@ -146,7 +121,7 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await detail()).start).toBeUndefined();
   expect((await detail()).leases[0]?.latest_worker_status).toBe("held");
   for (const [i, state] of ["usage_limited", "needs_input"].entries()) {
-    const res = await call(`${runner}example/report`, {
+    const res = await call(`${runner}${a.key}/report`, {
       lease_id,
       version: version + i + 1,
       status: "held",
@@ -168,7 +143,7 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
     reason: "failed",
   });
   expect((await call(`leases/${lease_id}`)).body.status).toBe("released");
-  expect((await call("starts", input, "dot")).body.status).toBe("failed");
+  expect((await read()).status).toBe("failed");
   expect((await claim()).body.start).toBeNull();
 });
 
@@ -200,7 +175,8 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
 `,
         { mode: 0o700 },
       );
-      expect((await submit()).task_id).toBe((await submit()).task_id);
+      const first = await submit();
+      expect(first.task_id).toBe((await submit()).task_id);
       await poll(true);
       const claimed = await status();
       expect(claimed.status).toBe("starting");
@@ -220,7 +196,7 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
       await poll();
       expect(await status()).toMatchObject({
         status: "running",
-        external_ref: { runner_request_id: "cli" },
+        external_ref: { runner_request_id: first.key },
       });
       const progress = await status();
       expect(progress).toMatchObject({
@@ -253,13 +229,13 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
       expect((await call(route, { ...message, request_id: "closed" })).status).toBe(409);
       expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
       expect((await call(`leases/${claimed.lease_id}`)).body.status).toBe("released");
-      await call("starts", { ...input, request_id: "before-start" }, "dot");
+      const early = await startOnMcp(env, { ...input, request_id: "before-start" });
       faults.interruptAt = "failed";
       faults.failContext = true;
       await poll(true);
-      expect((await call("starts/before-start", undefined, "dot")).body.status).toBe("starting");
+      expect((await call(`starts/${early.key}`)).body.status).toBe("starting");
       await poll();
-      const before = (await call("starts/before-start", undefined, "dot")).body;
+      const before = (await call(`starts/${early.key}`)).body;
       expect(before).toMatchObject({
         status: "failed",
         reason: expect.stringContaining("起動前の照会を中断"),
@@ -267,10 +243,10 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
       expect((await call(`leases/${before.lease_id}`)).body.status).toBe("released");
       expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
       await rm(join(home, ".local/bin/qt-test-codex"));
-      await call("starts", { ...input, request_id: "missing" }, "dot");
+      const missing = await startOnMcp(env, { ...input, request_id: "missing" });
       await poll();
       await poll();
-      const failed = (await call("starts/missing", undefined, "dot")).body;
+      const failed = (await call(`starts/${missing.key}`)).body;
       expect(failed).toMatchObject({
         status: "failed",
         result: { exit_code: 127, cleanup: expect.any(Array) },
@@ -291,13 +267,13 @@ it("取得を受理した直後に Runner が止まり起動の記録が無け�
           mode: 0o700,
         },
       );
-      await submit();
+      const lost = await submit();
       faults.killAfterClaim = true;
       await poll(true);
-      const claimed = (await call("starts/lost-claim")).body;
+      const claimed = (await call(`starts/${lost.key}`)).body;
       expect(claimed.status).toBe("starting");
       await poll();
-      const after = (await call("starts/lost-claim")).body;
+      const after = (await call(`starts/${lost.key}`)).body;
       expect(after).toMatchObject({
         status: "failed",
         reason: expect.stringContaining("launch_not_recorded"),
@@ -312,20 +288,13 @@ it("取得を受理した直後に Runner が止まり起動の記録が無け�
 it.each(["claude-api", "antigravity", "claude"])(
   "%s を扱える Runner にだけ割り当て、選んだ提供先だけを照会できる",
   async (kind) => {
-    const request_id = `run-${kind}`;
     const provider_id = kind === "claude-api" ? "provider-b" : undefined;
-    const result = await call(
-      "starts",
-      {
-        ...input,
-        request_id,
-        kind,
-        provider_id,
-        claude_reason: kind === "claude" ? "共有契約での動作確認" : undefined,
-      },
-      "dot",
-    );
-    expect(result.status).toBe(200);
+    const { key: request_id } = await startOnMcp(env, {
+      ...input,
+      request_id: `run-${kind}`,
+      kind,
+      provider_id,
+    });
     const ticket = await call("connections/invite", { role: "runner", device: "mac-a" });
     const token = (await call("connections/redeem", {}, ticket.body.invitation)).body.token;
     const path = `${runner}${request_id}`;
@@ -375,7 +344,6 @@ it.each(["claude-api", "claude"])(
         request_id: `live-${kind}`,
         kind,
         provider_id: api ? "provider-b" : undefined,
-        claude_reason: kind === "claude" ? "共有契約での動作確認" : undefined,
       },
       async ({ home, submit, status, poll, faults }) => {
         const repo = join(home, "src/quartetto");
@@ -431,7 +399,7 @@ emit(type="result",subtype="success",result="qt-report\n"+json.dumps(report)+"\n
 `,
           { mode: 0o700 },
         );
-        const { task_id } = await submit();
+        const { task_id, key } = await submit();
         await poll(true);
         const started = await status();
         expect(started.status, started.reason ?? "").toBe("starting");
@@ -468,7 +436,7 @@ it("起動報告の前に Runner が止まっても Muse の会話を復旧し�
     { ...input, request_id: "muse-live", kind: "muse" },
     async ({ home, submit, status, poll, faults }) => {
       await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
-      const { task_id } = await submit();
+      const { task_id, key } = await submit();
       await poll();
       expect((await status()).status).toBe("queued");
       faults.muse = true;
@@ -482,7 +450,7 @@ it("起動報告の前に Runner が止まっても Muse の会話を復旧し�
         status: "running",
         external_ref: { task_url: url, muse_control_host: "mac-a" },
       });
-      const report = `${runner}muse-live/report`;
+      const report = `${runner}${key}/report`;
       for (const ref of [
         { task_url: "https://muse.ai/", muse_control_host: "mac-a" },
         { task_url: "https://muse.ai/thread/other", muse_control_host: "mac-a" },
@@ -534,7 +502,7 @@ it.each(["task", "lease"])(
       async ({ home, submit, status, poll, faults }) => {
         await writeFile(join(home, ".local/bin/qt-muse"), fakeMuse, { mode: 0o700 });
         faults.muse = true;
-        const { task_id } = await submit();
+        const { task_id, key } = await submit();
         await poll();
         const { lease_id } = await status();
         if (scope === "task") {
@@ -543,8 +511,7 @@ it.each(["task", "lease"])(
           ).toMatchObject({ status: "cancelled" });
         } else {
           expect(
-            (await call(`starts/cancel-muse-${scope}/control`, { lease_id, action: "cancel" }))
-              .body,
+            (await call(`starts/${key}/control`, { lease_id, action: "cancel" })).body,
           ).toMatchObject({ control: "cancel" });
         }
         await poll();

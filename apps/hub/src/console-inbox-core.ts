@@ -1,7 +1,4 @@
-// Conductor は長命の WebSocket 1 本で待ち受ける。DO は Hibernation で受け、
-// 待ち受けの間は起こさない。Console の画面の短い待ちだけは Worker が DO への
-// WebSocket で張り、知らせか時間切れで閉じる (waitOnSocket)。
-
+// ダッシュボードと MCP が同じリソース更新を待つ。接続は通知か時間切れで閉じる。
 export const NOTIFY_MESSAGE = "notify";
 /** 生存確認。DO の自動応答で pong を返し、ping では DO を起こさない */
 export const PING_MESSAGE = "ping";
@@ -34,7 +31,6 @@ export function notifySockets(sockets: readonly NotifySocket[]): number {
 
 /**
  * 知らせが来るまで最大 timeoutMs 待つ。届けば true、時間切れか切れたら false。最後に接続を閉じる。
- * Console の画面の短い待ち用で、Conductor の長命の接続はこれを使わない
  */
 export function waitOnSocket(ws: WaitSocket, timeoutMs: number): Promise<boolean> {
   return new Promise<boolean>((resolve) => {

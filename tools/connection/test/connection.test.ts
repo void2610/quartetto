@@ -51,20 +51,20 @@ it("端末の移行では接続先だけを渡し、古いホスト名や鍵の�
   const a = home();
   const b = home();
   run(a, ["init", hub_url, "mac-a"]);
-  expect(run(a, ["put", "request"], secret)).not.toContain(secret);
+  expect(run(a, ["put", "runner"], secret)).not.toContain(secret);
   run(a, ["link", "hub", "/run/secrets/sops"]);
-  const file = connection("request", a).tokenFile ?? "";
+  const file = connection("runner", a).tokenFile ?? "";
   expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(connection("request", a).token()).toBe(secret);
+  expect(connection("runner", a).token()).toBe(secret);
   const printed = run(a, ["export"]);
   expect(JSON.parse(printed)).toEqual({ hub_url });
   expect(readFileSync(profilePath(a) ?? "", "utf8")).not.toContain(secret);
   run(b, ["import", "mac-b"], printed);
   expect(readProfile(b)).toEqual({ hub_url, host: "mac-b" });
-  expect(() => connection("request", b).token()).toThrow("QT_REQUEST_TOKEN_FILE");
+  expect(() => connection("runner", b).token()).toThrow("QT_RUNNER_TOKEN_FILE");
   expect(() => run(a, ["init", "https://other.test"])).toThrow();
-  expect(() => run(a, ["put", "request"], "other")).toThrow();
-  expect(connection("request", a).token()).toBe(secret);
+  expect(() => run(a, ["put", "runner"], "other")).toThrow();
+  expect(connection("runner", a).token()).toBe(secret);
 });
 
 it("鍵を更新すると同じ接続が次のリクエストで読み直す。異なる用途には流用しない", () => {
@@ -76,8 +76,8 @@ it("鍵を更新すると同じ接続が次のリクエストで読み直す。�
   installKey(env, "relay", "second", "replace");
   expect(config.token()).toBe("second");
   expect(() => connection("runner", env).token()).toThrow("QT_RUNNER_TOKEN_FILE");
-  expect(() => connection("request", { ...env, HUB_TOKEN: secret }).token()).toThrow(
-    "QT_REQUEST_TOKEN_FILE",
+  expect(() => connection("runner", { ...env, HUB_TOKEN: secret }).token()).toThrow(
+    "QT_RUNNER_TOKEN_FILE",
   );
   expect(() => connection("hub", env).token()).toThrow("QT_HUB_TOKEN_FILE");
 });
@@ -138,10 +138,10 @@ it("設定や鍵が壊れても平文を診断に含めない", () => {
 
 it("接続設定と鍵の相対パスは作業ディレクトリに依存しない", () => {
   const env = { ...home(), QT_CONNECTION_FILE: "~/settings/hub.json" };
-  const data = { hub_url, token_files: { hub: "~/keys/hub", request: "keys/request" } };
+  const data = { hub_url, token_files: { hub: "~/keys/hub", runner: "keys/runner" } };
   storeProfile(env, data);
   expect(resolveConnection("hub", env, data).tokenFile).toBe(join(env.HOME, "keys/hub"));
-  expect(connection("request", env).tokenFile).toBe(join(env.HOME, "settings/keys/request"));
+  expect(connection("runner", env).tokenFile).toBe(join(env.HOME, "settings/keys/runner"));
   expect(() =>
     parseProfile(JSON.stringify({ ...data, token_files: { hub: "../outside" } })),
   ).toThrow("token_files");
@@ -231,4 +231,18 @@ it("同じ接続先の常駐ジョブだけが接続状態を更新する", () =
   expect(readyPid(readinessFile(env, "runner"))).toBeNull();
   signalReady(env, "relay", false);
   expect(readyPid(file)).toBeNull();
+});
+
+it("既存の設定は現行の鍵だけを引き継ぐ", () => {
+  const profile = parseProfile(
+    JSON.stringify({
+      hub_url,
+      host: "mac-a",
+      token_files: { hub: "keys/hub", runner: "keys/runner", request: "keys/request" },
+    }),
+  );
+  expect(profile.token_files).toEqual({ hub: "keys/hub", runner: "keys/runner" });
+  expect(() =>
+    parseProfile(JSON.stringify({ hub_url, token_files: { invalid: "keys/other" } })),
+  ).toThrow();
 });

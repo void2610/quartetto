@@ -1,6 +1,6 @@
 import { AGENT_CATALOG, type AgentKind, publicAgentKind } from "./agent-catalog.js";
 
-type HandoffMap = Partial<Record<Exclude<AgentKind, "conductor">, Exclude<AgentKind, "conductor">>>;
+type HandoffMap = Partial<Record<AgentKind, AgentKind>>;
 
 export interface Operations {
   limit_handoffs?: HandoffMap;
@@ -27,7 +27,7 @@ export function repositoryName(input: string): string {
   return input.toLowerCase();
 }
 
-// 同名のフォークや別ホストに置いた作業コピーで Conductor が起動しないよう、完全な remote を比較する。
+// 同名のフォークや別ホストに置いた作業コピーで運用操作をしないよう、完全な remote を比較する。
 export function githubRepository(remote: string): string | null {
   const match =
     /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com(?::22)?\/|(?:git@)?github(?:\.com)?:)([^/]+\/[^/]+?)(?:\.git)?\/?$/i.exec(
@@ -43,13 +43,12 @@ export function githubRepository(remote: string): string | null {
 
 export function limitHandoffOf(operations: Operations | undefined, kind: string) {
   const source = publicAgentKind(kind);
-  return source && source !== "conductor" ? (operations?.limit_handoffs?.[source] ?? null) : null;
+  return source ? (operations?.limit_handoffs?.[source] ?? null) : null;
 }
 
 function handoffs(value: unknown): HandoffMap | undefined {
   if (value === undefined) return;
-  const worker = (name: unknown) =>
-    typeof name === "string" && name !== "conductor" && Object.hasOwn(AGENT_CATALOG, name);
+  const worker = (name: unknown) => typeof name === "string" && Object.hasOwn(AGENT_CATALOG, name);
   if (
     !value ||
     typeof value !== "object" ||

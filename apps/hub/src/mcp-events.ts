@@ -334,6 +334,11 @@ const startTool = {
         description: "Client idempotency key; reuse only for identical instructions.",
       },
       kind: { type: "string" },
+      provider_id: {
+        type: "string",
+        description:
+          "Optional exact API provider for claude-api. Session reuse keeps the original provider.",
+      },
       host_id: {
         type: "string",
         pattern: SLUG_RE.source,
@@ -655,6 +660,7 @@ async function callTool(
         request_id: id,
         kind: id,
         host_id: z.string().regex(SLUG_RE).optional(),
+        provider_id: id.optional(),
         goal: z.string(),
         branch: workerBranch.optional(),
         acceptance: z.array(z.string()).min(1),
@@ -719,6 +725,7 @@ async function callTool(
           request_id: id,
           kind: id,
           host_id: z.string().regex(SLUG_RE).optional(),
+          provider_id: id.optional(),
           goal: z.string(),
           branch: workerBranch.optional(),
           acceptance: z.array(z.string()).min(1),

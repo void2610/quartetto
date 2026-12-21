@@ -5,7 +5,6 @@ import { pathToFileURL } from "node:url";
 import { MUSE_TOOL_OUT_REL, buildMuseTool } from "./build-muse-tool.js";
 
 // mods/* のソースを生成物へコピーする (MR-01, MR-02)。
-// - mods/conductor -> plugins/quartetto-conductor/
 // - mods/worker    -> plugins/quartetto-worker/
 // 置き場所は plugins/ にそろえる (FIX-02。.claude/skills/ はクラウドで読まれない: V-01)
 // バンドルはしない (V-12)。mod のソースと @quartetto/core の src/pure/ を
@@ -27,11 +26,6 @@ interface ModTarget {
 }
 
 const TARGETS: ModTarget[] = [
-  {
-    sourceDir: join(ROOT, "mods/conductor"),
-    outRel: "plugins/quartetto-conductor",
-    pluginName: "quartetto-conductor",
-  },
   {
     sourceDir: join(ROOT, "mods/worker"),
     outRel: "plugins/quartetto-worker",

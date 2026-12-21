@@ -6,12 +6,13 @@ import type {
 import { AgendaView } from "./agenda.js";
 import type { AppProps } from "./app-props.js";
 import { ArtifactsView } from "./artifacts.js";
-import { Conversation } from "./conversation.js";
 import { MemoryView } from "./memory.js";
+import { Overview } from "./overview.js";
 import { ProjectView } from "./project-view.js";
 import { AgentDetailView, HostDetailView, ResourceSkeleton } from "./resource-detail.js";
 import { ResourcesView } from "./resources.js";
 import { agentFromSnapshot, hostFromSnapshot, taskFromSnapshot } from "./snapshot-details.js";
+import type { PanelTab } from "./swipe.js";
 import { TaskDetailView, TaskSkeleton } from "./task-detail.js";
 import type { ConsoleViewModel } from "./view.js";
 
@@ -26,7 +27,7 @@ const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
   next_cursor: null,
 });
 
-function Missing({ name }: { name: "エージェント" | "ホスト" | "エージェント" | "タスク" }) {
+function Missing({ name }: { name: "エージェント" | "ホスト" | "タスク" }) {
   return (
     <section className="p-3">
       <h2 className="t-heading">{name === "タスク" ? name : "リソース"}</h2>
@@ -39,12 +40,12 @@ export function RouteContent({
   app: props,
   route,
   vm,
-  onOpenWaiting,
+  onOpenPanel,
 }: {
   app: AppProps;
   route: ConsoleRoute;
   vm: ConsoleViewModel;
-  onOpenWaiting: () => void;
+  onOpenPanel: (tab: PanelTab) => void;
 }) {
   const { snapshot, now, detailLoading } = props;
   switch (route.kind) {
@@ -71,6 +72,7 @@ export function RouteContent({
           projects={snapshot.projects ?? []}
           reviewCount={snapshot.memory_review_count ?? 0}
           onLoad={props.onLoadMemory ?? (async () => ({ memories: [], reviews: [] }))}
+          onApplied={props.onMemoryApplied}
           onAnswer={props.onAnswerMemoryReview ?? (async () => undefined)}
           onInstruction={props.onMemoryInstruction ?? (async () => undefined)}
           onAdd={props.onAddMemory ?? (async () => undefined)}
@@ -79,20 +81,8 @@ export function RouteContent({
           onOrganizerSettingsSave={props.onOrganizerSettingsSave}
         />
       );
-    case "conductor":
-      return (
-        <Conversation
-          vm={vm}
-          snapshot={snapshot}
-          now={now}
-          local={props.local}
-          composerKey={props.composerKey}
-          pendingAttachments={props.pendingAttachments}
-          onOpenWaiting={onOpenWaiting}
-          onLoadOlder={props.onLoadOlderConversation}
-          messageId={route.messageId}
-        />
-      );
+    case "overview":
+      return <Overview app={props} vm={vm} onOpenPanel={onOpenPanel} />;
     case "project-none":
     case "project":
       return (
@@ -118,6 +108,9 @@ export function RouteContent({
           snapshot={snapshot}
           now={now}
           onSubmitInstruction={props.onSubmitInstruction}
+          onAnswerQuestion={props.onAnswerQuestion}
+          onCompleteHumanTask={props.onCompleteHumanTask}
+          onReopenTask={props.onReopenTask}
         />
       ) : (
         <Missing name="タスク" />

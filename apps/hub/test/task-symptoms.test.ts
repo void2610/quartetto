@@ -25,8 +25,6 @@ async function req(path: string, init: RequestInit = {}): Promise<{ status: numb
 const post = (path: string, body: unknown) =>
   req(path, { method: "POST", body: JSON.stringify(body) });
 
-const HUMAN_MSG = "con_00000000000000a1";
-const EMPTY_MSG = "con_00000000000000a2";
 const SAID = "ADSして傾いたときにスコープの筒の内側から背景部分が見えている部分がある。";
 
 beforeAll(async () => {
@@ -37,18 +35,6 @@ beforeAll(async () => {
   });
   const db = await mf.getD1Database("DB");
   await applyMigrations(db);
-  await db.batch([
-    db
-      .prepare(
-        "INSERT INTO console_messages (id, action, ref, text, created_at, source) VALUES (?, 'note', NULL, ?, ?, 'console')",
-      )
-      .bind(HUMAN_MSG, SAID, "2026-12-09T10:00:00.000Z"),
-    db
-      .prepare(
-        "INSERT INTO console_messages (id, action, ref, text, created_at, source) VALUES (?, 'go', 'tsk_x', NULL, ?, 'console')",
-      )
-      .bind(EMPTY_MSG, "2026-12-09T10:05:00.000Z"),
-  ]);
   env = { DB: db, HUB_TOKEN: TOKEN } as Env;
 });
 
@@ -63,16 +49,18 @@ async function makeTask(): Promise<string> {
 }
 
 describe("タスクの症状", () => {
-  it("Console の発言 id を渡すと、原文と言われた時刻を写し、GET /v1/tasks/:id に出す", async () => {
+  it("報告の本文と出典、登録時刻を記録し、GET /v1/tasks/:id に出す", async () => {
     const id = await makeTask();
     const res = await post(`/v1/tasks/${id}/symptoms`, {
-      message_id: HUMAN_MSG,
+      words: SAID,
+      source: "Duet",
       scene: "ADS の傾け",
     });
     expect(res.status).toBe(201);
     expect(res.body.id).toMatch(/^sym_[0-9a-f]{16}$/);
     expect(res.body.words).toBe(SAID);
-    expect(res.body.said_at).toBe("2026-12-09T10:00:00.000Z");
+    expect(res.body.source).toBe("Duet");
+    expect(Date.parse(res.body.said_at)).toBeGreaterThan(0);
     const task = await req(`/v1/tasks/${id}`);
     expect(task.body.symptoms.map((s: { words: string }) => s.words)).toEqual([SAID]);
     expect(
@@ -80,16 +68,7 @@ describe("タスクの症状", () => {
     ).toBe(true);
   });
 
-  it("同じ発言を二度写しても 1 件のまま", async () => {
-    const id = await makeTask();
-    await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
-    const again = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
-    expect(again.status).toBe(200);
-    const task = await req(`/v1/tasks/${id}`);
-    expect(task.body.symptoms).toHaveLength(1);
-  });
-
-  it("Console 以外の出どころは words と source を渡し、words だけや両方は断る", async () => {
+  it("words と source はいずれも必須で、空白だけの症状は断る", async () => {
     const id = await makeTask();
     const ok = await post(`/v1/tasks/${id}/symptoms`, {
       words: "レンズの向こうが見える",
@@ -98,23 +77,12 @@ describe("タスクの症状", () => {
     expect(ok.status).toBe(201);
     expect(ok.body.source).toBe("https://muse.ai/thread/x");
     expect((await post(`/v1/tasks/${id}/symptoms`, { words: "出どころなし" })).status).toBe(400);
-    expect(
-      (await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG, words: "x", source: "y" }))
-        .status,
-    ).toBe(400);
-  });
-
-  it("文の無い発言と、無い発言は断る", async () => {
-    const id = await makeTask();
-    expect((await post(`/v1/tasks/${id}/symptoms`, { message_id: EMPTY_MSG })).status).toBe(400);
-    expect(
-      (await post(`/v1/tasks/${id}/symptoms`, { message_id: "con_00000000000000ff" })).status,
-    ).toBe(404);
+    expect((await post(`/v1/tasks/${id}/symptoms`, { words: " ", source: "y" })).status).toBe(400);
   });
 
   it("取り下げた症状は一覧から外れ、理由が経過に残る", async () => {
     const id = await makeTask();
-    const sym = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const sym = await post(`/v1/tasks/${id}/symptoms`, { words: SAID, source: "Duet" });
     const dropped = await post(`/v1/tasks/${id}/symptoms/${sym.body.id}/drop`, {
       reason: "写し違い",
     });
@@ -139,7 +107,7 @@ describe("受け取り", () => {
 
   it("開いた症状のどれかに判定が無ければ、その症状の原文を挙げて断る", async () => {
     const id = await makeTask();
-    const a = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const a = await post(`/v1/tasks/${id}/symptoms`, { words: SAID, source: "Duet" });
     await post(`/v1/tasks/${id}/symptoms`, { words: "走りで黒い部品が浮く", source: "x" });
     const res = await post(`/v1/tasks/${id}/acceptances`, { checks: [check(a.body.id, "fixed")] });
     expect(res.status).toBe(400);
@@ -159,7 +127,7 @@ describe("受け取り", () => {
 
   it("1 件でも残れば受け取らず、残る症状の原文を返して経過に残す", async () => {
     const id = await makeTask();
-    const a = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const a = await post(`/v1/tasks/${id}/symptoms`, { words: SAID, source: "Duet" });
     const res = await post(`/v1/tasks/${id}/acceptances`, {
       checks: [check(a.body.id, "remains")],
     });
@@ -174,7 +142,7 @@ describe("受け取り", () => {
 
   it("全件直っていれば task.accepted を残す", async () => {
     const id = await makeTask();
-    const a = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const a = await post(`/v1/tasks/${id}/symptoms`, { words: SAID, source: "Duet" });
     const res = await post(`/v1/tasks/${id}/acceptances`, { checks: [check(a.body.id, "fixed")] });
     expect(res.body.accepted).toBe(true);
     const task = await req(`/v1/tasks/${id}`);
@@ -186,7 +154,7 @@ describe("受け取り", () => {
 describe("受け取り待ちの状態", () => {
   it("Worker の済みの報告の後も、受け取るまで進行中に留め、受け取ると完了にする", async () => {
     const id = await makeTask();
-    const sym = await post(`/v1/tasks/${id}/symptoms`, { message_id: HUMAN_MSG });
+    const sym = await post(`/v1/tasks/${id}/symptoms`, { words: SAID, source: "Duet" });
     const put = (path: string, body: unknown) =>
       req(path, { method: "PUT", body: JSON.stringify(body) });
     expect((await put("/v1/projects/scope", projectBody("Scope", null))).status).toBe(200);

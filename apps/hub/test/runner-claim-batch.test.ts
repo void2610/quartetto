@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
-import { sha256Hex } from "../src/auth.js";
-import { externalStartId } from "../src/external-clients.js";
 import { projectBody } from "./fixtures.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { call, env, input, runner } from "./runner-fixture.js";
 
 const endpoint = `${runner}claim-batch?kinds=muse&assigned=all`;
@@ -20,85 +19,55 @@ it("bounds and authorizes a batch just like the individual Runner claim", async 
 });
 
 it("examines stale entries in order, grants once under concurrent claims, and leaves later jobs queued", async () => {
-  const token = "a".repeat(43);
-  const owner = "batch-fixture";
-  env.EXTERNAL_START_CLIENTS = JSON.stringify([
-    {
-      id: owner,
-      token_sha256: await sha256Hex(token),
-      projects: ["game", "quartetto"],
-      kinds: ["muse"],
-      expires_at: new Date(Date.now() + 60_000).toISOString(),
-    },
-  ]);
-  const first = await externalStartId(owner, "batch-first");
-  const later = await externalStartId(owner, "batch-later");
-  try {
-    for (const [request_id, project_id] of [
-      ["batch-first", "game"],
-      ["batch-later", "quartetto"],
-    ]) {
-      expect(
-        (await call("external/starts", { ...input, request_id, project_id, kind: "muse" }, token))
-          .status,
-      ).toBe(202);
-    }
-    expect((await call(`${runner}poll?kinds=muse`, undefined, "relay")).body).toMatchObject({
-      claim_batch: true,
-      queued: expect.arrayContaining([first, later]),
-    });
-    const scan = () => call(endpoint, { keys: ["stale", first] }, "relay");
-    const concurrent = await Promise.all([scan(), scan()]);
-    const successes = concurrent.filter((r) => r.body.start);
-    expect(successes).toHaveLength(1);
-    expect(successes[0]?.body).toMatchObject({ examined: 2, start: { status: "starting" } });
-    expect(successes[0]?.body.start.request_id).toBe(first);
-    const grant = successes[0]?.body.start;
-    const own = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "relay");
-    expect(own.status).toBe(200);
-    expect(own.body.runner_task).toMatchObject({ id: grant.task_id, project_id: "game" });
-    for (const field of ["artifacts", "leases", "recent_events", "worker_start", "symptoms"]) {
-      expect(own.body.runner_task).not.toHaveProperty(field);
-    }
-    const normal = await call(`leases/${grant.lease_id}`, undefined, "relay");
-    expect(normal.body).not.toHaveProperty("runner_task");
-    const outsider = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "other");
-    expect(outsider.body).not.toHaveProperty("runner_task");
-    expect((await call(`starts/${later}`)).body.status).toBe("queued");
-  } finally {
-    env.EXTERNAL_START_CLIENTS = undefined;
+  const keys: string[] = [];
+  for (const [request_id, project_id] of [
+    ["batch-first", "game"],
+    ["batch-later", "quartetto"],
+  ] as const) {
+    keys.push((await startOnMcp(env, { ...input, request_id, project_id, kind: "muse" })).key);
   }
+  const [first, later] = keys;
+  expect((await call(`${runner}poll?kinds=muse`, undefined, "relay")).body).toMatchObject({
+    claim_batch: true,
+    queued: expect.arrayContaining([first, later]),
+  });
+  const scan = () => call(endpoint, { keys: ["stale", first] }, "relay");
+  const concurrent = await Promise.all([scan(), scan()]);
+  const successes = concurrent.filter((r) => r.body.start);
+  expect(successes).toHaveLength(1);
+  expect(successes[0]?.body).toMatchObject({ examined: 2, start: { status: "starting" } });
+  expect(successes[0]?.body.start.request_id).toBe(first);
+  const grant = successes[0]?.body.start;
+  const own = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "relay");
+  expect(own.status).toBe(200);
+  expect(own.body.runner_task).toMatchObject({ id: grant.task_id, project_id: "game" });
+  for (const field of ["artifacts", "leases", "recent_events", "worker_start", "symptoms"]) {
+    expect(own.body.runner_task).not.toHaveProperty(field);
+  }
+  const normal = await call(`leases/${grant.lease_id}`, undefined, "relay");
+  expect(normal.body).not.toHaveProperty("runner_task");
+  const outsider = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "other");
+  expect(outsider.body).not.toHaveProperty("runner_task");
+  expect((await call(`starts/${later}`)).body.status).toBe("queued");
 });
 
 it("keeps the wait timestamp for unchanged reasons across single and batch claims", async () => {
-  const token = "b".repeat(43);
-  const owner = "wait-fixture";
   const project = "wait-test";
   expect(
     (await call(`projects/${project}`, projectBody("Wait Test", null), "hub", "PUT")).status,
   ).toBe(200);
-  env.EXTERNAL_START_CLIENTS = JSON.stringify([
-    {
-      id: owner,
-      token_sha256: await sha256Hex(token),
-      projects: [project],
-      kinds: ["muse"],
-      expires_at: new Date(Date.now() + 60_000).toISOString(),
-    },
-  ]);
-  const id = await externalStartId(owner, "stable-wait");
+  const { key: id } = await startOnMcp(env, {
+    ...input,
+    request_id: "stable-wait",
+    project_id: project,
+    kind: "muse",
+  });
   const single = () => call(`${runner}${id}/claim?kinds=muse`, {}, "relay");
   const batch = () => call(endpoint, { keys: [id] }, "relay");
   const read = () => call(`starts/${id}`);
   const state = async (value: "active" | "archived") =>
     env.DB.prepare("UPDATE projects SET status=? WHERE id=?").bind(value, project).run();
   try {
-    const created = await call(
-      "external/starts",
-      { ...input, request_id: "stable-wait", project_id: project, kind: "muse" },
-      token,
-    );
-    expect(created.status).toBe(202);
     expect((await call(`${runner}poll?kinds=muse`, undefined, "relay")).body.queued).toContain(id);
     await state("archived");
     expect(await single()).toMatchObject({ status: 200, body: { start: null } });
@@ -125,6 +94,5 @@ it("keeps the wait timestamp for unchanged reasons across single and batch claim
     expect((await single()).body.start).toMatchObject({ status: "starting", reason: null });
   } finally {
     await state("active");
-    env.EXTERNAL_START_CLIENTS = undefined;
   }
 });

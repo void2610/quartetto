@@ -24,6 +24,12 @@ export function useTaskInstructions(
 ) {
   const [target, setTarget] = React.useState<string | null>(null);
   const trigger = React.useRef<HTMLButtonElement>(null);
+  const returnFocus = React.useRef<HTMLButtonElement | null>(null);
+  const open = (leaseId: string, button: HTMLButtonElement | null) => {
+    returnFocus.current = button;
+    setTarget(leaseId);
+  };
+  const actions = new Map<string, React.ReactNode>();
   const [local, setLocal] = React.useState<WorkerInstruction[]>([]);
   const known = React.useMemo(
     () => new Set(detail.instructions?.map((i) => i.request_id)),
@@ -41,10 +47,21 @@ export function useTaskInstructions(
   const items: CtxMenuItem[] = [];
   const dialogs = owners.map(({ lease, agent, name, timing }) => {
     if (!timing || !submit || !detail.instructions) return null;
+    actions.set(
+      lease.id,
+      <button
+        type="button"
+        className="qt-instruct"
+        aria-label={`${name} に指示を送る`}
+        onClick={(event) => open(lease.id, event.currentTarget)}
+      >
+        <MessageSquarePlus size={15} /> 指示を送る
+      </button>,
+    );
     items.push({
       label: owners.length === 1 ? "担当に直接指示" : `${name} に直接指示`,
       icon: <MessageSquarePlus size={18} />,
-      onSelect: () => setTarget(lease.id),
+      onSelect: () => open(lease.id, trigger.current),
     });
     return (
       <InstructionDialog
@@ -55,7 +72,7 @@ export function useTaskInstructions(
         kind={agent.kind}
         open={target === lease.id}
         setTarget={setTarget}
-        trigger={trigger}
+        trigger={returnFocus}
         timing={timing}
         instructions={detail.instructions}
         submit={submit}
@@ -70,7 +87,7 @@ export function useTaskInstructions(
       />
     );
   });
-  return { items, dialogs, trigger, history };
+  return { items, dialogs, trigger, history, actions };
 }
 
 function InstructionDialog({

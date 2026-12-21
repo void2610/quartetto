@@ -16,6 +16,13 @@ export const AGENDA_LIST_KINDS_SQL = "('followup', 'rule_candidate', 'waiting_on
 /** 要対応と確認事項への書き込み。SQL は writeWaiting の中だけが持つ */
 export type WaitingRowWrite =
   | {
+      kind: "answer-question";
+      id: string;
+      version: string;
+      updatedAt: string;
+      answer: string | null;
+    }
+  | {
       kind: "agenda-manage";
       id: string;
       version: string;
@@ -98,6 +105,31 @@ export async function writeWaiting<T>(
           )
           .run();
         break;
+      case "answer-question": {
+        const { id, version, updatedAt, answer } = write;
+        const reopen = answer === null;
+        const result = await env.DB.prepare(
+          `UPDATE agenda SET updated_at = ?, status = ?, resolved_at = ?, resolution = ?
+           WHERE id = ? AND kind = 'question_to_human' AND status = ? AND updated_at = ?
+             AND (status = 'open' OR json_type(resolution,'$.answer') = 'text')
+             AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(agenda.options) WHERE value = ?))`,
+        )
+          .bind(
+            updatedAt,
+            reopen ? "open" : "done",
+            reopen ? null : updatedAt,
+            reopen ? null : JSON.stringify({ answer }),
+            id,
+            reopen ? "done" : "open",
+            version,
+            answer,
+            answer,
+          )
+          .run();
+        if (result.meta.changes !== 1)
+          throw new Error("質問または選択肢が変わりました。再読み込みしてください。");
+        break;
+      }
       case "agenda-manage": {
         const drop = write.change.action === "delete";
         // 一覧を開いてから解決・再設定された項目や判断カードは変更しない

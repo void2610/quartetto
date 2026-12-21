@@ -5,7 +5,6 @@ import {
   type GuardDecision,
   type ToolCallLike,
 } from "./guard-context.js";
-import { checkG15, checkG17, checkG18, checkG20 } from "./guard-delegation.js";
 import { checkG10, checkG12, checkG16, checkG19 } from "./guard-environment.js";
 import { checkG06, checkG08, checkG09, checkG11 } from "./guard-git.js";
 import { type GuardId, SYNC_RULES, type SyncRuleId } from "./guard-rules.js";
@@ -19,7 +18,6 @@ export {
 } from "./guard-context.js";
 export * from "./guard-git.js";
 export * from "./guard-environment.js";
-export * from "./guard-delegation.js";
 
 type Guard = (call: ToolCallLike, ctx: GuardContext) => GuardDecision | null;
 
@@ -30,12 +28,8 @@ const checks: Record<SyncRuleId, Guard> = {
   "G-10": checkG10,
   "G-06": checkG06,
   "G-09": checkG09,
-  "G-15": checkG15,
   "G-16": checkG16,
-  "G-17": checkG17,
-  "G-18": checkG18,
   "G-19": checkG19,
-  "G-20": checkG20,
 };
 
 export function checkToolCallSync(

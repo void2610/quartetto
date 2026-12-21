@@ -4,7 +4,7 @@ import { type Operations, parseOperations } from "./operations.js";
 export const CONNECTION_INVITATION_TTL_MS = 15 * 60_000;
 export const MAX_DEPLOYMENT_INVITATIONS = 12;
 
-export const CONNECTION_ROLES = ["hub", "relay", "runner", "request"] as const;
+export const CONNECTION_ROLES = ["hub", "relay", "runner"] as const;
 export type ConnectionRole = (typeof CONNECTION_ROLES)[number];
 
 export interface ConnectionKeyInfo {
@@ -95,7 +95,7 @@ export function parseProfile(text: string): ConnectionProfile {
   const files = value.token_files;
   if (
     files !== undefined &&
-    (!object(files, CONNECTION_ROLES) ||
+    (!object(files, [...CONNECTION_ROLES, "request"]) ||
       Object.values(files).some(
         (v) =>
           typeof v !== "string" || !v.trim() || /[\r\n\0]/.test(v) || v.split("/").includes(".."),
@@ -106,7 +106,12 @@ export function parseProfile(text: string): ConnectionProfile {
     hub_url: connectionUrl(value.hub_url),
     ...(value.operations !== undefined ? { operations: parseOperations(value.operations) } : {}),
     host: value.host,
-    token_files: files as ConnectionProfile["token_files"],
+    // Ignore retired key paths so existing devices upgrade without re-registration.
+    token_files: files
+      ? (Object.fromEntries(
+          Object.entries(files).filter(([key]) => key !== "request"),
+        ) as ConnectionProfile["token_files"])
+      : undefined,
   };
 }
 

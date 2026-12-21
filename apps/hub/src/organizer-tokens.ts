@@ -141,19 +141,12 @@ export function d1OrganizerTokenLookup(
   };
 }
 
-const READ_PATHS = new Set([
-  "/v1/artifacts",
-  "/v1/memories",
-  "/v1/memory-reviews",
-  "/v1/utterances",
-  "/v1/console/messages",
-  "/v1/agenda",
-]);
+const READ_PATHS = new Set(["/v1/artifacts", "/v1/memories", "/v1/memory-reviews", "/v1/agenda"]);
 
 // 通す口は整理役の指示書が実際に叩くものだけに限る
 export function organizerTokenAllows(method: string, path: string): boolean {
   if (method === "GET") {
-    return READ_PATHS.has(path) || /^\/v1\/journal\/\d{4}-\d{2}-\d{2}$/.test(path);
+    return READ_PATHS.has(path);
   }
   if (method === "POST") {
     return (

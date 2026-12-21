@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 import { toMuseStatus } from "../../../tools/qt-muse/src/state.js";
 import { sha256Hex } from "../src/auth.js";
 import { deliverMcpEvents, mcpRpc } from "../src/mcp-events.js";
+import { startOnMcp } from "./mcp-fixture.js";
 import { call, env, input, withRunner } from "./runner-fixture.js";
 const url = "https://callbacks.example.com/issue5-controlled";
 const altUrl = "https://callbacks.example.com/other-subscriber";
@@ -80,15 +81,13 @@ it("correlates a hostless Muse stall after renewing before its retry", async () 
     emitted.push({ taskId, occurredAt });
   };
   const request_id = "muse-stall-wire";
-  await withRunner(
-    { ...input, request_id, kind: "muse" },
-    async ({ home, conductor, poll, faults }) => {
-      faults.muse = true;
-      const path = join(home, ".local/bin/qt-muse");
-      const observation = join(home, "observation.json");
-      await writeFile(
-        path,
-        `#!/usr/bin/env python3
+  await withRunner({ ...input, request_id, kind: "muse" }, async ({ home, poll, faults }) => {
+    faults.muse = true;
+    const path = join(home, ".local/bin/qt-muse");
+    const observation = join(home, "observation.json");
+    await writeFile(
+      path,
+      `#!/usr/bin/env python3
 import json, pathlib, sys
 req=json.load(sys.stdin)
 op=req["args"][0]
@@ -108,194 +107,188 @@ elif op=="archive":
 else:
     raise ValueError(op)
 `,
-        { mode: 0o700 },
+      { mode: 0o700 },
+    );
+    const save = async (panel: "linked" | "unattributed" | "approval") =>
+      await writeFile(
+        observation,
+        JSON.stringify(
+          toMuseStatus({
+            messages: ["自分:\n\nQT-LEASE: 検証専用"],
+            stopVisible: false,
+            approvalText: panel === "approval" ? "試験: 実行承認待ち" : null,
+            approvalButtonPresent: panel === "approval",
+            errorText: null,
+            panelStatus: "リンク済み",
+            panelState: panel === "unattributed" ? "unknown" : "matched",
+            threadOpenItems: panel === "unattributed" ? null : 0,
+          }),
+        ),
       );
-      const save = async (panel: "linked" | "unattributed" | "approval") =>
-        await writeFile(
-          observation,
-          JSON.stringify(
-            toMuseStatus({
-              messages: ["自分:\n\nQT-LEASE: 検証専用"],
-              stopVisible: false,
-              approvalText: panel === "approval" ? "試験: 実行承認待ち" : null,
-              approvalButtonPresent: panel === "approval",
-              errorText: null,
-              panelStatus: "リンク済み",
-              panelState: panel === "unattributed" ? "unknown" : "matched",
-              threadOpenItems: panel === "unattributed" ? null : 0,
-            }),
-          ),
-        );
-      const count = async () =>
-        Number(
-          await env.DB.prepare(
-            "SELECT count(*) FROM mcp_task_events WHERE event_name='task.stalled'",
-          ).first("count(*)"),
-        );
-      await save("unattributed");
-      const start = await conductor("start", {
-        project_id: "quartetto",
-        agent_id: "muse",
-        goal: "ホスト割当なしの観測を検証",
-        acceptance: ["結果を報告"],
-      });
-      expect(start).toMatchObject({ runner_status: "queued", lease: { host_id: null } });
-      const task = start.lease;
-      const status = async () => (await call(`starts/${start.request_id}`)).body;
-      await poll();
-      const launch = await status();
-      expect(launch).toMatchObject({ status: "running", lease_id: task.id });
-      const zero = Date.now();
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        for (const ms of [30_000, 180_000, 630_000]) {
-          vi.setSystemTime(zero + ms);
-          await poll();
-        }
-        expect(await count()).toBe(0);
-        await save("linked");
-        const sample = () =>
-          env.DB.prepare(
-            "SELECT first_seen,last_seen FROM mcp_task_progress_samples WHERE lease_id=?",
-          )
-            .bind(launch.lease_id)
-            .first();
-        // Two serial status reads of 20 s each plus the former 15 s sleep leave a 55 s gap.
-        // The clock jumps are controlled; the Runner reports and the Hub samples are real.
-        for (const ms of [660_000, 715_000, 770_000]) {
-          vi.setSystemTime(zero + ms);
-          await poll();
-          expect(await sample()).toEqual({ first_seen: zero + ms, last_seen: zero + ms });
-          expect(await count()).toBe(0);
-        }
-        // A real approval card interrupts an otherwise continuous idle observation.
-        vi.setSystemTime(zero + 811_000);
+    const count = async () =>
+      Number(
+        await env.DB.prepare(
+          "SELECT count(*) FROM mcp_task_events WHERE event_name='task.stalled'",
+        ).first("count(*)"),
+      );
+    await save("unattributed");
+    const work = { ...input, request_id, kind: "muse", goal: "ホスト割当なしの観測を検証" };
+    const start = await startOnMcp(env, work, { create: true });
+    const task = start.binding;
+    if (!task) throw new Error("missing MCP task");
+    await poll();
+    const launch = (await call(`starts/${start.key}`)).body;
+    expect(launch).toMatchObject({ status: "running", task_id: task.task_id });
+    expect((await call(`leases/${launch.lease_id}`)).body.host_id).toBeNull();
+    const zero = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      for (const ms of [30_000, 180_000, 630_000]) {
+        vi.setSystemTime(zero + ms);
         await poll();
-        expect(await sample()).toEqual({ first_seen: zero + 770_000, last_seen: zero + 811_000 });
-        await save("approval");
-        vi.setSystemTime(zero + 852_000);
-        await poll();
-        expect(await status()).toMatchObject({ lease_id: launch.lease_id, status: "held" });
-        expect(await sample()).toBeNull();
-        expect(await count()).toBe(0);
-        await save("linked");
-        // Keep the same lease. None of the time before or during approval is credited.
-        for (let i = 0; i <= 15; i++) {
-          vi.setSystemTime(zero + 893_000 + i * 41_000);
-          await poll();
-          if (i === 13) expect(await count()).toBe(0);
-        }
-        expect(emitted).toHaveLength(1);
-        expect(emitted[0]?.taskId).toBe(task.task_id);
-      } finally {
-        vi.useRealTimers();
       }
-      const [event] = emitted;
-      if (!event) throw new Error("Missing scheduled stall event");
-      await deliverMcpEvents(env, webhook, event);
-      const [delivery] = deliveries;
-      if (!delivery) throw new Error("Missing signed stall delivery");
-      expect(delivery).toMatchObject({
-        name: "task.stalled",
-        data: { project_id: "quartetto", task_id: task.task_id, lease_id: launch.lease_id },
-      });
-      const read = () =>
+      expect(await count()).toBe(0);
+      await save("linked");
+      const sample = () =>
         env.DB.prepare(
-          "SELECT subscription_id,status,attempts,due_at FROM mcp_event_deliveries WHERE event_id=? AND subscription_id=?",
+          "SELECT first_seen,last_seen FROM mcp_task_progress_samples WHERE lease_id=?",
         )
-          .bind(delivery.eventId, intended)
-          .first();
-      const sql = await readFile(
-        new NodeURL("../../../docs/design/stall-correlation.sql", import.meta.url),
-        "utf8",
-      );
-      const correlate = (id: string, subscription = intended) =>
-        env.DB.prepare(sql).bind(id, subscription).first();
-      expect(otherDeliveries).toEqual([delivery]);
-      expect(await correlate(delivery.eventId)).toMatchObject({ accepted: 0, pending: 1 });
-      expect(await correlate(delivery.eventId, other)).toMatchObject({ accepted: 1, pending: 0 });
-      const pending = await read();
-      expect(pending).toMatchObject({
-        subscription_id: sub.result?.id,
-        status: "pending",
-        attempts: 1,
-      });
-      const refreshed = await subscribe(135 * 60_000);
-      expect(refreshed.result?.id).toBe(sub.result?.id);
-      expect(Date.parse(refreshed.result?.refreshBefore ?? "")).toBeGreaterThan(
-        Date.parse(sub.result?.refreshBefore ?? "") + 40 * 60_000,
-      );
-      expect(await read()).toEqual(pending);
-
-      // The assigned Runner may close the work before the waiting webhook succeeds.
-      const ongoing = await env.DB.prepare(
-        "SELECT lease_id FROM mcp_task_progress_samples WHERE lease_id=?",
-      )
-        .bind(launch.lease_id)
-        .first();
-      expect(ongoing).not.toBeNull();
-      await conductor("cancel", { lease_id: launch.lease_id });
-      await poll();
-      await poll();
-      expect((await call(`leases/${launch.lease_id}`)).body.status).toBe("released");
-      expect(
-        await env.DB.prepare("SELECT lease_id FROM mcp_task_progress_samples WHERE lease_id=?")
           .bind(launch.lease_id)
-          .first(),
-      ).toBeNull();
-      expect(await correlate(delivery.eventId)).toMatchObject({
-        attribution: "matched_muse",
-        accepted: 0,
-        pending: 1,
-        surviving_observed_seconds: null,
-      });
-      expect(await read()).toEqual(pending);
-
-      // Reassign that same task while the old stall delivery is still waiting for retry.
-      // The exact linked thread was already idle; no stop click was needed.
-      await expect(access(join(home, "stop-requested"))).rejects.toMatchObject({ code: "ENOENT" });
-      await save("unattributed");
-      const next = await conductor("start", {
-        project_id: "quartetto",
-        task_id: task.task_id,
-        agent_id: "muse",
-        goal: "終了した担当と再割当の通知を区別する",
-        acceptance: ["結果を報告"],
-      });
-      expect(next).toMatchObject({ runner_status: "queued", lease: { task_id: task.task_id } });
-      expect(next.lease.id).not.toBe(launch.lease_id);
+          .first();
+      // Two serial status reads of 20 s each plus the former 15 s sleep leave a 55 s gap.
+      // The clock jumps are controlled; the Runner reports and the Hub samples are real.
+      for (const ms of [660_000, 715_000, 770_000]) {
+        vi.setSystemTime(zero + ms);
+        await poll();
+        expect(await sample()).toEqual({ first_seen: zero + ms, last_seen: zero + ms });
+        expect(await count()).toBe(0);
+      }
+      // A real approval card interrupts an otherwise continuous idle observation.
+      vi.setSystemTime(zero + 811_000);
       await poll();
-      expect((await call(`starts/${next.request_id}`)).body).toMatchObject({
-        status: "running",
-        lease_id: next.lease.id,
-      });
-      await env.DB.prepare("UPDATE mcp_event_deliveries SET due_at=0 WHERE event_id=?")
-        .bind(delivery.eventId)
-        .run();
-      await Promise.all([
-        deliverMcpEvents(env, webhook, event),
-        deliverMcpEvents(env, webhook, event),
-      ]);
-      expect(deliveries).toEqual([delivery, delivery]);
-      expect(await read()).toMatchObject({
-        subscription_id: sub.result?.id,
-        status: "accepted",
-        attempts: 2,
-      });
-      expect(otherDeliveries).toEqual([delivery]);
-      expect(await correlate(delivery.eventId)).toMatchObject({
-        event_id: delivery.eventId,
-        lease_id: launch.lease_id,
-        attribution: "matched_muse",
-        same_progress_events: 1,
-        accepted: 1,
-        surviving_observed_seconds: null,
-      });
-      expect(await correlate("evt_00000000000000000000000000000000")).toBeNull();
-      expect(await correlate(delivery.eventId, "sub_unknown")).toBeNull();
-      expect((await call(`leases/${next.lease.id}`)).body.status).toBe("active");
-      expect((await call(`leases/${launch.lease_id}`)).body.status).toBe("released");
-      expect(await count()).toBe(1);
-    },
-  );
+      expect(await sample()).toEqual({ first_seen: zero + 770_000, last_seen: zero + 811_000 });
+      await save("approval");
+      vi.setSystemTime(zero + 852_000);
+      await poll();
+      expect(await start.read()).toMatchObject({ lease_id: launch.lease_id, status: "held" });
+      expect(await sample()).toBeNull();
+      expect(await count()).toBe(0);
+      await save("linked");
+      // Keep the same lease. None of the time before or during approval is credited.
+      for (let i = 0; i <= 15; i++) {
+        vi.setSystemTime(zero + 893_000 + i * 41_000);
+        await poll();
+        if (i === 13) expect(await count()).toBe(0);
+      }
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]?.taskId).toBe(task.task_id);
+    } finally {
+      vi.useRealTimers();
+    }
+    const [event] = emitted;
+    if (!event) throw new Error("Missing scheduled stall event");
+    await deliverMcpEvents(env, webhook, event);
+    const [delivery] = deliveries;
+    if (!delivery) throw new Error("Missing signed stall delivery");
+    expect(delivery).toMatchObject({
+      name: "task.stalled",
+      data: { project_id: "quartetto", task_id: task.task_id, lease_id: launch.lease_id },
+    });
+    const read = () =>
+      env.DB.prepare(
+        "SELECT subscription_id,status,attempts,due_at FROM mcp_event_deliveries WHERE event_id=? AND subscription_id=?",
+      )
+        .bind(delivery.eventId, intended)
+        .first();
+    const sql = await readFile(
+      new NodeURL("../../../docs/design/stall-correlation.sql", import.meta.url),
+      "utf8",
+    );
+    const correlate = (id: string, subscription = intended) =>
+      env.DB.prepare(sql).bind(id, subscription).first();
+    expect(otherDeliveries).toEqual([delivery]);
+    expect(await correlate(delivery.eventId)).toMatchObject({ accepted: 0, pending: 1 });
+    expect(await correlate(delivery.eventId, other)).toMatchObject({ accepted: 1, pending: 0 });
+    const pending = await read();
+    expect(pending).toMatchObject({
+      subscription_id: sub.result?.id,
+      status: "pending",
+      attempts: 1,
+    });
+    const refreshed = await subscribe(135 * 60_000);
+    expect(refreshed.result?.id).toBe(sub.result?.id);
+    expect(Date.parse(refreshed.result?.refreshBefore ?? "")).toBeGreaterThan(
+      Date.parse(sub.result?.refreshBefore ?? "") + 40 * 60_000,
+    );
+    expect(await read()).toEqual(pending);
+
+    // The assigned Runner may close the work before the waiting webhook succeeds.
+    const ongoing = await env.DB.prepare(
+      "SELECT lease_id FROM mcp_task_progress_samples WHERE lease_id=?",
+    )
+      .bind(launch.lease_id)
+      .first();
+    expect(ongoing).not.toBeNull();
+    await start.control("cancel");
+    await poll();
+    await poll();
+    expect((await call(`leases/${launch.lease_id}`)).body.status).toBe("released");
+    expect(
+      await env.DB.prepare("SELECT lease_id FROM mcp_task_progress_samples WHERE lease_id=?")
+        .bind(launch.lease_id)
+        .first(),
+    ).toBeNull();
+    expect(await correlate(delivery.eventId)).toMatchObject({
+      attribution: "matched_muse",
+      accepted: 0,
+      pending: 1,
+      surviving_observed_seconds: null,
+    });
+    expect(await read()).toEqual(pending);
+
+    // Reassign that same task while the old stall delivery is still waiting for retry.
+    // The exact linked thread was already idle; no stop click was needed.
+    await expect(access(join(home, "stop-requested"))).rejects.toMatchObject({ code: "ENOENT" });
+    await save("unattributed");
+    const interrupted = (await call(`tasks/${task.task_id}`)).body;
+    expect(interrupted.status).toBe("interrupted");
+    expect(await start.reopen(interrupted.updated_at)).toMatchObject({ data: { ok: true } });
+    const next = await startOnMcp(
+      env,
+      { ...work, request_id: "next-stall", goal: "終了した担当と再割当の通知を区別する" },
+      { task },
+    );
+    expect(next.task_id).toBe(task.task_id);
+    await poll();
+    const second = await next.read();
+    expect(second.status).toBe("running");
+    expect(second.lease_id).not.toBe(launch.lease_id);
+    await env.DB.prepare("UPDATE mcp_event_deliveries SET due_at=0 WHERE event_id=?")
+      .bind(delivery.eventId)
+      .run();
+    await Promise.all([
+      deliverMcpEvents(env, webhook, event),
+      deliverMcpEvents(env, webhook, event),
+    ]);
+    expect(deliveries).toEqual([delivery, delivery]);
+    expect(await read()).toMatchObject({
+      subscription_id: sub.result?.id,
+      status: "accepted",
+      attempts: 2,
+    });
+    expect(otherDeliveries).toEqual([delivery]);
+    expect(await correlate(delivery.eventId)).toMatchObject({
+      event_id: delivery.eventId,
+      lease_id: launch.lease_id,
+      attribution: "matched_muse",
+      same_progress_events: 1,
+      accepted: 1,
+      surviving_observed_seconds: null,
+    });
+    expect(await correlate("evt_00000000000000000000000000000000")).toBeNull();
+    expect(await correlate(delivery.eventId, "sub_unknown")).toBeNull();
+    expect((await call(`leases/${second.lease_id}`)).body.status).toBe("active");
+    expect((await call(`leases/${launch.lease_id}`)).body.status).toBe("released");
+    expect(await count()).toBe(1);
+  });
 }, 120000);

@@ -1,22 +1,19 @@
 import {
   type ConsoleSnapshot,
   type ConsoleTaskItem,
-  explanationsFor,
-  pendingAskRefs,
   routeHash,
   taskHumanAction,
   taskHumanWhereLabel,
   taskSummary,
   taskWhyHuman,
 } from "@quartetto/core/pure/console";
-import { CircleHelp, LoaderCircle, UserRound } from "lucide-react";
+import { CircleHelp, UserRound } from "lucide-react";
 import { taskMenuItems } from "./action-menus.js";
-import { CtxTarget, NavMoreButton } from "./context-menu.js";
-import { type DecisionSession, DecisionStack } from "./decisions.js";
+import type { AppProps } from "./app-props.js";
+import { CtxTarget } from "./context-menu.js";
 import { FoldedNotes } from "./full-text.js";
-import { Markdown } from "./markdown.js";
 import { ProjectMark } from "./project-mark.js";
-import { WaitingTaskActions } from "./task-actions.js";
+import { Question } from "./task-actions.js";
 import type { ConsoleViewModel } from "./view.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
@@ -60,7 +57,7 @@ export function ProjectChip({
   return <span className="chip-project">{inner}</span>;
 }
 
-/** 判断待ちの項目 (WorkPanel.dc.html, CN-21)。題とプロジェクト、人間にしてほしいことを出し、notes の全文は「全文を見る」でその場に開く */
+/** 判断待ちの項目。題とプロジェクト、人間にしてほしいことを出し、notes の全文は「全文を見る」でその場に開く */
 function WaitingTaskItem({
   snapshot,
   task,
@@ -69,8 +66,6 @@ function WaitingTaskItem({
   const ask = taskHumanAction(task.data) ?? taskSummary(task.data);
   const why = taskWhyHuman(task.data);
   const where = taskHumanWhereLabel(task.data, ask ?? task.title);
-  const explanations = explanationsFor(snapshot.conversation ?? [], task.id);
-  const asking = pendingAskRefs(snapshot.conversation ?? []).has(task.id);
   return (
     <CtxTarget
       label="タスクのメニュー"
@@ -106,26 +101,10 @@ function WaitingTaskItem({
               <span className="panel-why-text">{why}</span>
             </div>
           ) : null}
-          {asking ? (
-            <span className="ask-pending-chip" data-ask-pending={task.id}>
-              <LoaderCircle size={12} className="spin" />
-              詳しく聞いています
-            </span>
-          ) : null}
-          {explanations.map((ex) => (
-            <div className="ask-explanation" data-ask-explanation={task.id} key={ex.id}>
-              <div className="ask-explanation-label">Conductor からの説明</div>
-              <Markdown>{ex.text ?? ""}</Markdown>
-            </div>
-          ))}
+          <a className="qt-task-open" href={routeHash({ kind: "task", taskId: task.id })}>
+            作業を確認する
+          </a>
           {task.notes ? <FoldedNotes taskId={task.id} notes={task.notes} /> : null}
-          <WaitingTaskActions
-            key={task.id}
-            task={task}
-            menu={
-              <NavMoreButton label="タスクのメニュー" items={taskMenuItems(snapshot, task, true)} />
-            }
-          />
         </div>
       </article>
     </CtxTarget>
@@ -136,28 +115,33 @@ export function WaitingSections({
   snapshot,
   now,
   vm,
-  session,
-  variant,
+  onAnswerQuestion,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   vm: ConsoleViewModel;
-  session: DecisionSession;
-  variant: "panel" | "sheet";
+  onAnswerQuestion?: AppProps["onAnswerQuestion"];
 }) {
   return (
     <>
-      {vm.questions.length > 0 ? (
-        <WaitingSectionHead label="判断" count={vm.questions.length} />
-      ) : null}
-      {/* CN-29: 判断は1件ずつカードで出す */}
-      <DecisionStack snapshot={snapshot} vm={vm} variant={variant} session={session} />
-      {vm.waitingTasks.length > 0 ? (
+      {vm.questions.length > 0 && <WaitingSectionHead label="判断" count={vm.questions.length} />}
+      {vm.questions.map((item) => (
+        <Question key={item.id} item={item} onAnswer={onAnswerQuestion} />
+      ))}
+      {vm.waitingTasks.length > 0 && (
         <WaitingSectionHead label="作業" count={vm.waitingTasks.length} />
-      ) : null}
+      )}
       {vm.waitingTasks.map((task) => (
         <WaitingTaskItem key={task.id} snapshot={snapshot} task={task} now={now} />
       ))}
+      {vm.decidedQuestions.length > 0 && (
+        <details className="qt-recent-questions">
+          <summary>回答済みの質問 · {vm.decidedQuestions.length}</summary>
+          {[...vm.decidedQuestions].reverse().map((item) => (
+            <Question key={item.id} item={item} onAnswer={onAnswerQuestion} />
+          ))}
+        </details>
+      )}
     </>
   );
 }

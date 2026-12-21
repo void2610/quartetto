@@ -1,7 +1,3 @@
-// dreaming の整理の提案 (conductor-memory 2節/3.3/3.5)。Hub と mod が共有する純関数。
-// 入力は Hub の記録だけ。重複の統合だけが自動反映可 (auto) で、矛盾と CLAUDE.md への昇格は
-// Conductor が確かめる提案として出す (人間へ直接は出さない)。
-
 export interface DreamingMemory {
   id: string;
   scope: string;
@@ -35,7 +31,6 @@ export type DreamingProposal =
       /** 出典と日付つきの併記 */
       detail: string;
     }
-  | { type: "promotion_candidate"; auto: false; memoryId: string; content: string }
   | { type: "stale"; auto: false; memoryId: string; content: string };
 
 export function normalizeContent(content: string): string {
@@ -47,7 +42,7 @@ function coreText(content: string): string {
   return normalizeContent(content).replace(/[はがをにへでとやの]/g, "");
 }
 
-const ACTORS = ["Conductor", "Muse", "Worker", "人間", "ユーザー"] as const;
+const ACTORS = ["Dot", "Duet", "Muse", "Worker", "人間", "ユーザー"] as const;
 
 function findActor(content: string): string | null {
   for (const actor of ACTORS) {
@@ -211,20 +206,6 @@ export function buildDreamingProposals(
         detail: `${reason} — ${sourceLabel(a)}: ${a.content} / ${sourceLabel(b)}: ${b.content}`,
       });
     }
-  }
-  // 昇格候補: lesson は CLAUDE.md 昇格の候補として Conductor の判断用に出す
-  // 前回の提案より後に作られた・変わったものだけ (前回が無ければすべて)。決めた済みの lesson を毎日出さない
-  const since = opts.since ? Date.parse(opts.since) : Number.NaN;
-  for (const m of active) {
-    const changed = Date.parse(m.updated_at ?? m.created_at ?? "");
-    const isNew = Number.isNaN(since) || Number.isNaN(changed) || changed > since;
-    if (m.kind === "lesson" && isNew)
-      proposals.push({
-        type: "promotion_candidate",
-        auto: false,
-        memoryId: m.id,
-        content: m.content,
-      });
   }
   // 棚卸し: 長く引かれていないもの
   const now = opts.now ?? new Date();

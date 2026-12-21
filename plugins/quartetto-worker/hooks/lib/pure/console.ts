@@ -1,6 +1,6 @@
 // Console (15節) の型と検証。外部依存なし (MR-02: mod へコピーされる)。
 // RPC の入出力の型は Hub と Console がここで共有する (CN-09)。
-export * from "./console-conversation.js";
+export * from "./console-content.js";
 export * from "./console-types.js";
 export * from "./console-validation.js";
 export * from "./console-tasks.js";
@@ -8,7 +8,7 @@ export * from "./console-events.js";
 
 /** CN-23: URL の # で開いているもの */
 export type ConsoleRoute =
-  | { kind: "conductor"; messageId?: string }
+  | { kind: "overview" }
   | { kind: "project"; projectId: string }
   | { kind: "project-none" }
   | { kind: "task"; taskId: string }
@@ -19,8 +19,16 @@ export type ConsoleRoute =
   | { kind: "agenda" }
   | { kind: "artifacts" };
 
-/** CN-23: # を読む。空と未知のものは最初に開く Conductor にする */
+/** CN-23: # を読む。未指定・未知の URL では稼働状況を開く */
 export function parseRoute(hash: string): ConsoleRoute {
+  try {
+    return readRoute(hash);
+  } catch (error) {
+    if (error instanceof URIError) return { kind: "overview" };
+    throw error;
+  }
+}
+function readRoute(hash: string): ConsoleRoute {
   const h = hash.replace(/^#/, "");
   if (h === "/projects/none") return { kind: "project-none" };
   const project = /^\/projects\/(.+)$/.exec(h);
@@ -35,18 +43,14 @@ export function parseRoute(hash: string): ConsoleRoute {
   if (h === "/memory") return { kind: "memory" };
   if (h === "/agenda") return { kind: "agenda" };
   if (h === "/artifacts") return { kind: "artifacts" };
-  const message = /^\/conductor\?(?:.*&)?message=([^&]+)/.exec(h);
-  if (message) return { kind: "conductor", messageId: decodeURIComponent(message[1] ?? "") };
-  return { kind: "conductor" };
+  return { kind: "overview" };
 }
 
 /** CN-23: route から # を作る (parseRoute と往復する) */
 export function routeHash(route: ConsoleRoute): string {
   switch (route.kind) {
-    case "conductor":
-      return route.messageId
-        ? `#/conductor?message=${encodeURIComponent(route.messageId)}`
-        : "#/conductor";
+    case "overview":
+      return "#/";
     case "project":
       return `#/projects/${encodeURIComponent(route.projectId)}`;
     case "project-none":

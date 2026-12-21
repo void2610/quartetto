@@ -1,9 +1,6 @@
 # Console デザインシステム
 
-Console の見た目の値は、すべて `apps/console/src/styles.css` 冒頭の `:root` にある
-**トークン**で定義する。部品のスタイルはトークンを参照し、生の値（色コード・px の
-直書き）を書かない。手本の `*.dc.html` と食い違うときは手本が正で、トークンの値を
-手本に合わせて直す（部品側を直さない）。
+共通のデザイントークンは `apps/console/src/styles.css` にある。「稼働状況」の部品には `overview.css` を使い、色や間隔は共通トークンを参照する。変更後は [実装を使った表示確認](README.md#表示と操作のテスト) でライト・ダーク両方と狭い画面を確認する。
 
 ## トークンの層
 
@@ -11,17 +8,17 @@ Console の見た目の値は、すべて `apps/console/src/styles.css` 冒頭�
 |---|---|---|
 | 色 | `:root`（ライト）と `@media (prefers-color-scheme: dark)` の `:root` | 地・面・文字・線・状態色。スキームで変わる値は両方に置く |
 | 尺度 | `:root`（両スキーム共通） | 角丸・文字・行間・太さ・余白（gap）・重なり・動きの時間 |
-| 動きの曲線 | CN-28 の `:root` | `--ease-out` / `--ease-in` |
+| 動きの曲線 | `:root` | `--ease-out` / `--ease-in` |
 
 ## 色
 
 - 地と面: `--bg` `--card` `--surface` `--sel` `--surface-strong` `--tinted`
 - 文字: `--text` `--muted` `--faint`、面に載る文字 `--on-accent`
 - 線: `--line` `--line-2` `--line-3`
-- 強調: `--accent` `--accent-text` `--accent-dark-text` `--blue-bg` `--bubble`
+- 強調: `--accent` `--accent-text` `--accent-dark-text` `--blue-bg`
 - 状態: `--green` / `--green-bg`、`--amber` / `--amber-bg` / `--amber-label`、
   `--red` / `--red-bg` / `--red-strong`、`--violet` / `--violet-bg`
-- エージェントのロゴ（リソースのアイコン。サービスの実物の色）: `--claude` / `--claude-bg`（Conductor・Claude・Claude API）、
+- エージェントのロゴ（リソースのアイコン。サービスの実物の色）: `--claude` / `--claude-bg`（Claude・Claude API）、
   `--muse-bg`（Muse。ロゴは自前の青のグラデーション）、`--agy-bg`（Antigravity。ロゴは自前の 4 色の塗り）
 - セグメント（タブの帯）: `--segment-track`（帯）と `--segment-active`（選択中のピル）。
   選択中は帯より一段明るいピル + 太字 + 濃い文字で示し、未選択同士の間にだけ
@@ -49,7 +46,7 @@ Console の見た目の値は、すべて `apps/console/src/styles.css` 冒頭�
   `z-index: 0` はそのまま書く
 - 影 `--shadow`（標準）、`--shadow-card`、`--shadow-chip`、`--shadow-pop`、
   `--shadow-menu`、`--shadow-toast`、`--shadow-sheet-up`、`--shadow-dialog`
-- 動きの時間 `--dur-100, 120, 140, 160, 200, 240, 260, 280`。使い分けは CN-28
+- 動きの時間 `--dur-100, 120, 140, 160, 200, 240, 260, 280`。
   （短い 120 / ふつう 200 / 長い 280、入りは ease-out、出は ease-in で 7 割）。
   例外: ずらし（animation-delay の 30/60/90ms）と繰り返しの周期（s の単位）は直書き
 

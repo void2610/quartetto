@@ -21,7 +21,7 @@ describe("デプロイの面とパスの対応", () => {
   it("mods/・docs/・tools/ の変更は面に含めない。似た名前のフォルダも含めない", () => {
     expect(
       surfacesForPaths([
-        "mods/conductor/src/wake.ts",
+        "apps/runner/src/wake.ts",
         "docs/design/task-state.md",
         "tools/instance/src/deploy.ts",
         "apps/console-old/src/ui.tsx",

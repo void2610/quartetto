@@ -93,7 +93,7 @@ export function FinishedTasksSection({
   const [open, setOpen] = React.useState(false);
   const [items, setItems] = React.useState<ConsoleTaskItem[]>(initialPage?.tasks ?? []);
   // 件数は null の間は未取得。見出しに 0 件と出すと「無い」と誤読されるため、
-  // 読めるまでは件数を出さない (Conductor ご指摘 2026-11-30)
+  // 読めるまでは件数を出さない
   const [total, setTotal] = React.useState<number | null>(
     initialPage ? initialPage.total : usingRemote ? null : fallback.length,
   );
