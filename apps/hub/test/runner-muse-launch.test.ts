@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { museLaunchIssue } from "../src/muse-launch.js";
 import { call, fakeMuse, input, withRunner } from "./runner-fixture.js";
 
 const work = {
@@ -115,3 +116,54 @@ if name=="submit":`,
     ).toEqual(["submit", "lookup"]);
   });
 }, 30000);
+
+it("送信後に状態照会の応答だけ失った場合は再送せず、同じ担当で回復できる", async () => {
+  await withRunner(input, async ({ home, launch, poll, faults }) => {
+    faults.muse = true;
+    const path = join(home, ".local/bin/qt-muse");
+    await writeFile(path, fakeMuse, { mode: 0o700 });
+    const start = await launch(work);
+    await poll();
+    expect(await start.read()).toMatchObject({ connection_status: "responding" });
+    await writeFile(
+      path,
+      fakeMuse.replace('if name=="status":', 'if name=="status":\n        sys.exit(1)'),
+    );
+    await poll();
+    const issue = {
+      delivery_status: "confirmed",
+      failure_code: "empty_output",
+      connection_status: "observation_failed",
+      can_reconnect: false,
+    };
+    expect(await start.read()).toMatchObject({ ...issue, status: "held" });
+    expect(await start.receipt()).toMatchObject({ ...issue, worker_status: "held" });
+    expect((await call(`leases/${start.lease_id}`)).body.status).toBe("active");
+    await writeFile(path, fakeMuse);
+    await writeFile(join(home, "received"), "復帰");
+    await poll();
+    const done = await start.read();
+    expect(done).toMatchObject({ status: "finished", connection_status: "responding" });
+    expect(done).not.toHaveProperty("failure_code");
+    expect(
+      (await readFile(join(home, "operations"), "utf8"))
+        .split("\n")
+        .filter((op) => op === "submit"),
+    ).toHaveLength(1);
+  });
+}, 30000);
+
+it("旧 Runner の照会失敗も前の応答済み表示に戻さず、診断の内容は公開しない", () => {
+  const failure = museLaunchIssue({
+    kind: "muse",
+    status: "held",
+    reason: "Worker を照合できません。 Error: qt-muse の出力を解釈できません: 非公開",
+    external_ref: { task_url: "https://muse.ai/thread/target", muse_observation: "responding" },
+  });
+  expect(failure).toMatchObject({
+    delivery_status: "confirmed",
+    connection_status: "observation_failed",
+    failure_code: "invalid_output",
+  });
+  expect(JSON.stringify(failure)).not.toContain("非公開");
+});

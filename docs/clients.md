@@ -76,7 +76,7 @@ Hub の `agents` は実行側の設定です。対話相手をここに登録す
 | --- | --- |
 | `not_sent` | 送信前に止まり、実行枠が返っています。`failure_code` を確認し、原因が解消してから新しい起動 ID で依頼します。利用者が取り消した仕事は再開しません。 |
 | `unknown` | 送信できたか照合中です。重複を避けるため再送しません。`can_reconnect` が真で制御権限があれば、[同じ実行に再接続](design/mcp-events.md#runner-の作業操作)できます。 |
-| `confirmed` | 会話を記録済みです。`connection_status` で直近の照会とプロファイルの競合を、`status` と `result` で仕事の進捗を確認します。 |
+| `confirmed` | 会話を記録済みです。`connection_status` が `observation_failed` なら、送信後の状態照会で失敗しています。再送せず、同じ依頼の `status` と `result` を確認します。 |
 
 旧版の Runner や照合材料がない場合は、この項目がないことがあります。空欄から未送信と判断しないでください。
 

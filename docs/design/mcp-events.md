@@ -195,6 +195,8 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 }
 ```
 
+`delivery_status` が `confirmed` で `connection_status` が `observation_failed` なら、会話の記録後に状態照会が失敗しています。前の成功を最新の状態として扱いません。`failure_code` は `empty_output`（応答なし）、`invalid_output`（応答の形式不正）、`transport_failed`（接続の失敗）などです。Runner が同じ会話を再確認するため、再送や `reconnect` は不要です。
+
 `connection_status` が `reconnecting` なら再照合の受付済みです。同じ実行を `get_worker_run` で確認します。操作先は専用プロファイルでブラウザを開き直し、送った指示書を照合します。確認に失敗しても元の指示を再送しません。ログイン情報の変更や、使用中のブラウザの強制終了は行いません。起動記録が欠けている場合は、操作先を確認して記録を復旧してください。
 
 

@@ -22,7 +22,26 @@ export function museLaunchIssue(run: {
   result?: Record<string, unknown> | null;
 }) {
   if (run.kind !== "muse") return {};
+  const reason = (run.reason ?? "").replace(/^(?:Worker を照合できません。 )?(?:Error: )?/, "");
+  const failure = run.status === "held" ? uncertain.get(reason) : undefined;
   if (run.external_ref?.task_url != null) {
+    // 状態照会で例外が出ると external_ref には直前の成功が残る。送信記録は
+    // 保ったまま今回の失敗を優先する。旧版のエラーには生の出力が続く場合がある。
+    const legacy = "qt-muse の出力を解釈できません:";
+    const code =
+      run.status === "held" && reason.startsWith(legacy)
+        ? reason.slice(legacy.length).trim()
+          ? "invalid_output"
+          : "empty_output"
+        : failure;
+    if (code && code !== "missing_receipt")
+      return {
+        delivery_status: "confirmed",
+        connection_status: "observation_failed",
+        failure_code: code,
+        can_reconnect: false,
+        detail: "送信済みの会話を確認できませんでした。再送せず同じ実行の次の照会を待ってください",
+      };
     const sample = run.external_ref.muse_observation;
     const connection_status =
       sample === "profile_busy" ||
@@ -56,19 +75,13 @@ export function museLaunchIssue(run: {
   ) {
     return { delivery_status: "not_sent", failure_code: code, detail: MUSE_NOT_SENT[code] };
   }
-  if (run.status === "held") {
-    const failure = uncertain.get(
-      (run.reason ?? "").replace(/^(?:Worker を照合できません。 )?(?:Error: )?/, ""),
-    );
-    if (failure)
-      return {
-        delivery_status: "unknown",
-        failure_code: failure,
-        connection_status:
-          run.result?.reconnect_requested === true ? "reconnecting" : "unconfirmed",
-        can_reconnect: failure !== "missing_receipt" && run.result == null && !run.control,
-        detail: "送信の成否を確認中です。同じ依頼を再送しないでください",
-      };
-  }
+  if (failure)
+    return {
+      delivery_status: "unknown",
+      failure_code: failure,
+      connection_status: run.result?.reconnect_requested === true ? "reconnecting" : "unconfirmed",
+      can_reconnect: failure !== "missing_receipt" && run.result == null && !run.control,
+      detail: "送信の成否を確認中です。同じ依頼を再送しないでください",
+    };
   return {};
 }
