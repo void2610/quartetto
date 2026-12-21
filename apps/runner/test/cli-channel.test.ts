@@ -13,7 +13,7 @@ import {
   instructionResult,
   submitInstruction,
 } from "../src/worker-instructions.js";
-import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, CLI_TEST_PATH, PROJECT_CONFIG } from "./fixtures.js";
 
 const cli = String.raw`#!/usr/bin/env python3
 import sys, os, json, time
@@ -147,7 +147,7 @@ function fixture(mode: string) {
       const run = spawnSync("/bin/sh", ["-c", argv[2] ?? ""], {
         env: {
           HOME: home,
-          PATH: "/usr/bin:/bin",
+          PATH: CLI_TEST_PATH,
           TEST_MODE: mode,
           ANTHROPIC_API_KEY: "unwanted",
           CLAUDE_CODE_OAUTH_TOKEN: "other",

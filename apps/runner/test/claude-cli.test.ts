@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { type LeaseWithContext, adapterKindOf } from "@quartetto/core/pure/worker";
 import { expect, it } from "vitest";
 import { claudeCliSpec } from "../src/adapters/claude-cli.js";
-import { AGENT_CONFIG, PROJECT_CONFIG } from "./fixtures.js";
+import { AGENT_CONFIG, CLI_TEST_PATH, PROJECT_CONFIG } from "./fixtures.js";
 
 function context(): LeaseWithContext {
   return {
@@ -61,7 +61,7 @@ touch "$HOME/request"`,
       resumeSessionId: null,
     });
     const result = spawnSync("/bin/sh", ["-c", script], {
-      env: { HOME: dir, qt_bin: binary, PATH: "/usr/bin:/bin" },
+      env: { HOME: dir, qt_bin: binary, PATH: CLI_TEST_PATH },
       encoding: "utf8",
     });
     expect(result.status).toBe(96);
