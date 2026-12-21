@@ -206,6 +206,7 @@ describe("組み込みの段", () => {
       "leftover-work",
       "symptom-acceptance",
       "unpushed-work",
+      "codex-thread",
       "companion-processes",
       "recording",
     ]);
@@ -252,7 +253,7 @@ describe("整理役の lease の段", () => {
     const names = (kind: string) =>
       LIFECYCLE_STEPS.filter((s) => s.appliesTo(organizerLease(kind))).map((s) => s.name);
     expect(names("claude-api")).toEqual(["workload-budget", "organizer", "worker-plugin"]);
-    expect(names("codex")).toEqual(["workload-budget", "organizer"]);
+    expect(names("codex")).toEqual(["workload-budget", "organizer", "codex-thread"]);
     expect(names("muse")).toEqual(["organizer", "muse-thread", "muse-unity"]);
   });
 
