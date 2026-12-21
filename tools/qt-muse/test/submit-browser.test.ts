@@ -17,6 +17,7 @@ it("照合する URL は Muse のスレッドのみに限定して検索条件�
     "https://muse.ai/thread/x/edit",
     "http://muse.ai/thread/x",
     "https://muse.ai/thread/x%2fy",
+    "https://muse.ai/thread/new",
   ])
     expect(threadUrl(raw)).toBeNull();
 });
@@ -86,6 +87,21 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
         'history.pushState({},"","/thread/early")',
       );
       await expect(send()).resolves.toBe("https://muse.ai/thread/early");
+      expect(await page.title()).toBe("1");
+      // 新しいサイドチャットを押すと /thread/new を表示し、送信後に会話の ID へ変わる画面。
+      const bubble = `const item=document.createElement('div');
+    item.setAttribute("data-message-item","");
+    item.setAttribute("data-message-role","user");
+    item.textContent=box.value;
+    document.body.appendChild(item);`;
+      html = fixture(
+        `${bubble}setTimeout(()=>history.replaceState({},"","/thread/real-01"),1500);`,
+        'history.pushState({},"","/thread/new")',
+      );
+      await expect(send()).resolves.toBe("https://muse.ai/thread/real-01");
+      expect(await page.title()).toBe("1");
+      html = fixture(bubble, 'history.pushState({},"","/thread/new")');
+      await expect(send(4_000)).rejects.toThrow("muse_delivery_unconfirmed");
       expect(await page.title()).toBe("1");
       html = fixture("", 'history.pushState({},"","/thread/unconfirmed")');
       await expect(loseResponse()).rejects.toThrow("muse_delivery_unconfirmed");

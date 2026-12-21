@@ -7,6 +7,7 @@ import {
   MuseNotSent,
   type MuseRun,
   isMuseNotSentReason,
+  isMusePlaceholderThread,
   isMuseThread,
   parseMuseRun,
 } from "@quartetto/core/pure/muse-run";
@@ -68,13 +69,17 @@ function load(path: string, { lease_id, task_id }: Owner, digest?: string) {
   if (digest !== undefined && receipt.digest !== digest)
     throw new Error("同じ lease の指示書が異なります");
   if (isMuseThread(receipt.task_url)) return { task_url: receipt.task_url as string };
+  // 旧版は送信直後の仮の URL (/thread/new) を記録していた。開き直すと空の
+  // サイドチャットになるため、送信済みで会話が未確定の記録として照合し直す。
+  const placeholder = isMusePlaceholderThread(receipt.task_url);
   if (
-    receipt.task_url !== undefined ||
+    (receipt.task_url !== undefined && !placeholder) ||
     typeof receipt.digest !== "string" ||
     !/^[0-9a-f]{64}$/.test(receipt.digest)
   )
     throw new Error("Muse の起動記録を確認できません");
   const pending = { lease_id, task_id, digest: receipt.digest };
+  if (placeholder) throw new PendingReceipt(pending, 0);
   if (isMuseNotSentReason(receipt.not_sent) && receipt.attempted_at === undefined)
     throw new MuseNotSent(receipt.not_sent, lease_id, task_id);
   // Enter 直前に preparing_pid は消える。旧版や送信後の記録ではプロセスが
