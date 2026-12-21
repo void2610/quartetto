@@ -132,12 +132,15 @@ export async function startOnMcp(env: Env, work: Work, assignment?: Assignment) 
     request_id: target.request_id,
     binding,
     task_id: receipt.task_id as string,
+    receipt: async () => invoke("get_worker_start"),
     read,
     reopen: async (expected_updated_at: string) =>
       invoke("console_reopen_task", { id: receipt.task_id, expected_updated_at }),
     send: async (text: string, instruction_id: string) =>
       invoke("queue_worker_instruction", { ...(await fence()), instruction_id, text }),
-    control: async (action: "cancel" | "close" | "interrupt" | "set_branch", branch?: string) =>
-      invoke("control_worker_run", { ...(await fence()), action, branch }),
+    control: async (
+      action: "cancel" | "close" | "interrupt" | "set_branch" | "reconnect",
+      branch?: string,
+    ) => invoke("control_worker_run", { ...(await fence()), action, branch }),
   };
 }

@@ -3,18 +3,58 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import { parseBriefHeaders } from "@quartetto/core/pure/brief";
 import { isValidId } from "@quartetto/core/pure/ids";
-import { type MuseRun, isMuseThread, parseMuseRun } from "@quartetto/core/pure/muse-run";
+import {
+  MuseNotSent,
+  type MuseRun,
+  isMuseNotSentReason,
+  isMuseThread,
+  parseMuseRun,
+} from "@quartetto/core/pure/muse-run";
 import { errors } from "playwright-core";
 import type { DriverLike } from "./cli.js";
-import { acquireLock } from "./lock.js";
+import { type LockHandle, LockTimeoutError, acquireLock, processExited } from "./lock.js";
+import { BeforeMuseSend } from "./submit.js";
 
-type Driver = Pick<DriverLike, "submit" | "status" | "reply" | "history" | "cancel" | "archive">;
+type Driver = Pick<
+  DriverLike,
+  "recover" | "submit" | "status" | "reply" | "history" | "cancel" | "archive"
+>;
 
 export const RUNNER_STATUS_BUDGET_MS = 25_000;
 
 export class MissingMuseReceiptError extends Error {}
 
-function load(path: string, { lease_id, task_id }: { lease_id: string; task_id: string }) {
+type Owner = Pick<MuseRun, "lease_id" | "task_id">;
+type Pending = Owner & { digest: string };
+
+function record(
+  path: string,
+  owner: Pending,
+  fields:
+    | { task_url: string }
+    | { not_sent: MuseNotSent["reason"] }
+    | { attempted_at: number }
+    | { checked_at: number },
+) {
+  const tmp = `${path}.${randomUUID()}`;
+  writeFileSync(tmp, JSON.stringify({ ...owner, ...fields }), {
+    mode: 0o600,
+    flag: "wx",
+    flush: true,
+  });
+  renameSync(tmp, path);
+}
+
+class PendingReceipt extends Error {
+  constructor(
+    readonly pending: Pending,
+    readonly checkedAt: number,
+  ) {
+    super("Muse の送信結果を確認できないため再送を保留します");
+  }
+}
+
+function load(path: string, { lease_id, task_id }: Owner, digest?: string) {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
@@ -22,12 +62,134 @@ function load(path: string, { lease_id, task_id }: { lease_id: string; task_id: 
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     throw new MissingMuseReceiptError("Muse の起動記録がありません");
   }
-  const record = JSON.parse(text);
-  if (record?.lease_id !== lease_id || record.task_id !== task_id)
+  const receipt = JSON.parse(text);
+  if (receipt?.lease_id !== lease_id || receipt.task_id !== task_id)
     throw new Error("Muse の起動記録と担当が一致しません");
-  if (!isMuseThread(record.task_url))
-    throw new Error("Muse の送信結果を確認できないため再送を保留します");
-  return { task_url: record.task_url as string, digest: record.digest };
+  if (digest !== undefined && receipt.digest !== digest)
+    throw new Error("同じ lease の指示書が異なります");
+  if (isMuseThread(receipt.task_url)) return { task_url: receipt.task_url as string };
+  if (
+    receipt.task_url !== undefined ||
+    typeof receipt.digest !== "string" ||
+    !/^[0-9a-f]{64}$/.test(receipt.digest)
+  )
+    throw new Error("Muse の起動記録を確認できません");
+  const pending = { lease_id, task_id, digest: receipt.digest };
+  if (isMuseNotSentReason(receipt.not_sent) && receipt.attempted_at === undefined)
+    throw new MuseNotSent(receipt.not_sent, lease_id, task_id);
+  // Enter 直前に preparing_pid は消える。旧版や送信後の記録ではプロセスが
+  // いなくても送信済みかもしれないので、この経路で枠は返さない。
+  if (
+    receipt.attempted_at === undefined &&
+    receipt.checked_at === undefined &&
+    processExited(receipt.preparing_pid)
+  ) {
+    record(path, pending, { not_sent: "controller_stopped" });
+    throw new MuseNotSent("controller_stopped", lease_id, task_id);
+  }
+  throw new PendingReceipt(
+    pending,
+    receipt.preparing_pid !== undefined
+      ? Number.POSITIVE_INFINITY
+      : typeof receipt.checked_at === "number"
+        ? receipt.checked_at
+        : 0,
+  );
+}
+
+// 同じ lease の再送はロックを取る前に照合する。送信結果は一時ファイルから
+// 置き換える。途中で落ちたら送信段階が残り、指示を再送しない。
+async function submitOnce(
+  driver: Driver,
+  request: MuseRun,
+  directory: string,
+  profileLock: string | null,
+  goal: string,
+) {
+  const { lease_id, task_id } = request;
+  const owner = { lease_id, task_id };
+  const path = join(directory, `${lease_id}.json`);
+  const headers = parseBriefHeaders(goal);
+  if (headers.lease_id !== lease_id || headers.task_id !== task_id)
+    throw new Error("Muse の指示書と担当が一致しません");
+  const digest = createHash("sha256").update(goal).digest("hex");
+  if (existsSync(path)) {
+    const receipt = load(path, owner, digest);
+    return { task_url: receipt.task_url, state: "running" };
+  }
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const pending = { ...owner, digest };
+  writeFileSync(path, JSON.stringify({ ...pending, preparing_pid: process.pid }), {
+    mode: 0o600,
+    flag: "wx",
+    flush: true,
+  });
+  let attempted = false;
+  let lock: LockHandle | undefined;
+  try {
+    if (profileLock)
+      lock = await acquireLock(profileLock).catch((e: unknown) => {
+        if (e instanceof LockTimeoutError) throw new BeforeMuseSend("profile_busy");
+        throw e;
+      });
+    const result = await driver.submit(goal, () => {
+      record(path, pending, { attempted_at: Date.now() });
+      attempted = true;
+    });
+    if (!isMuseThread(result.task_url)) throw new Error("Muse のサイドチャットを確認できません");
+    record(path, pending, { task_url: result.task_url });
+    return result;
+  } catch (e) {
+    if (attempted) throw e;
+    if (!(e instanceof BeforeMuseSend)) {
+      // 送信フックに未対応の操作先や例外からは未送信を推定しない。
+      record(path, pending, { attempted_at: Date.now() });
+      throw e;
+    }
+    record(path, pending, { not_sent: e.reason });
+    throw new MuseNotSent(e.reason, lease_id, task_id);
+  } finally {
+    lock?.release();
+  }
+}
+
+// 確定済みの照合はロック不要。未確定だけ、専用プロファイルが空いたときに
+// ブラウザを開き直す。送信や承認は行わず、見つからないことは未送信とみなさない。
+async function lookup(
+  driver: Driver,
+  path: string,
+  owner: Owner,
+  profileLock: string | null,
+  refresh: boolean,
+) {
+  const recent = (error: unknown) =>
+    !(error instanceof PendingReceipt) ||
+    Date.now() - error.checkedAt < (refresh ? 15_000 : 5 * 60_000);
+  try {
+    return load(path, owner);
+  } catch (error) {
+    if (!profileLock || !driver.recover || recent(error)) throw error;
+    const lock = await acquireLock(profileLock, {
+      timeoutMs: refresh ? 2_000 : 500,
+      pollMs: 100,
+    }).catch(() => null);
+    if (!lock) throw error;
+    try {
+      // 待っている間に送信が完了している場合がある。
+      try {
+        return load(path, owner);
+      } catch (next) {
+        if (!(next instanceof PendingReceipt) || recent(next)) throw next;
+        record(path, next.pending, { checked_at: Date.now() });
+        const task_url = await driver.recover(next.pending).catch(() => null);
+        if (!isMuseThread(task_url)) throw next;
+        record(path, next.pending, { task_url });
+        return { task_url };
+      }
+    } finally {
+      lock.release();
+    }
+  }
 }
 
 export async function runMuseRequest(
@@ -38,12 +200,20 @@ export async function runMuseRequest(
 ) {
   const request = parseMuseRun(stdin);
   const { args } = request;
+  if (args[0] === "submit" && args[1] === "--goal" && args[2] && args.length === 3)
+    return submitOnce(driver, request, directory, profileLock, args[2]);
   const stopRecheck = args[0] === "status" && args.at(-1) === "--short-profile-lock";
   if (stopRecheck) request.args = args.slice(0, -1);
-  // Lookup only reads the receipt and validates its owner. The completed
-  // receipt is published by atomic rename; a pending receipt stays unusable.
-  if (!profileLock || (args.length === 1 && args[0] === "lookup"))
-    return runParsedMuseRequest(driver, request, directory, stopRecheck);
+  const refresh = args.length === 2 && args[1] === "--refresh";
+  if ((args.length === 1 || refresh) && args[0] === "lookup")
+    return lookup(
+      driver,
+      join(directory, `${request.lease_id}.json`),
+      request,
+      profileLock,
+      refresh,
+    );
+  if (!profileLock) return runParsedMuseRequest(driver, request, directory, stopRecheck);
 
   // A routine browser observation should yield quickly to the current holder.
   // Only the exact owned cancel operation may opt into a short acquisition.
@@ -77,36 +247,7 @@ async function runParsedMuseRequest(
   const [command, flag, value, ...rest] = args;
   const path = join(directory, `${lease_id}.json`);
   const owner = { lease_id, task_id };
-  if (command === "submit" && flag === "--goal" && value && !rest.length) {
-    const headers = parseBriefHeaders(value);
-    if (headers.lease_id !== lease_id || headers.task_id !== task_id)
-      throw new Error("Muse の指示書と担当が一致しません");
-    const digest = createHash("sha256").update(value).digest("hex");
-    if (existsSync(path)) {
-      const receipt = load(path, owner);
-      if (receipt.digest !== digest) throw new Error("同じ lease の指示書が異なります");
-      return { task_url: receipt.task_url, state: "running" };
-    }
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    // ブラウザで送信した直後に通信が途絶えても同じ作業をもう一度依頼しない。
-    writeFileSync(path, JSON.stringify({ ...owner, digest }), {
-      mode: 0o600,
-      flag: "wx",
-      flush: true,
-    });
-    const result = await driver.submit(value);
-    if (!isMuseThread(result.task_url)) throw new Error("Muse のサイドチャットを確認できません");
-    const tmp = `${path}.${randomUUID()}`;
-    writeFileSync(tmp, JSON.stringify({ ...owner, digest, task_url: result.task_url }), {
-      mode: 0o600,
-      flag: "wx",
-      flush: true,
-    });
-    renameSync(tmp, path);
-    return result;
-  }
   const { task_url } = load(path, owner);
-  if (command === "lookup" && args.length === 1) return { task_url };
   if (flag !== "--task" || value !== task_url)
     throw new Error("Muse の操作先が起動記録と異なります");
   // ファイル入出力・権限の承認・任意の API 操作はこの入口から受け取らない。

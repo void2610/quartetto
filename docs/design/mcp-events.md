@@ -181,7 +181,22 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 |---|---|
 | `get_worker_run` | 割当済みの作業の lease・version、状態、結果の種別、入力／人間の承認待ちの区別。起動受付だけの状態は `get_worker_start`。通常は Worker のテキスト、ホスト、URL、承認内容・識別子は返さない |
 | `queue_worker_instruction` | [追加指示](worker-instructions.md#mcp-からの操作) に `instruction_id` と `text` を指定する。同一 ID・同一本文の再試行は元の配送状態とサーバー発行の `instruction_seq` を返す。別本文は拒否 |
-| `control_worker_run` | `action` で停止（`cancel`）・対応する Worker の一時停止（`interrupt`）・終了（`close`）・ブランチ変更（`set_branch` と `branch`）を依頼する。古い version は拒否して状態の読み直しを求める。依頼受付は終了や lease 返却を意味しない |
+| `control_worker_run` | `action` で停止（`cancel`）・対応する Worker の一時停止（`interrupt`）・終了（`close`）・再接続（`reconnect`）・ブランチ変更（`set_branch` と `branch`）を依頼する。古い version は拒否して状態の読み直しを求める。依頼受付は終了や lease 返却を意味しない |
+
+**Muse への再接続**　`get_worker_run` が `held`、`delivery_status` が `unknown`、`can_reconnect` が真のときに限ります。元の `project_id` と `request_id`、最新の `lease_id` と `version` を使います。
+
+```json
+{
+  "project_id": "example",
+  "request_id": "check-readme-01",
+  "lease_id": "lse_0123456789abcdef",
+  "expected_version": 3,
+  "action": "reconnect"
+}
+```
+
+`connection_status` が `reconnecting` なら再照合の受付済みです。同じ実行を `get_worker_run` で確認します。操作先は専用プロファイルでブラウザを開き直し、送った指示書を照合します。確認に失敗しても元の指示を再送しません。ログイン情報の変更や、使用中のブラウザの強制終了は行いません。起動記録が欠けている場合は、操作先を確認して記録を復旧してください。
+
 
 `get_worker_run` の `control_pending` は、処理中の停止や終了などの依頼を表す。実行が `finished` または `failed` になると `null` を返す。停止時の `cancellation` は終了後も確認できる。制御の依頼がない実行中の作業でも `control_pending` は `null` なので、終了は実行の `status` で判定する。
 

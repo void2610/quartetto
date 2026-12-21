@@ -25,6 +25,7 @@ export async function restoreThread(
   ctx: LeaseWithContext,
   recorded: Obj,
   remote: Obj | null,
+  reconnect = false,
 ) {
   const { target, control, label } = binding;
   if (
@@ -33,7 +34,7 @@ export async function restoreThread(
   )
     throw new Error(`${label} の操作ホストが起動時と異なります`);
   // 起動の報告が届いていない場合だけ、操作先が保存した同じ会話を探す
-  const url = remote?.[target.urlKey] ?? (await control.lookup(ctx));
+  const url = remote?.[target.urlKey] ?? (await control.lookup(ctx, reconnect));
   if (
     !target.validUrl(url) ||
     (recorded[target.urlKey] != null && threadUrl(target, recorded) !== url)

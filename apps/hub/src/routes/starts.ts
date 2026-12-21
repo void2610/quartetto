@@ -20,6 +20,7 @@ import { tryAcquire } from "../lease-capacity.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
 import { mcpOwners, mcpStartGrants } from "../mcp-oauth.js";
 import { mcpTaskProgress } from "../mcp-task-progress.js";
+import { museLaunchIssue } from "../muse-launch.js";
 import { runnerDocumentStatements } from "../runner-deliverables.js";
 import {
   authorizedRunners,
@@ -666,6 +667,7 @@ export async function externalStartStatus(
     status: row.status,
     reason: row.reason,
     worker_status: owned?.status ?? null,
+    ...(owned && input.kind === "muse" ? museLaunchIssue(view(owned)) : {}),
     ...(owned?.status === "queued"
       ? { wait_reason: waitReason(owned.reason, input.kind ?? DEFAULT_RUNNER_KIND) }
       : {}),
@@ -1096,6 +1098,7 @@ export const runnerControlBody = z.discriminatedUnion("action", [
   z.object({ lease_id: id, action: z.literal("cancel") }).strict(),
   z.object({ lease_id: id, action: z.literal("close") }).strict(),
   z.object({ lease_id: id, action: z.literal("interrupt") }).strict(),
+  z.object({ lease_id: id, action: z.literal("reconnect") }).strict(),
   z
     .object({
       lease_id: id,
@@ -1142,7 +1145,17 @@ export async function controlRunnerStart(
   }`;
   const params = [key, input.lease_id, row.version, row.status, ...(fence ? [fence.project] : [])];
   const updates: D1PreparedStatement[] = [];
-  if (input.action === "set_branch") {
+  if (input.action === "reconnect") {
+    // 再接続は起動結果が不明な会話だけ。制御や入力待ちの結果を上書きしない。
+    if (!fence || !museLaunchIssue(view(row)).can_reconnect || row.task_status === "cancelled")
+      throw new ApiError("validation_failed", "この依頼は再接続できません");
+    updates.push(
+      db
+        .prepare(`UPDATE worker_starts SET result=?,version=version+1,updated_at=? WHERE ${guard}
+      AND control IS NULL AND (result IS NULL OR result='null')`)
+        .bind(JSON.stringify({ reconnect_requested: true }), ts, ...params),
+    );
+  } else if (input.action === "set_branch") {
     const patch = JSON.stringify({ brief_branch: input.brief_branch, brief_pr: input.brief_pr });
     updates.push(
       db

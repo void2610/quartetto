@@ -36,3 +36,28 @@ export function parseMuseRun(text: string): MuseRun {
     throw new Error("Muse の起動依頼が不正です");
   return { lease_id: data.lease_id, task_id: data.task_id, args: data.args };
 }
+
+// 操作先が送信前に止まったと証明できる分類だけを共有する。ブラウザの例外文からは判定しない。
+export const MUSE_NOT_SENT = {
+  profile_busy: "Muse のブラウザの順番待ちが時間切れになりました",
+  controller_stopped: "Muse の操作が送信前に終了しました",
+  browser_start: "Muse のブラウザを起動できませんでした",
+  navigation: "Muse の画面を開けませんでした",
+  sign_in_required: "Muse へのログインが必要です",
+  new_side_chat: "新しいサイドチャットを開けませんでした",
+  composer: "新しいサイドチャットに指示を入力できませんでした",
+} as const;
+export type MuseNotSentReason = keyof typeof MUSE_NOT_SENT;
+export function isMuseNotSentReason(reason: unknown): reason is MuseNotSentReason {
+  return typeof reason === "string" && Object.hasOwn(MUSE_NOT_SENT, reason);
+}
+
+export class MuseNotSent extends Error {
+  constructor(
+    readonly reason: MuseNotSentReason,
+    readonly lease_id: string,
+    readonly task_id: string,
+  ) {
+    super(`muse_not_sent:${reason}`);
+  }
+}

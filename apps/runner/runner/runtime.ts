@@ -42,6 +42,12 @@ const execute: ProcessRun = async ([command, ...args], opts = {}) => {
         encoding: "utf8",
       },
       (err, stdout, stderr) => {
+        if (err?.killed && err.signal === "SIGTERM")
+          return reject(
+            Object.assign(new Error("コマンドの実行が時間切れになりました"), {
+              name: "TimeoutError",
+            }),
+          );
         if (err && typeof err.code !== "number")
           return reject(new Error(`${command} を実行できません (${err.code ?? err.signal})`));
         resolve({

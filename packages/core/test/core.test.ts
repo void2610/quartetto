@@ -38,6 +38,10 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(brief).toContain('"lease_id": "lse_0123456789abcdef"');
     expect(brief).toContain('"branch": "work/tsk_0123456789abcdef"');
     expect(brief).toContain("最大2回まで報告のやり直しを求められる");
+    expect(brief).toContain("確認した既存の HEAD や URL は成果コミットとして登録しない");
+    expect(brief).toContain('"text_artifact" に実測結果');
+    expect(brief).toContain("実際に作った PR やコミットの URL");
+    expect(brief).not.toContain("owner/repo#123");
     expect(brief).toContain(
       "返事は send_message で送らず、最後の応答に書く。Runner がセッションのログを読む",
     );

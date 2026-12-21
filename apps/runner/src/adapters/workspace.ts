@@ -18,8 +18,15 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
 }
 
-function agentHost(lease: LeaseWithContext): string {
-  return leaseConfigString(lease, "ssh_host");
+// ブラウザを操作する台とは別に、割り当てた Mac で Unity などを動かす。
+export function browserWorkHost(lease: LeaseWithContext) {
+  if (
+    profileOf(lease)?.session !== "browser" ||
+    !lease.lease.host_id ||
+    lease.host?.id !== lease.lease.host_id
+  )
+    return null;
+  return lease.host;
 }
 
 /** local.path を Mac 側のシェルで使う形にする ($HOME 始まりか絶対パス) */
@@ -49,15 +56,19 @@ export function workDirArgument(lease: LeaseWithContext): string {
 }
 
 export function projectWorkDirShell(lease: LeaseWithContext): string {
-  const ssh = agentHost(lease);
-  const host = profileOf(lease)?.session === "browser" ? lease.controlHost : lease.host;
+  const assigned = browserWorkHost(lease);
+  const ssh = assigned ? assigned.config?.ssh_host : leaseConfigString(lease, "ssh_host");
+  if (typeof ssh !== "string" || !ssh) throw new Error("作業ホストの ssh_host がありません");
+  const host =
+    assigned ?? (profileOf(lease)?.session === "browser" ? lease.controlHost : lease.host);
   const id = host?.id ?? lease.lease.host_id ?? ssh;
   const path = workspaceFor(
     {
       id,
       config: {
         ssh_host: ssh,
-        repo_root: host?.config?.repo_root ?? lease.worker.config?.repo_root,
+        repo_root:
+          host?.config?.repo_root ?? (assigned ? undefined : lease.worker.config?.repo_root),
       },
     },
     lease.project,
@@ -65,6 +76,7 @@ export function projectWorkDirShell(lease: LeaseWithContext): string {
   if (path) return localShellPath(path);
   const local = projectLocalOf(lease.project.config, ssh);
   if (local) throw new Error("このプロジェクトは指定されたホストでしか動かせません");
+  if (assigned) throw new Error("割り当てたホストに作業フォルダがありません");
   const root = leaseConfigString(lease, "repo_root");
   return `${localShellPath(root.replace(/\/+$/, ""))}/${repoDirName(lease.project.repo)}`;
 }
