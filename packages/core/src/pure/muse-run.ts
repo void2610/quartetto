@@ -11,9 +11,25 @@ export interface MuseRun {
   args: string[];
 }
 
+// 送信直後の画面は会話が作られる前に /thread/new を表示する。これは会話の ID ではなく、
+// 開き直すと空の新しいサイドチャットになるため、送信先として記録しない。
+const MUSE_PLACEHOLDER_THREADS = new Set(["new"]);
+
+function museThreadId(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  return /^https:\/\/muse\.ai\/thread\/([a-zA-Z0-9-]+)\/?$/.exec(url)?.[1] ?? null;
+}
+
 // メインチャットや別のサイトに担当中の指示を送らない。
 export function isMuseThread(url: unknown): url is string {
-  return typeof url === "string" && /^https:\/\/muse\.ai\/thread\/[a-zA-Z0-9-]+\/?$/.test(url);
+  const id = museThreadId(url);
+  return id !== null && !MUSE_PLACEHOLDER_THREADS.has(id.toLowerCase());
+}
+
+/** 会話が作られる前の仮の URL (/thread/new)。送信済みかどうかの根拠にはならない */
+export function isMusePlaceholderThread(url: unknown): url is string {
+  const id = museThreadId(url);
+  return id !== null && MUSE_PLACEHOLDER_THREADS.has(id.toLowerCase());
 }
 
 export function parseMuseRun(text: string): MuseRun {

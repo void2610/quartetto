@@ -128,6 +128,7 @@ async function prepare(page: Page, goal: string, end: number) {
 }
 
 // 先に URL が発行される画面では、その URL だけで送信済みにしない。
+// 送信直後の /thread/new は threadUrl が null を返すので、会話の ID に変わるまで待つ。
 // 指示書の先頭にある担当 ID を本人が送った吹き出しだけで照合する。
 export async function hasOutgoingBrief(page: Page, owner: { lease_id: string; task_id: string }) {
   const marker = `QT-LEASE: ${owner.lease_id} QT-TASK: ${owner.task_id}`;

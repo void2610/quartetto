@@ -84,6 +84,8 @@ it("別の作業の操作、権限の承認、任意の引数、メインチャ�
     "https://other/thread/x",
     "https://muse.ai/thread/../etc",
     "https://muse.ai/thread/x\n",
+    "https://muse.ai/thread/new",
+    "https://muse.ai/thread/NEW/",
   ])
     expect(isMuseThread(input)).toBe(false);
   await expect(run(["submit", "--goal", goal], { lease_id: "../fake" })).rejects.toThrow();
@@ -389,4 +391,35 @@ it("送信操作の後は未送信の例外でも再送しない。本人の指�
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("送信直後の仮の URL (/thread/new) を会話として記録せず、旧版の記録は照合し直す", async () => {
+  const { driver, run, receipt, dir } = setup();
+  driver.submit.mockImplementation(async (_text, beforeSend) => {
+    beforeSend();
+    return { state: "running", task_url: "https://muse.ai/thread/new" };
+  });
+  await expect(run(["submit", "--goal", goal])).rejects.toThrow("サイドチャット");
+  const pending = JSON.parse(readFileSync(receipt, "utf8"));
+  expect(pending.task_url).toBeUndefined();
+  expect(pending.attempted_at).toBeGreaterThan(0);
+  // 旧版が書いた /thread/new の記録は送信済み・会話未確定として扱う。
+  writeFileSync(
+    receipt,
+    JSON.stringify({ ...owner, digest: pending.digest, task_url: "https://muse.ai/thread/new" }),
+  );
+  await expect(run(["lookup"])).rejects.toThrow("保留");
+  await expect(run(["submit", "--goal", goal])).rejects.toThrow("保留");
+  const recover = vi.fn().mockResolvedValue(url);
+  await expect(
+    runMuseRequest(
+      { ...driver, recover },
+      JSON.stringify({ ...owner, args: ["lookup"] }),
+      dir,
+      join(dir, "profile.lock"),
+    ),
+  ).resolves.toEqual({ task_url: url });
+  expect(recover).toHaveBeenCalledWith({ ...owner, digest: pending.digest });
+  expect(JSON.parse(readFileSync(receipt, "utf8")).task_url).toBe(url);
+  expect(driver.submit).toHaveBeenCalledOnce();
 });
