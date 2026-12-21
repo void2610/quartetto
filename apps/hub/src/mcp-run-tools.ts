@@ -64,7 +64,7 @@ const definitions = {
     permission: "read",
     description:
       "Read Muse readiness before sending a Muse request: sign_in (signed_in/signed_out/unknown), app (responding/not_responding/unknown), the latest usage windows with measured_at, paused_until, and last_failure with its reason and since. Observed by the periodic usage check, so unknown means no recent check.",
-    inputSchema: schema({}),
+    inputSchema: schema({ project_id: fields.project_id }),
     annotations: { readOnlyHint: true },
   },
   list_worker_starts: {
