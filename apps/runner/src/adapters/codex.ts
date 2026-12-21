@@ -10,6 +10,7 @@ import {
   parseCliEvents,
 } from "./cli-common.js";
 import { DEFAULT_CODEX_MODEL, codexInput } from "./codex-rpc.js";
+import { unarchiveCodexThread } from "./codex-thread.js";
 import { workDirArgument } from "./workspace.js";
 
 export function parseCodexEvents(text: string): CliEvents {
@@ -47,6 +48,7 @@ export const codexSpec: HeadlessCliSpec = {
     "- 書き込みは作業フォルダの中だけ (sandbox は workspace-write)。作業フォルダの .git はブランチの作成とコミットのために書き込める。外への書き込みは失敗するので、要る場合は報告に残す",
   ],
   async extraRunArgs(caps, lease, host, resumeSessionId) {
+    if (resumeSessionId) await unarchiveCodexThread(caps, lease, resumeSessionId);
     // exec resume だけは初回の書き込み範囲を引き継ぐ。App Server にはターンごとに渡す。
     if (resumeSessionId && !lease.lease.external_ref?.live_input) return "";
     // 整理役のトークンは作業フォルダの外のタスクごとのフォルダにあるので、そのフォルダだけを足す

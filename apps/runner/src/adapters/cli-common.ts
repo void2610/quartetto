@@ -126,7 +126,7 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value ? value : null;
 }
 
-function hostOf(lease: LeaseWithContext): string {
+export function hostOf(lease: LeaseWithContext): string {
   const agentHost = leaseConfigString(lease, "ssh_host");
   return projectLocalOf(lease.project.config, agentHost)?.host ?? agentHost;
 }

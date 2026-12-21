@@ -19,6 +19,7 @@ import { createAntigravityAdapter } from "./antigravity.js";
 import { createClaudeApiAdapter } from "./claude-api.js";
 import { createClaudeCliAdapter } from "./claude-cli.js";
 import { readClaudeUsage } from "./claude-usage.js";
+import { archiveCodexThread } from "./codex-thread.js";
 import { readCodexUsage } from "./codex-usage.js";
 import { createCodexAdapter } from "./codex.js";
 import { readMuseUsage } from "./muse-usage.js";
@@ -58,7 +59,11 @@ const adapters: { [K in WorkerKind]: Registration<K> } = {
       },
     ],
   },
-  codex: { create: createCodexAdapter, measure: readCodexUsage },
+  codex: {
+    create: createCodexAdapter,
+    measure: readCodexUsage,
+    steps: [{ name: "codex-thread", cleanup: archiveCodexThread }],
+  },
   antigravity: { create: createAntigravityAdapter, measure: readAgyUsage },
 };
 
