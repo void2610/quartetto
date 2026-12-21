@@ -16,6 +16,7 @@ import type { ExternalGrant } from "./external-clients.js";
 import { RESTART_TARGETS, requestHostRestart } from "./host-restarts.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
 import { museLaunchIssue } from "./muse-launch.js";
+import { museStatus } from "./muse-status.js";
 import { controlRunnerStart, ownedExternalRun } from "./routes/starts.js";
 import { workerBranch } from "./worker-branch.js";
 import { enqueueInstruction } from "./worker-instructions.js";
@@ -71,6 +72,13 @@ const definitions = {
       target: { type: "string", enum: ["muse", "runner"] },
     }),
     annotations: writeAnnotations,
+  },
+  get_muse_status: {
+    permission: "read",
+    description:
+      "Read Muse readiness before sending a Muse request: sign_in (signed_in/signed_out/unknown), app (responding/not_responding/unknown), the latest usage windows with measured_at, paused_until, and last_failure with its reason and since. Observed by the periodic usage check, so unknown means no recent check.",
+    inputSchema: schema({}),
+    annotations: { readOnlyHint: true },
   },
   list_worker_starts: {
     permission: "read",
@@ -343,6 +351,12 @@ export async function callRunTool(
     if (!grant.projects.includes(input.project_id))
       throw new ApiError("forbidden", "Project is not permitted");
     return requestHostRestart(env, grant.id, principal.id, input);
+  }
+  if (name === "get_muse_status") {
+    const { project_id } = z.object({ project_id: id }).strict().parse(payload);
+    if (!grant.projects.includes(project_id) || !grant.kinds.includes("muse"))
+      throw new ApiError("forbidden", "Muse is not permitted");
+    return museStatus(env);
   }
   if (name === "list_worker_starts") {
     const { project_id, cursor, limit } = z

@@ -221,6 +221,10 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 - `runner` では、Runner が自分を止めて終了コード 75 で終わり、launchd や systemd に起こし直させる。起動し直した Runner の poll が届いたら `succeeded` とする。担当中の Worker は手放さず、起動し直した Runner が引き継ぐ。常駐の仕組みの下で動いていない Runner は `runner_not_supervised` で断る。
 - 10 分たっても終わらない依頼は `failed` にする。理由は、受け取られなければ `runner_absent`、Runner が戻らなければ `runner_not_back`、Muse の再起動が終わらなければ `timeout`。
 
+### Muse の状態を確かめる
+
+`get_muse_status` に `project_id` を渡すと、Muse に送る前に端末側の状態を読める。Runner の定期の使用量の取得が毎回 Muse の画面を開くため、その結果を観測として返す。`sign_in` はログインを求められたら `signed_out`、`app` は画面が開けず時間切れなどで取れなければ `not_responding`。最後に取れた使用量を `usage`、それより後の取得の失敗を `last_failure`（理由と失敗し始めた時刻）で返す。最後の取得が古いときは `unknown` とし、断定しない。`run_permissions` の `read` と、起動許可に `muse` が要る。
+
 ### 入力待ちの質問に答える
 
 自分が起動した Worker が `pending_action: "input"` になったら、`get_worker_run` に `include_input_questions: true` を付けて照会できる。読み取りと追加指示の両方の許可が必要。たとえば次の引数で照会する。

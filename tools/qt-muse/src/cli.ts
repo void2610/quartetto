@@ -46,6 +46,7 @@ export interface DriverLike {
   cancel(taskUrl: string): Promise<{ ok: true; clicked?: boolean; diagnostics: string }>;
   archive(taskUrl: string): Promise<ArchiveResult>;
   usage(): Promise<{ windows: unknown[]; measured_at: string }>;
+  restart(): Promise<{ state: "restarted"; stopped: number; sign_in: string }>;
   exportLogin(dir: string): Promise<{ ok: true; cookies: number }>;
   importLogin(dir: string): Promise<{ ok: true; cookies: number }>;
   record(
@@ -78,6 +79,7 @@ const COMMANDS = [
   "cancel",
   "archive",
   "usage",
+  "restart",
   "export-login",
   "import-login",
   "record",
@@ -89,7 +91,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const [command, ...rest] = argv;
   if (!command || !(COMMANDS as readonly string[]).includes(command)) {
     throw new UsageError(
-      "usage: qt-muse <submit|status|history|list|panel|reply|approve|decision|deny|cancel|archive|usage|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--identity-token <text> ...] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
+      "usage: qt-muse <submit|status|history|list|panel|reply|approve|decision|deny|cancel|archive|usage|restart|export-login|import-login|record|api|files> [--goal-file <path> | --goal <text>] [--task <url>] [--lease-id <id> --task-id <id>] [--identity-token <text> ...] [--text <text>] [--limit <n>] [--last <n>] [--dir <path>] [--site <domain>] [--path <path>] [--from <path>] [--body-file <path>]",
     );
   }
   const options: Record<string, string> = {};
@@ -235,6 +237,8 @@ export async function runCommand(
       return driver.archive(taskUrl(parsed.options));
     case "usage":
       return driver.usage();
+    case "restart":
+      return driver.restart();
     case "export-login":
       return driver.exportLogin(loginDir(parsed.options));
     case "import-login":

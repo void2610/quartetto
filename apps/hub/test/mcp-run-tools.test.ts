@@ -777,3 +777,43 @@ it("端末の Muse と Runner の再起動を依頼し、Runner の受け取り�
     reason: "runner_absent",
   });
 });
+
+it("Muse を許可された主体にだけ、定期の使用量の取得から見た Muse の状態を返す", async () => {
+  expect((await tool("get_muse_status", { project_id: "quartetto" })).error?.data?.code).toBe(
+    "forbidden",
+  );
+  const clients = env.EXTERNAL_START_CLIENTS;
+  env.EXTERNAL_START_CLIENTS = JSON.stringify(
+    JSON.parse(clients ?? "[]").map((c: { kinds: string[] }) => ({
+      ...c,
+      kinds: [...c.kinds, "muse"],
+    })),
+  );
+  try {
+    const measured_at = new Date().toISOString();
+    const windows = [{ kind: "seven_day", percent_used: 40, resets_at: null }];
+    await env.DB.prepare(
+      `INSERT INTO pools(id,capacity,description,usage,usage_failed_at,usage_failure,created_at,updated_at)
+       VALUES ('muse-subscription',NULL,'',?,?,'unauthenticated',?,?)
+       ON CONFLICT(id) DO UPDATE SET usage=excluded.usage,usage_failed_at=excluded.usage_failed_at,usage_failure=excluded.usage_failure`,
+    )
+      .bind(
+        JSON.stringify({ windows, level: "ok", measured_at }),
+        "2025-01-01T00:00:00.000Z",
+        measured_at,
+        measured_at,
+      )
+      .run();
+    expect(
+      (await tool("get_muse_status", { project_id: "quartetto" })).result.structuredContent,
+    ).toEqual({
+      sign_in: "signed_in",
+      app: "responding",
+      usage: { windows, level: "ok", measured_at },
+      paused_until: null,
+      last_failure: null,
+    });
+  } finally {
+    env.EXTERNAL_START_CLIENTS = clients;
+  }
+});
