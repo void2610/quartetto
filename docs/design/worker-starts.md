@@ -81,7 +81,7 @@ macOS ではログインユーザーの LaunchAgent で `qt-runner` を実行す
 - CLI は自ホストで実行する。準備、指示書、CLI の起動、結果の検証、後片付けには [Worker のライフサイクル](worker-lifecycle.md) と同じ処理を使う。
 - 起動直前に `~/.local/share/quartetto/<kind>/<lease ID>/owner.json` に依頼、タスク、lease、種類、提供先、起動先を保存する。Mac の GUI セッションでは起動を仲介したコマンドと Worker の PID が異なるため、実行中のシェルが記録した PID を照合する。仲介プロセスが PID を書いてから30秒間は、Worker の PID の書き込みを待ち、他の依頼を処理する。書き込みがなければ照合が必要な状態にし、代わりの Worker を立ち上げない。既存の実行は指示書と PID のコマンドを照合して監視する。タスクの取り消し時には所有を確認したプロセスの子に停止を求め、終了記録を待つ。
 - 起動失敗と終了結果は後片付けを済ませて `~/.local/state/quartetto/runner/` の SQLite に記録し、Hub への送信が済んだものを消す。Hub とホスト ID ごとに見回りを排他し、前回と同じ依頼・タスク・lease の未送信結果だけを再送する。結果送信中に Runner が停止しても、起動や後片付けを繰り返さない。
-- 終了を確認できれば報告や失敗理由を記録し、閉じる条件を満たせば片付けて lease を返す。終了結果を確認できない場合は `held` にして再照合を続ける。時間経過を停止の証拠にはしない。起動記録そのものが失われた場合は人による確認が必要。ただし `starting` または `held` の依頼で、Hub にも起動の報告（作業フォルダや会話の担当）が無く `owner.json` も無ければ、Worker を起こす前に Runner が止まったと分かる。同じ台の Runner は一度に 1 つしか回らないので、後片付けを行ってから `failed`（`launch_not_recorded`、取り消し済みなら `cancelled` か `task_cancelled`）を報告して lease を返す。
+- 終了を確認できれば報告や失敗理由を記録し、閉じる条件を満たせば片付けて lease を返す。終了結果を確認できない場合は `held` にして再照合を続ける。時間経過を停止の証拠にはしない。例外として、`cancel` を受けた作業で Runner の生存報告と作業の記録がともに15分途絶えた場合は、Hub が取り消し済みにして lease を返す。起動記録そのものが失われた場合は人による確認が必要。ただし `starting` または `held` の依頼で、Hub にも起動の報告（作業フォルダや会話の担当）が無く `owner.json` も無ければ、Worker を起こす前に Runner が止まったと分かる。同じ台の Runner は一度に 1 つしか回らないので、後片付けを行ってから `failed`（`launch_not_recorded`、取り消し済みなら `cancelled` か `task_cancelled`）を報告して lease を返す。
 - `apps/hub/test/starts.test.ts` は隔離した Hub とテスト用 CLI で二重登録、競合、起動直後の強制終了、PID の不一致、引き継ぎ、実行ファイルがない場合の回収を確かめる。
 - `apps/hub/test/mcp-runner-e2e.test.ts` は MCP から依頼を二重に送り、隔離した Hub と実 Runner プロセスでテスト用 Codex CLI を一度だけ起動する。起動報告前の Runner 強制終了と復旧、成果物の照会、署名付き完了通知が一度だけ届くことまで検証する。本番の AI アカウントや webhook には接続しない。
 
