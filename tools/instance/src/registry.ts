@@ -1,3 +1,4 @@
+import { HubNotPublished, hubFetch } from "@quartetto/connection/hub-fetch";
 import { connectionUrl } from "@quartetto/core/pure/connection";
 import { isSlug } from "@quartetto/core/pure/ids";
 
@@ -11,16 +12,16 @@ export interface Registration {
 export function hubClient(url: string, token: string) {
   const hub = connectionUrl(url);
   async function request(path: string, data?: Row) {
-    const response = await fetch(`${hub}/v1/${path}`, {
+    const response = await hubFetch(`${hub}/v1/${path}`, {
       method: data ? "PUT" : "GET",
       redirect: "error",
-      signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: `Bearer ${token}`,
         ...(data ? { "Content-Type": "application/json", "If-None-Match": "*" } : {}),
       },
       body: data ? JSON.stringify(data) : undefined,
-    }).catch(() => {
+    }).catch((error) => {
+      if (error instanceof HubNotPublished) throw error;
       throw new Error("Hub に接続できません。接続先と起動状態を確認してください");
     });
     if (data && response.status === 412) return null;

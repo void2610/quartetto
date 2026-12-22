@@ -24,6 +24,7 @@
     ".": "./src/files.ts",
     "./commands": "./src/commands.ts",
     "./devices": "./src/devices.ts",
+    "./hub-fetch": "./src/hub-fetch.ts",
     "./profile": "./src/profile.ts",
     "./service": "./src/service.ts",
     "./executable": "./src/executable.ts"

@@ -7,6 +7,7 @@ import {
 } from "@quartetto/core/pure/connection";
 import { isSlug } from "@quartetto/core/pure/ids";
 import { connection, readProfile, requireHost } from "./files.js";
+import { HubNotPublished, hubFetch } from "./hub-fetch.js";
 import {
   type InstallMode,
   configPath,
@@ -50,13 +51,13 @@ function ticket(value: Json) {
 
 async function api(hub: string, token: string, path: string, data?: Json) {
   const url = `${connectionUrl(hub)}/v1/connections/${path}`;
-  const res = await fetch(url, {
+  const res = await hubFetch(url, {
     method: data ? "POST" : "GET",
     redirect: "error",
-    signal: AbortSignal.timeout(15_000),
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: data ? JSON.stringify(data) : undefined,
-  }).catch(() => {
+  }).catch((error) => {
+    if (error instanceof HubNotPublished) throw error;
     throw new Error("Hub に接続できません。接続先と通信状態を確認してください");
   });
   if (!res.ok) {
