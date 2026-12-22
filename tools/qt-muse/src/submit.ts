@@ -59,7 +59,7 @@ export async function findNewSideChat(page: Page, end: number): Promise<Locator>
   const toggle = page.locator(SELECTORS.sideChatsCss).filter({ visible: true }).first();
   const login = loginButton(page);
   let tried = false;
-  const started = Date.now();
+  let started = Date.now();
   for (;;) {
     checkOrigin(page);
     if (await button.isVisible()) {
@@ -67,15 +67,21 @@ export async function findNewSideChat(page: Page, end: number): Promise<Locator>
       return button;
     }
     if (await login.isVisible()) throw new BeforeMuseSend("sign_in_required");
-    if (
+    // 端末が重いと、表示されてから操作できるまで (inert が外れるまで) 20 秒近くかかる。
+    if (await page.locator("[inert]").filter({ has: toggle }).count()) started = Date.now();
+    else if (
       !tried &&
       (await toggle.isVisible()) &&
       !(await page.locator(SELECTORS.threadRowCss).filter({ visible: true }).count())
     ) {
-      const open = await toggle.getAttribute("aria-expanded", { timeout: remaining(end, 2_000) });
+      const open = await toggle
+        .getAttribute("aria-expanded", { timeout: remaining(end, 2_000) })
+        .catch(() => null);
       if (open === "false" || (open !== "true" && Date.now() - started >= 2000)) {
-        tried = true;
-        await toggle.click({ timeout: remaining(end, 4_000) });
+        tried = await toggle.click({ timeout: remaining(end, 4_000) }).then(
+          () => true,
+          () => false,
+        );
       }
     }
     await page.waitForTimeout(remaining(end, 250));
@@ -90,13 +96,13 @@ async function prepare(page: Page, goal: string, end: number) {
     const button = await findNewSideChat(page, Math.min(end, Date.now() + 45_000));
     checkOrigin(page);
     const previous = threadUrl(page.url());
-    await button.click({ timeout: remaining(end, 8_000) });
+    await button.click({ timeout: remaining(end, 30_000) });
     phase = "composer";
     const input = page
       .locator(SELECTORS.composerLabels.map((label) => `textarea[aria-label="${label}"]`).join(","))
       .filter({ visible: true });
     // 表示切替の途中に前の会話の入力欄や下書きが残っていても書き込まない。
-    const until = Math.min(end, Date.now() + 20_000);
+    const until = Math.min(end, Date.now() + 40_000);
     await page.waitForTimeout(remaining(until, 600));
     for (;;) {
       checkOrigin(page);

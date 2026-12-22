@@ -205,6 +205,45 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
 );
 
 it.runIf(process.env.QT_MUSE_TEST_CHROME)(
+  "画面が操作できるまで時間がかかっても、待ってサイドチャットを開いて送る",
+  async () => {
+    const browser = await chromium.launch({ executablePath: process.env.QT_MUSE_TEST_CHROME });
+    try {
+      const page = await browser.newPage();
+      const body = `<meta charset="utf-8">
+        <div id="app" inert>
+          <button id="side" aria-label="サイドチャット" aria-expanded="false" onclick="side.setAttribute('aria-expanded', 'true'); setTimeout(() => newChat.hidden = false, 500)">…</button>
+          <button hidden id="newChat" onclick="setTimeout(() => box.hidden = false, 700)">新しいサイドチャット</button>
+          <textarea hidden id="box" aria-label="メッセージ"></textarea>
+        </div>
+        <script>
+          setTimeout(() => app.removeAttribute("inert"), 8000);
+          let count = 0;
+          box.onkeydown = (e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            document.title = String(++count);
+            const item = document.createElement("div");
+            item.setAttribute("data-message-item", "");
+            item.setAttribute("data-message-role", "user");
+            item.textContent = box.value;
+            document.body.appendChild(item);
+            history.pushState({}, "", "/thread/slow-01");
+          };
+        </script>`;
+      await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
+      await expect(submitSideChat(page, goal, Date.now() + 40_000)).resolves.toBe(
+        "https://muse.ai/thread/slow-01",
+      );
+      expect(await page.title()).toBe("1");
+    } finally {
+      await browser.close();
+    }
+  },
+  45_000,
+);
+
+it.runIf(process.env.QT_MUSE_TEST_CHROME)(
   "画面が操作できるまで時間がかかっても、待って使用量を読む",
   async () => {
     const browser = await chromium.launch({ executablePath: process.env.QT_MUSE_TEST_CHROME });
