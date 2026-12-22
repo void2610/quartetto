@@ -205,6 +205,35 @@ it.runIf(process.env.QT_MUSE_TEST_CHROME)(
 );
 
 it.runIf(process.env.QT_MUSE_TEST_CHROME)(
+  "画面が操作できるまで時間がかかっても、待って使用量を読む",
+  async () => {
+    const browser = await chromium.launch({ executablePath: process.env.QT_MUSE_TEST_CHROME });
+    try {
+      const page = await browser.newPage();
+      const body = `<meta charset="utf-8">
+        <div id="app" inert><button data-testid="hatch-dock-more" onclick="setTimeout(() => menu.hidden = false, 1500)">…</button></div>
+        <div id="menu" role="menu" hidden><button role="menuitem" onclick="box.hidden = false; setTimeout(() => week.hidden = false, 1500); setTimeout(() => extra.hidden = false, 2200)">設定</button></div>
+        <div id="box" role="dialog" hidden>利用状況
+          <div id="week" hidden><p>1週間の上限は12月25日にリセットされます</p><p>54%使用済み</p></div>
+          <div id="extra" hidden><p>追加のトークン</p><p>22%使用済み(残り31億トークン)</p></div>
+        </div>
+        <script>setTimeout(() => app.removeAttribute("inert"), 7000)</script>`;
+      await page.route("**/*", (route) => route.fulfill({ contentType: "text/html", body }));
+      const driver = new MuseDriver();
+      vi.spyOn(driver, "open").mockResolvedValue(page);
+      vi.spyOn(driver, "close").mockResolvedValue();
+      expect((await driver.usage()).windows).toMatchObject([
+        { kind: "seven_day", percent_used: 54 },
+        { kind: "extra_tokens", percent_used: 22 },
+      ]);
+    } finally {
+      await browser.close();
+    }
+  },
+  45_000,
+);
+
+it.runIf(process.env.QT_MUSE_TEST_CHROME)(
   "残ったブラウザがプロファイルを握っていても、止めて開き直す",
   async () => {
     const { mkdtempSync, existsSync } = await import("node:fs");
