@@ -42,6 +42,8 @@ export type ExecStatus =
       last_message_head?: string | null;
       /** スレッドと照合できた未完了の活動項目の数。読めなければ null (急かしの判断と記録に使う) */
       thread_open_items?: number | null;
+      /** Muse が、最後に送った文へまだ何も書いていない */
+      reply_pending?: true;
       /** 照合できた項目の最後の経過。無ければ null */
       panel_active_last?: string | null;
     }

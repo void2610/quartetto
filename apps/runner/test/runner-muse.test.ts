@@ -112,7 +112,7 @@ it("照会の時間切れを停止・アイドルの証拠に数えない", asyn
     thread_open_items: null,
   });
   expect(status).not.toHaveProperty("progress_observation");
-  expect(museThreadControl(caps)?.stopped(status)).toBe(false);
+  expect(museThreadControl(caps)?.stopped(status, true)).toBe(false);
 });
 
 it("明示したプロファイル競合だけを短い停止の未クリックとみなす", async () => {
@@ -185,7 +185,7 @@ it("照会は送信より早く打ち切り、時間切れを停止や完了の�
     busy: null,
     observation_blocker: "muse_observation_unconfirmed",
   });
-  expect(museThreadControl(caps)?.stopped(response)).toBe(false);
+  expect(museThreadControl(caps)?.stopped(response, true)).toBe(false);
   expect(run.mock.calls[0]?.[1]).toBe(80_000);
   await expect(runQtMuse(caps, ctx, ["submit", "--goal", "本文"])).rejects.toThrow(
     "muse_command_timeout",

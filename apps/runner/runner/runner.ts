@@ -398,7 +398,7 @@ async function runPass(
     if (stopping && status.state !== "finished") {
       if (!thread || !adapter.interrupt)
         throw new Error("この担当は処理の一時停止に対応していません");
-      if (thread.control.stopped(status))
+      if (thread.control.stopped(status, row.result?.interrupt_requested === true))
         return report(row, "held", {
           external_ref: ref,
           reason: "停止しました。続きの指示を待っています",
@@ -424,7 +424,7 @@ async function runPass(
     const turnEnded = status.state === "needs_input" && status.turn_ended === true;
     if (thread && cancelled && status.state !== "finished" && !turnEnded) {
       const explicitMuse = row.control === "cancel" && adapter.kind === "muse";
-      const observedStop = thread.control.stopped(status);
+      const observedStop = thread.control.stopped(status, ref.cancel_click_acknowledged === true);
       // Absence of a Stop button is not proof that Muse is idle. Its exact,
       // matched thread must also have a readable, positively idle panel.
       const linkedMuseStop =

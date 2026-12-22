@@ -78,6 +78,15 @@ it.each([
     true,
   ],
   [
+    "返事を書く前に止まり、項目の件数が出ない",
+    "cancel",
+    "owned",
+    ["status", "archive"],
+    { state: "needs_input", stop_visible: false, busy: false, panel_status: "リンク済み" },
+    true,
+    true,
+  ],
+  [
     "送信済みでも帰属不明のパネルでは停止扱いにせず再送しない",
     "cancel",
     "owned",
@@ -131,7 +140,7 @@ it.each([
       ...(recorded === "missing-receipt" ? {} : { task_url: target }),
       muse_control_host: "browser",
       runner_request_id: request_id,
-      ...(acknowledged ? { cancel_requested: true } : {}),
+      ...(acknowledged ? { cancel_requested: true, cancel_click_acknowledged: true } : {}),
     };
     const row = {
       ...ids,

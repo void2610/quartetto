@@ -61,9 +61,22 @@ it("ブラウザの操作先が無いときに処理できない依頼は引き�
   );
   expect(muse?.thread?.control.host).toBe("browser");
   const inactive = { state: "working", busy: false, stop_visible: false } as const;
-  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: 0 })).toBe(true);
-  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: 1 })).toBe(false);
-  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: null })).toBe(false);
-  expect(muse?.thread?.control.stopped(inactive)).toBe(false);
-  expect(muse?.thread?.control.stopped({ state: "working" })).toBe(false);
+  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: 0 }, false)).toBe(true);
+  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: 1 }, true)).toBe(false);
+  expect(muse?.thread?.control.stopped({ ...inactive, thread_open_items: null }, true)).toBe(false);
+  expect(muse?.thread?.control.stopped(inactive, true)).toBe(false);
+  expect(muse?.thread?.control.stopped({ state: "working" }, true)).toBe(false);
+  // 返事を書く前に止めた会話 (項目が1つも出ない)
+  const unanswered = {
+    ...inactive,
+    reply_pending: true,
+    thread_open_items: null,
+    panel_status: "リンク済み",
+  } as const;
+  expect(muse?.thread?.control.stopped(unanswered, true)).toBe(true);
+  expect(muse?.thread?.control.stopped(unanswered, false)).toBe(false);
+  expect(muse?.thread?.control.stopped({ ...unanswered, panel_status: "unknown" }, true)).toBe(
+    false,
+  );
+  expect(muse?.thread?.control.stopped({ ...unanswered, stop_visible: true }, true)).toBe(false);
 });

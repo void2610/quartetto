@@ -452,11 +452,17 @@ export function museThreadControl(caps: Caps): ThreadControl | null {
     lookup: async (lease, reconnect) =>
       (await runQtMuse(caps, lease, reconnect ? ["lookup", "--refresh"] : ["lookup"])).task_url,
     // Stop 非表示でも、このスレッドの未完了項目が残ることがある。欠落は 0 件と見なさない。
-    stopped: (status) =>
+    // 返事を書く前に止めた会話には項目が1つも出ないので、押した記録がある場合に限り、件数が無くても止まったとみなす。
+    stopped: (status, clicked) =>
       status.state === "working" &&
       status.stop_visible === false &&
       status.busy === false &&
-      status.thread_open_items === 0,
+      (status.thread_open_items === 0 ||
+        (clicked &&
+          status.reply_pending === true &&
+          status.thread_open_items === null &&
+          Boolean(status.panel_status) &&
+          status.panel_status !== "unknown")),
   };
 }
 
@@ -612,6 +618,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
                 ? `Muse のスレッド: ${content}`
                 : "Muse の返事待ち (最後の発言は Runner)",
             ...signals,
+            reply_pending: true,
             // qt-muse distinguishes a waiting reply to the sent request from an explicit approval.
             // An idle panel for this exact thread is positive evidence; unknown isn't.
             ...(signals.panel_state !== "unknown" &&
