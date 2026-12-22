@@ -11,88 +11,48 @@ function fakeFetch(routes: Record<string, { status: number; body: string }>) {
   };
 }
 
-const snapshotBody = JSON.stringify({
-  hosts: [{ id: "mac-a" }],
+const body = {
+  machines: [{ id: "mac-a" }],
   agents: [],
   pools: [],
-  leases: [],
-  events: [],
-  tasks: [{ id: "tsk_1" }],
-});
+  providers: [],
+  projects: [],
+  service: { version: "abc" },
+};
+const routes = (status: { status: number; body: string }) =>
+  fakeFetch({ "/api/status": status, "/api/refusals": { status: 200, body: "{}" } });
 
 describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
-  it("snapshot・マシン・判断待ち・タスク詳細が 200 なら ok", async () => {
-    const result = await runConsoleSmoke({
-      baseUrl: BASE,
-      fetchFn: fakeFetch({
-        "/api/snapshot": { status: 200, body: snapshotBody },
-        "/api/tasks/tsk_1": { status: 200, body: JSON.stringify({ task: { id: "tsk_1" } }) },
-      }),
-    });
-    expect(result.ok).toBe(true);
-    expect(result.checks.map((c) => c.name)).toEqual([
-      "snapshot",
-      "hosts (マシン)",
-      "agents (AI)",
-      "pools (利用枠)",
-      "leases (稼働状況)",
-      "events (履歴)",
-      "tasks (タスク)",
-      "task detail (タスク詳細)",
-    ]);
-    expect(result.checks.find((c) => c.name.startsWith("task detail"))?.url).toBe(
-      `${BASE}/api/tasks/tsk_1`,
-    );
+  it("マシン・AI・利用枠と Hub の版まで読めれば ok。空の Hub も正常とする", async () => {
+    for (const machines of [body.machines, []]) {
+      const result = await runConsoleSmoke({
+        baseUrl: BASE,
+        fetchFn: routes({ status: 200, body: JSON.stringify({ ...body, machines }) }),
+      });
+      expect(result.failures).toEqual([]);
+      expect(result.ok).toBe(true);
+    }
   });
 
-  it("snapshot が 400 なら失敗に URL と応答の先頭200字が入る", async () => {
-    const body = `{"error":"D1_ERROR: too many SQL variables ${"x".repeat(300)}"}`;
+  it("status が 400 なら失敗に URL と応答の先頭200字が入る", async () => {
+    const error = `{"error":"D1_ERROR: too many SQL variables ${"x".repeat(300)}"}`;
     const result = await runConsoleSmoke({
       baseUrl: BASE,
-      fetchFn: fakeFetch({ "/api/snapshot": { status: 400, body } }),
+      fetchFn: routes({ status: 400, body: error }),
     });
     expect(result.ok).toBe(false);
     const first = result.failures[0];
-    expect(first?.url).toBe(`${BASE}/api/snapshot`);
-    expect(first?.status).toBe(400);
     expect(first?.bodyHead).toHaveLength(200);
-    expect(smokeFailureLine(first as never)).toContain(`${BASE}/api/snapshot -> 400`);
+    expect(smokeFailureLine(first as never)).toContain(`${BASE}/api/status -> 400`);
   });
 
-  it("タスク詳細だけ 400 でも落ちる", async () => {
+  it("中身が欠けていれば、200 でも落ちる", async () => {
+    const { machines: _, service: __, ...rest } = body;
     const result = await runConsoleSmoke({
       baseUrl: BASE,
-      fetchFn: fakeFetch({
-        "/api/snapshot": { status: 200, body: snapshotBody },
-        "/api/tasks/tsk_1": { status: 400, body: "bad detail" },
-      }),
+      fetchFn: routes({ status: 200, body: JSON.stringify(rest) }),
     });
-    expect(result.ok).toBe(false);
-    expect(result.failures.map((f) => f.name)).toEqual(["task detail (タスク詳細)"]);
-  });
-
-  it("snapshot にマシンの配列が無ければ落ちる", async () => {
-    const result = await runConsoleSmoke({
-      baseUrl: BASE,
-      fetchFn: fakeFetch({
-        "/api/snapshot": { status: 200, body: JSON.stringify({ tasks: [] }) },
-      }),
-    });
-    expect(result.ok).toBe(false);
-    expect(result.failures.map((f) => f.name)).toContain("hosts (マシン)");
-  });
-
-  it("新規の Hub の空の一覧は正常で、タスク詳細だけ省略する", async () => {
-    const result = await runConsoleSmoke({
-      baseUrl: BASE,
-      fetchFn: fakeFetch({
-        "/api/snapshot": {
-          status: 200,
-          body: JSON.stringify({ ...JSON.parse(snapshotBody), tasks: [] }),
-        },
-      }),
-    });
-    expect(result.ok).toBe(true);
+    expect(result.failures.map((f) => f.name)).toEqual(["machines (マシン)", "service (Hub の版)"]);
   });
 
   it("届かなければ status 0 で落ちる", async () => {

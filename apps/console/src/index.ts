@@ -1,10 +1,8 @@
-import type { ArtifactGroup } from "@quartetto/core/pure/artifact-view";
 import type { ConsoleApiShape } from "@quartetto/core/pure/console";
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
 // Console は HUB_TOKEN を持たない。
 import type { RunnerChange, WorkspaceChange } from "@quartetto/core/pure/runner-setup";
-import type { InstructionInput } from "@quartetto/core/pure/worker-instruction";
 import { type AccessConfig, AccessError, verifyAccessJwt } from "./access.js";
 
 export interface ConsoleEnv {
@@ -57,8 +55,11 @@ export async function handleConsoleRequest(
     return forbidden(err instanceof AccessError ? err.message : "Access の検証に失敗しました");
   }
   try {
-    if (request.method === "GET" && url.pathname === "/api/snapshot") {
-      return Response.json(await env.HUB.snapshot());
+    if (request.method === "GET" && url.pathname === "/api/status") {
+      return Response.json(await env.HUB.status(), { headers: { "Cache-Control": "no-store" } });
+    }
+    if (request.method === "GET" && url.pathname === "/api/refusals") {
+      return Response.json(await env.HUB.refusals());
     }
     if (url.pathname === "/api/runners" && request.method === "GET") {
       return Response.json(await env.HUB.runnerDevices(), {
@@ -84,21 +85,7 @@ export async function handleConsoleRequest(
         headers: { "Cache-Control": "no-store" },
       });
     }
-    // CN-23: タスクの詳細は task(id) の RPC で引く
-    const taskMatch = /^\/api\/tasks\/(.+)$/.exec(url.pathname);
-    if (request.method === "GET" && taskMatch) {
-      return Response.json(await env.HUB.task(decodeURIComponent(taskMatch[1] ?? "")));
-    }
-    // エージェントと台の詳細は agent(id) / host(id) の RPC で引く
-    const agentMatch = /^\/api\/agents\/([^/]+)$/.exec(url.pathname);
-    if (request.method === "GET" && agentMatch) {
-      return Response.json(await env.HUB.agent(decodeURIComponent(agentMatch[1] ?? "")));
-    }
-    const hostMatch = /^\/api\/hosts\/([^/]+)$/.exec(url.pathname);
-    if (request.method === "GET" && hostMatch) {
-      return Response.json(await env.HUB.host(decodeURIComponent(hostMatch[1] ?? "")));
-    }
-    // Worker の録画: ブラウザの再生画面が Range で少しずつ読むので、そのまま Hub へ渡す
+    // Worker の録画と画像: 対話エージェントが示すリンクで開く。再生画面が Range で少しずつ読むので、そのまま Hub へ渡す
     const mediaMatch = /^\/api\/media\/(med_[0-9a-f]{16})$/.exec(url.pathname);
     if (request.method === "GET" && mediaMatch) {
       const read = await env.HUB.media(mediaMatch[1] as string, request.headers.get("Range"));
@@ -107,66 +94,7 @@ export async function handleConsoleRequest(
         headers: read.headers,
       });
     }
-    // 終わったタスク: プロジェクト画面が開いたときにだけ引く (snapshot には入れない)。
-    // /api/projects/none/finished-tasks はプロジェクト無し (project_id が NULL)
-    const finishedMatch = /^\/api\/projects\/(.+)\/finished-tasks$/.exec(url.pathname);
-    if (request.method === "GET" && finishedMatch) {
-      const rawId = decodeURIComponent(finishedMatch[1] ?? "");
-      const projectId = rawId === "none" ? null : rawId;
-      const limitParam = Number(url.searchParams.get("limit") ?? "");
-      const offsetParam = Number(url.searchParams.get("offset") ?? "");
-      return Response.json(
-        await env.HUB.finishedTasks(
-          projectId,
-          // limit=0 は件数だけの先読みなので、そのまま Hub へ渡す
-          url.searchParams.has("limit") && Number.isFinite(limitParam) && limitParam >= 0
-            ? limitParam
-            : undefined,
-          Number.isFinite(offsetParam) && offsetParam > 0 ? offsetParam : undefined,
-        ),
-      );
-    }
-    // 成果物の画面: 開いたときとタブ・絞り込み・「もっと見る」のときだけ引く (値の検証は Hub が行う)
-    if (request.method === "GET" && url.pathname === "/api/artifacts") {
-      const createdAt = url.searchParams.get("created_at");
-      const id = url.searchParams.get("id");
-      return Response.json(
-        await env.HUB.artifacts({
-          group: (url.searchParams.get("group") ?? "report") as ArtifactGroup,
-          project_id: url.searchParams.get("project") || null,
-          cursor: createdAt && id ? { created_at: createdAt, id } : null,
-        }),
-      );
-    }
-    // 表示時の更新時刻を照合してから操作する。
-    const reopenMatch = /^\/api\/tasks\/([^/]+)\/reopen$/.exec(url.pathname);
-    if (request.method === "POST" && reopenMatch) {
-      if (!consoleJson(request, url)) return forbidden("Console から操作してください");
-      const { updated_at } = await request.json<{ updated_at?: unknown }>();
-      if (typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at)))
-        throw new Error("表示したときの更新時刻が必要です。");
-      return Response.json(
-        await env.HUB.reopenTask(decodeURIComponent(reopenMatch[1] ?? ""), updated_at),
-      );
-    }
-    // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す
-    if (request.method === "GET" && url.pathname === "/api/search") {
-      return Response.json(await env.HUB.searchTasks(url.searchParams.get("q") ?? ""));
-    }
-    if (request.method === "POST" && url.pathname === "/api/worker-instructions") {
-      if (!consoleJson(request, url)) return forbidden("Console から追加指示を送信してください");
-      const input = await request.json<InstructionInput>();
-      return Response.json(await env.HUB.submitWorkerInstruction(input), { status: 201 });
-    }
-    // FIX-66: プロジェクトの並びの保存
-    if (request.method === "POST" && url.pathname === "/api/projects/reorder") {
-      const input = (await request.json()) as { ids?: unknown };
-      const ids = Array.isArray(input.ids)
-        ? input.ids.filter((x): x is string => typeof x === "string")
-        : [];
-      return Response.json(await env.HUB.reorderProjects(ids));
-    }
-    // エージェントと台の優先の順の保存 (詳細の「…」)
+    // エージェントとマシンの優先の順の保存
     if (request.method === "POST" && url.pathname === "/api/agents/reorder") {
       const input = (await request.json()) as { ids?: unknown };
       const ids = Array.isArray(input.ids)
@@ -188,7 +116,7 @@ export async function handleConsoleRequest(
         : [];
       return Response.json(await env.HUB.reorderHosts(ids));
     }
-    // エージェントと台の使う／使わない・同時に動かせる数の変更 (リソース画面の「…」)
+    // エージェントとマシンの使う／使わない・同時に動かせる数の変更
     const agentSettingsMatch = /^\/api\/agents\/([^/]+)\/settings$/.exec(url.pathname);
     if (request.method === "POST" && agentSettingsMatch) {
       const input = (await request.json()) as {
@@ -227,20 +155,6 @@ export async function handleConsoleRequest(
         }),
       );
     }
-    // 左の一覧からプロジェクトを隠す・戻す
-    const hiddenMatch = /^\/api\/projects\/(.+)\/hidden$/.exec(url.pathname);
-    if (request.method === "POST" && hiddenMatch) {
-      const input = (await request.json()) as { hidden?: unknown };
-      if (typeof input.hidden !== "boolean") {
-        return Response.json(
-          { error: { code: "validation_failed", message: "hidden は true か false です" } },
-          { status: 400 },
-        );
-      }
-      return Response.json(
-        await env.HUB.setProjectHidden(decodeURIComponent(hiddenMatch[1] ?? ""), input.hidden),
-      );
-    }
     // FIX-58: プロジェクトの目印と表示名の変更
     const labelMatch = /^\/api\/projects\/(.+)\/label$/.exec(url.pathname);
     if (request.method === "POST" && labelMatch) {
@@ -256,10 +170,6 @@ export async function handleConsoleRequest(
           display_name: displayName,
         }),
       );
-    }
-    const cancelMatch = /^\/api\/tasks\/(.+)\/cancel$/.exec(url.pathname);
-    if (request.method === "POST" && cancelMatch) {
-      return Response.json(await env.HUB.cancelTask(decodeURIComponent(cancelMatch[1] ?? "")));
     }
     // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {

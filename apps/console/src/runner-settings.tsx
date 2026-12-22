@@ -10,13 +10,13 @@ import { workspaceFor, workspaceOverride } from "@quartetto/core/pure/workspace-
 import { Folder, Pencil, RefreshCw } from "lucide-react";
 import * as React from "react";
 import { postJson } from "./console-actions.js";
-import { showToast } from "./context-menu.js";
+import { projectDisplayName, relativeText } from "./format.js";
+import { Card, Disclosure } from "./parts.js";
 import { ProjectMark } from "./project-mark.js";
-import { RdSection, ResourceDisclosure } from "./resource-parts.js";
 import { SettingsSwitch } from "./resource-settings.js";
 import { InstallCommand } from "./runner-invite.js";
 import { apiFetch } from "./session.js";
-import { projectDisplayName, relativeText } from "./view.js";
+import { showToast } from "./toast.js";
 import { type FolderEditor, WorkspaceEditor } from "./workspace-editor.js";
 
 const states: Record<RunnerDevice["state"], string> = {
@@ -142,9 +142,7 @@ export function RunnerSettings({
     try {
       await postJson("/api/runners/change", change);
       reload();
-      showToast(
-        change.enabled ? "この端末での実行を許可しました" : "この端末でのタスク実行を停止しました",
-      );
+      showToast(change.enabled ? "この端末での実行を許可しました" : "この端末での実行を止めました");
     } catch (e) {
       showToast(e instanceof Error ? e.message : "実行設定を保存できませんでした", "error");
     } finally {
@@ -153,7 +151,7 @@ export function RunnerSettings({
   };
   const status = device?.state;
   const notes = !host.enabled
-    ? "先にマシンの設定で有効にしてください。"
+    ? "先に「作業を受ける」をオンにしてください。"
     : status === "pending"
       ? "有効にすると、この端末で AI がファイルを変更し、コマンドを実行できます。"
       : status === "offline"
@@ -163,13 +161,15 @@ export function RunnerSettings({
           : device?.checked_at && device.enabled
             ? `最終確認 ${relativeText(device.checked_at, now)}`
             : null;
+  // 動いている端末を止めるのは「作業を受ける」の設定で足りるので、許可が要るときだけ出す
+  const settled = !!device?.enabled && ["ready", "blocked", "offline"].includes(device.state);
   const stages = device?.health?.projects;
   const available = visible.filter(({ project }) => stages?.[project.id] === "ok").length;
   const stateColor =
     status === "ready" ? "green" : status === "pending" || status === "checking" ? "blue" : "gray";
   return (
-    <RdSection
-      title="タスクの実行"
+    <Card
+      title="Runner と作業フォルダ"
       right={
         status &&
         !error && (
@@ -197,14 +197,14 @@ export function RunnerSettings({
           </span>
           <InstallCommand url={url} />
         </div>
-      ) : (
+      ) : settled ? null : (
         <div className="rd-row rd-key">
           <div className="rd-key-info">
-            <span className="rd-row-name">この端末でタスクを実行</span>
+            <span className="rd-row-name">この端末での実行を許可</span>
             {notes && <span className="rd-key-meta">{notes}</span>}
           </div>
           <SettingsSwitch
-            label="この端末でタスクを実行"
+            label="この端末での実行を許可"
             checked={device.enabled}
             disabled={
               busy ||
@@ -226,7 +226,7 @@ export function RunnerSettings({
       />
       {visible.length > 0 && (
         <div className="rd-bundle">
-          <ResourceDisclosure
+          <Disclosure
             label={`プロジェクト別の作業先${stages ? `（利用可 ${available} / ${visible.length}）` : ""}`}
             icon={<Folder size={16} />}
           >
@@ -240,7 +240,7 @@ export function RunnerSettings({
                 edit={() => setFolder({ project: project.id, current, fallback, name })}
               />
             ))}
-          </ResourceDisclosure>
+          </Disclosure>
         </div>
       )}
       <WorkspaceEditor
@@ -253,6 +253,6 @@ export function RunnerSettings({
           showToast("作業先を保存しました。端末でフォルダを確認します");
         }}
       />
-    </RdSection>
+    </Card>
   );
 }

@@ -115,77 +115,13 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push("keys");
         return [];
       },
-      snapshot: async () => ({ summary: {}, tasks: [], leases: [], prs: [], events: [] }) as never,
-      task: async (id: string) => ({ task: { id } }) as never,
-      agent: async (id: string) => ({ agent: { id } }) as never,
-      submitWorkerInstruction: async (input: unknown) => {
-        rpcCalls.push({ instruction: input });
-        return { ...(input as object), state: "queued" };
-      },
-      reopenTask: async (...args: unknown[]) => {
-        rpcCalls.push({ reopen: args });
-        return { ok: true };
-      },
+      status: async () => ({ machines: [] }) as never,
+      refusals: async () => ({ reasons: [] }) as never,
       updateProjectLabel: async (id: string, input: unknown) => {
         rpcCalls.push({ label: id, ...(input as object) });
         return { ok: true } as never;
       },
       waitForChange: async () => true,
-      memoryData: async () => ({ memories: [], reviews: [] }) as never,
-      runDreaming: async () => {
-        rpcCalls.push({ dreaming: true });
-        return {
-          ref: "dreaming:2026-12-04T10:30",
-          proposals: 1,
-          merged: 0,
-          already: false,
-        } as never;
-      },
-      updateOrganizerSettings: async (input: {
-        agent_id: string | null;
-        provider_id: string | null;
-        host_id: string | null;
-      }) => {
-        rpcCalls.push({ organizerSettings: input });
-        return input.agent_id === "missing"
-          ? ({
-              ok: false,
-              status: 422,
-              error: "整理役の設定の組が候補にありません",
-            } as never)
-          : ({
-              ok: true,
-              settings: { ...input, updated_at: "2026-12-03T16:40:00.000Z" },
-            } as never);
-      },
-      answerMemoryReview: async (id: string, input: unknown) => {
-        rpcCalls.push({ answer: id, input });
-        return { ok: true } as never;
-      },
-      markMemoryApplied: async (id: string) => {
-        rpcCalls.push({ applied: id });
-        return { ok: true };
-      },
-      memoryInstruction: async (id: string, text: string) => {
-        rpcCalls.push({ instruction: id, text });
-        return { ok: true } as never;
-      },
-      addMemory: async (input: unknown) => {
-        rpcCalls.push({ add: input });
-        return { id: "mem_new" } as never;
-      },
-      deleteMemory: async (id: string) => {
-        rpcCalls.push({ delete: id });
-        return { ok: true } as never;
-      },
-      cancelTask: async (id: string) => {
-        rpcCalls.push({ cancel: id });
-        return { ok: true } as never;
-      },
-      finishedTasks: async (projectId: string | null, limit?: number, offset?: number) => {
-        rpcCalls.push({ finished: projectId, limit, offset });
-        return { tasks: [], total: 0, limit: limit ?? 20, offset: offset ?? 0 } as never;
-      },
     } as unknown as ConsoleEnv["HUB"],
   };
 
@@ -253,31 +189,8 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect(rpcCalls.pop()).toBe("keys");
   });
 
-  it("追加指示はログイン済みの Console から JSON で受け付ける", async () => {
-    const input = { request_id: "req", lease_id: "lease", task_id: "task", text: "条件" };
-    const token = await sign(validPayload);
-    const post = (auth: string, origin = "https://console.example", type = "application/json") =>
-      handleConsoleRequest(
-        new Request("https://console.example/api/worker-instructions", {
-          method: "POST",
-          headers: { "Cf-Access-Jwt-Assertion": auth, Origin: origin, "Content-Type": type },
-          body: JSON.stringify(input),
-        }),
-        { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) },
-      );
-    const before = rpcCalls.length;
-    expect((await post("")).status).toBe(403);
-    expect((await post(token, "https://elsewhere.example")).status).toBe(403);
-    expect((await post(token, undefined, "text/plain")).status).toBe(403);
-    expect(rpcCalls).toHaveLength(before);
-    const response = await post(token);
-    expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ ...input, state: "queued" });
-    expect(rpcCalls.pop()).toEqual({ instruction: input });
-  });
-
-  it("JWT が無ければ /api/snapshot は 403", async () => {
-    const res = await handleConsoleRequest(new Request("https://console.example/api/snapshot"), {
+  it("JWT が無ければ /api/status は 403", async () => {
+    const res = await handleConsoleRequest(new Request("https://console.example/api/status"), {
       ...env,
       ACCESS_JWKS_JSON: JSON.stringify(jwks),
     });
@@ -285,22 +198,42 @@ describe("Console Worker の 403 (CN-02)", () => {
   });
   it("検証に失敗した JWT は 403", async () => {
     const res = await handleConsoleRequest(
-      new Request("https://console.example/api/snapshot", {
+      new Request("https://console.example/api/status", {
         headers: { "Cf-Access-Jwt-Assertion": "a.b.c" },
       }),
       { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) },
     );
     expect(res.status).toBe(403);
   });
-  it("正しい JWT では RPC の snapshot が返る", async () => {
+  it("正しい JWT では RPC の status が返る", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token };
     const snap = await handleConsoleRequest(
-      new Request("https://console.example/api/snapshot", { headers }),
+      new Request("https://console.example/api/status", { headers }),
       e,
     );
     expect(snap.status).toBe(200);
+    expect(await snap.json()).toEqual({ machines: [] });
+  });
+  it("タスクの一覧や操作は受け付けない。扱うのは対話エージェントの側", async () => {
+    const token = await sign(validPayload);
+    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
+    for (const [path, method] of [
+      ["snapshot", "GET"],
+      ["tasks/tsk_1", "GET"],
+      ["tasks/tsk_1/cancel", "POST"],
+      ["artifacts", "GET"],
+    ]) {
+      const res = await handleConsoleRequest(
+        new Request(`https://console.example/api/${path}`, {
+          method,
+          headers: { "Cf-Access-Jwt-Assertion": token },
+        }),
+        e,
+      );
+      expect(res.status).toBe(404);
+    }
   });
   it("FIX-58: プロジェクトの目印と表示名は RPC の updateProjectLabel へ届く", async () => {
     const token = await sign(validPayload);
@@ -332,118 +265,6 @@ describe("Console Worker の 403 (CN-02)", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changed: true });
   });
-  it("終わったタスクは finishedTasks の RPC へ届き、none はプロジェクト無しになる", async () => {
-    const token = await sign(validPayload);
-    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
-    const headers = { "Cf-Access-Jwt-Assertion": token };
-    const before = rpcCalls.length;
-    const res = await handleConsoleRequest(
-      new Request("https://console.example/api/projects/demo/finished-tasks?limit=20&offset=20", {
-        headers,
-      }),
-      e,
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ tasks: [], total: 0, limit: 20, offset: 20 });
-    const noneRes = await handleConsoleRequest(
-      new Request("https://console.example/api/projects/none/finished-tasks", { headers }),
-      e,
-    );
-    expect(noneRes.status).toBe(200);
-    // limit=0 (件数だけの先読み) もそのまま Hub へ届く
-    const countRes = await handleConsoleRequest(
-      new Request("https://console.example/api/projects/demo/finished-tasks?limit=0&offset=0", {
-        headers,
-      }),
-      e,
-    );
-    expect(countRes.status).toBe(200);
-    expect(rpcCalls.slice(before)).toEqual([
-      { finished: "demo", limit: 20, offset: 20 },
-      { finished: null, limit: undefined, offset: undefined },
-      { finished: "demo", limit: 0, offset: undefined },
-    ]);
-  });
-  it("タスクとエージェントの詳細は task(id) / agent(id) の RPC へ届く (CN-23)", async () => {
-    const token = await sign(validPayload);
-    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
-    const headers = { "Cf-Access-Jwt-Assertion": token };
-    const task = await handleConsoleRequest(
-      new Request("https://console.example/api/tasks/tsk_0123456789abcdef", { headers }),
-      e,
-    );
-    expect(task.status).toBe(200);
-    expect(await task.json()).toEqual({ task: { id: "tsk_0123456789abcdef" } });
-    const agent = await handleConsoleRequest(
-      new Request("https://console.example/api/agents/mac-a", { headers }),
-      e,
-    );
-    expect(agent.status).toBe(200);
-    expect(await agent.json()).toEqual({ agent: { id: "mac-a" } });
-  });
-  it("タスクを消すは cancelTask の RPC へ届く", async () => {
-    const token = await sign(validPayload);
-    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
-    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
-    const before = rpcCalls.length;
-    const cancelled = await handleConsoleRequest(
-      new Request("https://console.example/api/tasks/tsk_a/cancel", {
-        method: "POST",
-        headers,
-        body: "{}",
-      }),
-      e,
-    );
-    expect(cancelled.status).toBe(200);
-    expect(rpcCalls.slice(before)).toEqual([{ cancel: "tsk_a" }]);
-  });
-  it("Hub がタスクの取り消しを断ったら、理由をそのまま返す", async () => {
-    const token = await sign(validPayload);
-    const reason = "開いた PR (owner/repo#9) があるため消せません";
-    const e = {
-      ...env,
-      ACCESS_JWKS_JSON: JSON.stringify(jwks),
-      HUB: {
-        ...env.HUB,
-        cancelTask: async () => {
-          throw new Error(reason);
-        },
-      } as ConsoleEnv["HUB"],
-    };
-    const res = await handleConsoleRequest(
-      new Request("https://console.example/api/tasks/tsk_a/cancel", {
-        method: "POST",
-        headers: { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" },
-        body: "{}",
-      }),
-      e,
-    );
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: { message: string } };
-    expect(body.error.message).toBe(reason);
-  });
-  it("タスクの再開は同一オリジン・JSON・版の確認を経て対象の RPC へ届く", async () => {
-    const token = await sign(validPayload);
-    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
-    const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
-    const before = rpcCalls.length;
-    const post = (path: string, body: unknown, origin = "https://console.example") =>
-      handleConsoleRequest(
-        new Request(`https://console.example/api/${path}`, {
-          method: "POST",
-          headers: { ...headers, Origin: origin },
-          body: JSON.stringify(body),
-        }),
-        e,
-      );
-    const updated_at = "2026-01-01T00:00:00.000Z";
-    const task = "tasks/tsk_A/reopen";
-    expect((await post(task, {})).status).toBe(400);
-    expect((await post(task, { updated_at }, "https://elsewhere.example")).status).toBe(403);
-    expect((await post(task, { updated_at })).status).toBe(200);
-    expect(rpcCalls.slice(before)).toEqual([{ reopen: ["tsk_A", updated_at] }]);
-    expect((await post("messages", {})).status).toBe(404);
-  });
 });
 
 it("ローカル用のログインは起動したオリジン、署名、送信元を照合し、本番の入口では使わない", async () => {
@@ -453,7 +274,7 @@ it("ローカル用のログインは起動したオリジン、署名、送信�
     ACCESS_JWKS_JSON: JSON.stringify(jwks),
     ACCESS_TEAM_DOMAIN: TEAM,
     ACCESS_AUD: AUD,
-    HUB: { snapshot: async () => ({ ok: true }) } as unknown as ConsoleEnv["HUB"],
+    HUB: { status: async () => ({ ok: true }) } as unknown as ConsoleEnv["HUB"],
   };
   const login = (token: string) =>
     localRequest(
@@ -473,14 +294,14 @@ it("ローカル用のログインは起動したオリジン、署名、送信�
   expect(session.headers.get("Set-Cookie")).toContain("SameSite=Strict");
   const cookie = session.headers.get("Set-Cookie")?.split(";")[0] ?? "";
   const request = (url = origin, source = origin) =>
-    new Request(`${url}/api/snapshot`, { headers: { cookie, origin: source } });
+    new Request(`${url}/api/status`, { headers: { cookie, origin: source } });
   expect((await localRequest(request(), env)).status).toBe(200);
   expect((await localRequest(request("https://console.example.org"), env)).status).toBe(403);
   expect((await localRequest(request(origin, "https://other.example.org"), env)).status).toBe(403);
   expect(
     (
       await localRequest(
-        new Request(`${origin}/api/snapshot`, { headers: { "Cf-Access-Jwt-Assertion": token } }),
+        new Request(`${origin}/api/status`, { headers: { "Cf-Access-Jwt-Assertion": token } }),
         env,
       )
     ).status,

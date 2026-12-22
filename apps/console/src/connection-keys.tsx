@@ -3,12 +3,12 @@ import {
   type ConnectionRole,
   connectionKeyState,
 } from "@quartetto/core/pure/connection";
-import { Copy, KeyRound, RefreshCw } from "lucide-react";
+import { Copy, RefreshCw } from "lucide-react";
 import * as React from "react";
-import { copyWithToast } from "./context-menu.js";
-import { ResourceDisclosure } from "./resource-parts.js";
+import { formatDateTime } from "./format.js";
+import { Card } from "./parts.js";
 import { apiFetch } from "./session.js";
-import { formatDateTime } from "./view.js";
+import { copyWithToast } from "./toast.js";
 
 const purposes: Record<ConnectionRole, string> = {
   runner: "Worker の実行",
@@ -50,10 +50,11 @@ function DeviceKey({ item, now }: { item: ConnectionKeyInfo; now: Date }) {
   );
 }
 
-function Keys({ open, now, retry }: { open: boolean; now: Date; retry: () => void }) {
+export function ConnectionKeys({ now }: { now: Date }) {
+  const [version, retry] = React.useReducer((v) => v + 1, 0);
   const [keys, setKeys] = React.useState<ConnectionKeyInfo[] | "error" | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 再読み込みで version を進める
   React.useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     const { signal } = controller;
     setKeys(null);
@@ -70,28 +71,23 @@ function Keys({ open, now, retry }: { open: boolean; now: Date; retry: () => voi
     }
     void load();
     return () => controller.abort();
-  }, [open]);
-  if (!keys) return <output className="rd-empty">読み込み中…</output>;
-  if (keys === "error")
-    return (
-      <div className="rd-empty" role="alert">
-        接続用の鍵を読み込めませんでした
-        <button type="button" className="icon-button" onClick={retry} aria-label="再読み込み">
-          <RefreshCw size={16} />
-        </button>
-      </div>
-    );
-  if (!keys.length) return <div className="rd-empty">端末ごとに発行した鍵はありません</div>;
-  return keys.map((item) => <DeviceKey key={item.id} item={item} now={now} />);
-}
-
-export function ConnectionKeys({ now }: { now: Date }) {
-  const [version, retry] = React.useReducer((v) => v + 1, 0);
+  }, [version]);
   return (
-    <section className="rd-card rd-keys" aria-label="接続用の鍵">
-      <ResourceDisclosure label="接続用の鍵" icon={<KeyRound size={16} />}>
-        {(open) => <Keys key={version} open={open} now={now} retry={retry} />}
-      </ResourceDisclosure>
-    </section>
+    <Card title="接続用の鍵">
+      {!keys ? (
+        <output className="rd-empty">読み込み中…</output>
+      ) : keys === "error" ? (
+        <div className="rd-empty" role="alert">
+          接続用の鍵を読み込めませんでした
+          <button type="button" className="icon-button" onClick={retry} aria-label="再読み込み">
+            <RefreshCw size={16} />
+          </button>
+        </div>
+      ) : !keys.length ? (
+        <div className="rd-empty">端末ごとに発行した鍵はありません</div>
+      ) : (
+        keys.map((item) => <DeviceKey key={item.id} item={item} now={now} />)
+      )}
+    </Card>
   );
 }

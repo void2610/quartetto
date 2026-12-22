@@ -37,7 +37,7 @@ try {
       chooseRoot: () => ask("作業リポジトリの親フォルダ（Enter で ~/src）　") || "~/src",
     });
     console.log(
-      `${result.host} が Hub に接続しました。Console の「マシンと AI」でタスクの実行と作業フォルダを確認できます。`,
+      `${result.host} が Hub に接続しました。Console の「マシン」で実行の許可と作業フォルダを確認できます。`,
     );
   }
 } catch (error) {

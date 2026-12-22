@@ -1,8 +1,8 @@
 import type { ConsoleApiShape, ConsoleProjectItem } from "@quartetto/core/pure/console";
 import * as React from "react";
-import { showToast } from "./context-menu.js";
 import { EditorActions, EditorDialog } from "./editor-controls.js";
 import { ProjectTileMark } from "./project-mark.js";
+import { showToast } from "./toast.js";
 
 /** FIX-58: 目印の絵文字の候補 */
 export const PROJECT_EMOJI_CANDIDATES = [

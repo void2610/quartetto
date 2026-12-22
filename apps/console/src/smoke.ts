@@ -1,6 +1,5 @@
 // デプロイ直後のスモーク (本番の Console が読めるかの確かめ)。
-// 2026-11-30 に snapshot が D1 の上限で 400 になり Console が読めなくなった事故を受け、
-// snapshot 本体だけでなく、その中身 (マシン・AI・稼働状況) とタスク詳細まで 200 で読めるかを見る。
+// 状態の応答だけでなく、その中身 (マシン・AI・利用枠) まで読めるかを見る。
 // fetch は差し替え可能にしてテストする (実物は tools/console-smoke が wrangler dev 経由で渡す)。
 export interface SmokeCheck {
   name: string;
@@ -60,59 +59,42 @@ export async function runConsoleSmoke(opts: {
     }
   };
 
-  const snapshotUrl = `${base}/api/snapshot`;
-  const { check: snapCheck, text: snapText } = await get("snapshot", "/api/snapshot");
-  interface SnapshotLike {
-    hosts?: unknown;
-    agents?: unknown;
-    pools?: unknown;
-    leases?: unknown;
-    events?: unknown;
-    tasks?: { id?: unknown }[];
-  }
-  let snap: SnapshotLike | null = null;
-  if (snapCheck.ok) {
+  const { check: read, text } = await get("status", "/api/status");
+  let status: Record<string, unknown> | null = null;
+  if (read.ok) {
     try {
-      snap = JSON.parse(snapText) as SnapshotLike;
+      status = JSON.parse(text) as Record<string, unknown>;
     } catch {
-      snap = null;
+      status = null;
     }
   }
-  // 初期状態でも各コレクションは空の配列で届く。
-  for (const [name, key] of [
-    ["hosts (マシン)", "hosts"],
-    ["agents (AI)", "agents"],
-    ["pools (利用枠)", "pools"],
-    ["leases (稼働状況)", "leases"],
-    ["events (履歴)", "events"],
-    ["tasks (タスク)", "tasks"],
-  ] as const) {
-    const value = snap?.[key];
+  const part = (name: string, ok: boolean, note: string) =>
     checks.push({
       name,
-      url: snapshotUrl,
-      status: snapCheck.status,
-      ok: snapCheck.ok && Array.isArray(value),
-      bodyHead: snapCheck.bodyHead,
-      note: Array.isArray(value) ? `${value.length} 件` : "snapshot に配列がありません",
+      url: read.url,
+      status: read.status,
+      ok: read.ok && ok,
+      bodyHead: read.bodyHead,
+      note,
     });
+  // 初期状態でも、それぞれ空の配列で届く
+  for (const [name, key] of [
+    ["machines (マシン)", "machines"],
+    ["agents (AI)", "agents"],
+    ["pools (利用枠)", "pools"],
+    ["providers (提供先)", "providers"],
+    ["projects (プロジェクト)", "projects"],
+  ] as const) {
+    const value = status?.[key];
+    part(
+      name,
+      Array.isArray(value),
+      Array.isArray(value) ? `${value.length} 件` : "応答に配列がありません",
+    );
   }
-  // タスクの詳細 (1件): snapshot の先頭のタスクを開けるか
-  const taskId = Array.isArray(snap?.tasks)
-    ? snap.tasks.find((t) => typeof t?.id === "string")?.id
-    : undefined;
-  if (typeof taskId === "string") {
-    await get("task detail (タスク詳細)", `/api/tasks/${encodeURIComponent(taskId)}`);
-  } else {
-    checks.push({
-      name: "task detail (タスク詳細)",
-      url: snapshotUrl,
-      status: snapCheck.status,
-      ok: snapCheck.ok && Array.isArray(snap?.tasks) && snap.tasks.length === 0,
-      bodyHead: "",
-      note: "タスクが空の場合は詳細検査を省略します",
-    });
-  }
+  const version = (status?.service as { version?: unknown } | undefined)?.version;
+  part("service (Hub の版)", typeof version === "string", String(version ?? "版がありません"));
+  await get("refusals (始められなかった依頼)", "/api/refusals");
   const failures = checks.filter((c) => !c.ok);
   return { ok: failures.length === 0, checks, failures };
 }

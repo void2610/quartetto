@@ -1,5 +1,3 @@
-import { projectEmoji } from "./view.js";
-
 // プロジェクトの色はこのファイルの外へ出さず、部品は目印の部品だけで出す（絵文字のあるプロジェクトに色の四角が出ないように）
 const PROJECT_COLORS = ["#0064D4", "#1A7F45", "#B45309", "#D93A3F", "#5B3FD1"];
 
@@ -21,7 +19,7 @@ export function ProjectMark({
   project?: { id: string; emoji?: string | null } | null;
   seed?: string;
 }) {
-  const emoji = project ? projectEmoji(project) : null;
+  const emoji = project?.emoji || null;
   return (
     <span className="proj-mark" aria-hidden="true">
       {emoji ? (

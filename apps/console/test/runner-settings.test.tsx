@@ -101,7 +101,7 @@ function setup(initial: RunnerDevice, save?: () => Response) {
 it("承認は画面に表示中の端末と鍵に限定し、保存後は Runner の確認を待つ", async () => {
   const posts = setup(device);
   render(<RunnerSettings host={host} projects={[]} now={now} />);
-  const toggle = await screen.findByRole("switch", { name: "この端末でタスクを実行" });
+  const toggle = await screen.findByRole("switch", { name: "この端末での実行を許可" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(toggle);
   await screen.findByText("確認中");
@@ -112,6 +112,13 @@ it("承認は画面に表示中の端末と鍵に限定し、保存後は Runner
   fireEvent.click(toggle);
   await screen.findByText("オフ");
   expect(toggle.getAttribute("aria-checked")).toBe("false");
+});
+
+it("動いている端末には許可のスイッチを出さない。止めるのはマシンの「作業を受ける」で足りる", async () => {
+  setup({ ...device, state: "ready", enabled: true });
+  render(<RunnerSettings host={host} projects={[]} now={now} />);
+  await screen.findByText("実行可能");
+  expect(screen.queryByRole("switch")).toBeNull();
 });
 
 it.each(["revoked", "offline"] as const)(

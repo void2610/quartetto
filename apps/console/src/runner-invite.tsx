@@ -3,8 +3,8 @@ import type { RunnerInvitation } from "@quartetto/core/pure/runner-setup";
 import { Copy, Eye, EyeOff, Laptop, Plus } from "lucide-react";
 import * as React from "react";
 import { postJson } from "./console-actions.js";
-import { copyWithToast } from "./context-menu.js";
 import { EditorActions, EditorDialog } from "./editor-controls.js";
+import { copyWithToast } from "./toast.js";
 
 export function InstallCommand({ url }: { url: string }) {
   const command = `curl -fsS ${url}/install | sh`;

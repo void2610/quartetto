@@ -1,9 +1,9 @@
 import type { ConsoleAgentItem } from "@quartetto/core/pure/console";
 import { ChevronDown, ChevronUp, Minus, Plus, Star } from "lucide-react";
 import * as React from "react";
-import { showToast, showUndoToast } from "./context-menu.js";
 import { RowMenu } from "./row-menu.js";
 import { apiFetch } from "./session.js";
+import { showToast, showUndoToast } from "./toast.js";
 
 /** リソース画面の「…」から変えられる設定 (有効／無効・同時実行数)。
  * 優先順位 (上から N 番目・上げる／下げる) も付く */
@@ -50,31 +50,33 @@ export function SettingsMenu({
   enabled,
   max,
   controls,
-  hideUnlimitedCount,
   hideCount,
+  orderOnly,
 }: {
   name: string;
   enabled: boolean;
   max: number | null;
   controls: SettingsControls;
-  /** 詳細画面では上限なしのとき数を出す項目自体を置かない */
-  hideUnlimitedCount?: boolean;
   /** 提供先の「…」は使う／使わないと優先の順だけ */
   hideCount?: boolean;
+  /** 有効と同時実行数を行に出している画面では、優先の順だけにする */
+  orderOnly?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const dis = !enabled;
   return (
     <RowMenu label={`${name} の設定`} open={open} onOpenChange={setOpen}>
       <div className="exec-menu-head">{name}</div>
-      <div className="exec-mrw">
-        <span className="exec-ml">有効</span>
-        <SettingsSwitch
-          label={`${name} を有効にする`}
-          checked={enabled}
-          onToggle={controls.onToggle}
-        />
-      </div>
+      {orderOnly ? null : (
+        <div className="exec-mrw">
+          <span className="exec-ml">有効</span>
+          <SettingsSwitch
+            label={`${name} を有効にする`}
+            checked={enabled}
+            onToggle={controls.onToggle}
+          />
+        </div>
+      )}
       {controls.primary &&
         (controls.primary.selected ? (
           <div className="exec-mrw">
@@ -125,7 +127,7 @@ export function SettingsMenu({
           </span>
         </div>
       ) : null}
-      {hideCount || (hideUnlimitedCount && max === null) ? null : (
+      {orderOnly || hideCount ? null : (
         <div className={dis ? "exec-mrw exec-mdis" : "exec-mrw"}>
           <span className="exec-ml">
             同時実行数

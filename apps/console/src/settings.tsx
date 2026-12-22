@@ -1,0 +1,138 @@
+import {
+  type ConsoleApiShape,
+  type ConsoleProjectItem,
+  type ConsoleStatus,
+  routeHash,
+} from "@quartetto/core/pure/console";
+import { workspaceFor } from "@quartetto/core/pure/workspace-path";
+import { Pencil } from "lucide-react";
+import * as React from "react";
+import { AgentSettings, ProviderSettings } from "./ai.js";
+import { ConnectionKeys } from "./connection-keys.js";
+import { projectDisplayName } from "./format.js";
+import { MachineIcon, hostSettingsUrl } from "./machines.js";
+import { Card, Stepper } from "./parts.js";
+import { ProjectLabelDialog } from "./project-label.js";
+import { ProjectMark } from "./project-mark.js";
+import { SettingsMenu, SettingsSwitch, useSettingsControls } from "./resource-settings.js";
+import { AddDevice } from "./runner-invite.js";
+import { machinesOf } from "./status-view.js";
+
+export type SaveProjectLabel = ConsoleApiShape["updateProjectLabel"];
+
+function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) {
+  const { view, controlsFor } = useSettingsControls(status.machines, hostSettingsUrl, {
+    reorderUrl: "/api/hosts/reorder",
+  });
+  return (
+    <Card title="マシン" right={<AddDevice hosts={status.machines} now={now} />}>
+      <div className="setting-row is-machine is-head" aria-hidden="true">
+        <span />
+        <span>作業を受ける</span>
+        <span>同時に</span>
+        <span>作業フォルダ</span>
+        <span />
+      </div>
+      {view.map((machine) => {
+        const controls = controlsFor(machine);
+        const root = machine.config.repo_root;
+        return (
+          <div className="setting-row is-machine" key={machine.id} data-machine={machine.id}>
+            <a className="row-name" href={routeHash({ kind: "machines", hostId: machine.id })}>
+              <MachineIcon machine={machine} />
+              {machine.name}
+            </a>
+            <SettingsSwitch
+              label={`${machine.name} で作業を受ける`}
+              checked={machine.enabled}
+              onToggle={controls.onToggle}
+            />
+            <Stepper name={machine.name} value={machine.max_concurrency} onStep={controls.onStep} />
+            <span className="setting-note is-path">
+              {typeof root === "string" ? root : machine.start === "container" ? "—" : "未設定"}
+            </span>
+            <SettingsMenu
+              name={machine.name}
+              enabled={machine.enabled}
+              max={machine.max_concurrency}
+              controls={controls}
+              orderOnly
+            />
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
+/** フォルダのあるマシンのうち、使えるものと使えないものを名前で書く */
+function whereUsable(project: ConsoleProjectItem, status: ConsoleStatus): string {
+  const machines = machinesOf(status).filter((m) => workspaceFor(m, project));
+  if (!machines.length) return "使えるマシンがありません";
+  const missing = machines.filter((m) => m.missing_projects.includes(project.id));
+  const usable = machines.filter((m) => !missing.includes(m)).map((m) => m.name);
+  if (!missing.length) return usable.length > 1 ? `${usable.length} 台とも可` : `${usable[0]} のみ`;
+  return `${usable.length ? `${usable.join("・")}　` : ""}フォルダなし：${missing.map((m) => m.name).join("・")}`;
+}
+
+function ProjectSettings({ status, onSave }: { status: ConsoleStatus; onSave: SaveProjectLabel }) {
+  const [editing, setEditing] = React.useState<{ id: string; open: boolean; session: number }>({
+    id: "",
+    open: false,
+    session: 0,
+  });
+  const project = status.projects.find((p) => p.id === editing.id);
+  return (
+    <Card title="プロジェクト" note={status.projects.length}>
+      <div className="setting-row is-project is-head" aria-hidden="true">
+        <span />
+        <span>リポジトリ</span>
+        <span>使えるマシン</span>
+        <span />
+      </div>
+      {status.projects.map((p) => (
+        <div className="setting-row is-project" key={p.id} data-project={p.id}>
+          <span className="row-name">
+            <ProjectMark project={p} />
+            {projectDisplayName(p)}
+          </span>
+          <span className="setting-note is-path">{p.repo ?? "リポジトリなし"}</span>
+          <span className="setting-note">{whereUsable(p, status)}</span>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={`${projectDisplayName(p)} の名前と目印を変える`}
+            onClick={() => setEditing((e) => ({ id: p.id, open: true, session: e.session + 1 }))}
+          >
+            <Pencil size={16} />
+          </button>
+        </div>
+      ))}
+      {project ? (
+        <ProjectLabelDialog
+          key={editing.session}
+          open={editing.open}
+          project={project}
+          onSave={onSave}
+          onClose={() => setEditing((e) => ({ ...e, open: false }))}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+export function SettingsPage({
+  status,
+  now,
+  onSaveProjectLabel,
+}: { status: ConsoleStatus; now: Date; onSaveProjectLabel: SaveProjectLabel }) {
+  return (
+    <div className="stack">
+      <MachineSettings status={status} now={now} />
+      <AgentSettings status={status} title="AI" />
+      <ProviderSettings status={status} now={now} />
+      <ProjectSettings status={status} onSave={onSaveProjectLabel} />
+      <ConnectionKeys now={now} />
+    </div>
+  );
+}

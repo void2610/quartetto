@@ -12,370 +12,286 @@ await mkdir(out, { recursive: true });
 const origin = "http://localhost";
 const now = Date.now();
 const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
+const later = (minutes) => ago(-minutes);
 const dates = { created_at: ago(90), updated_at: ago(3) };
-const stoppedId = "tsk_0000000000000005";
-const taskId = "tsk_0000000000000001";
+const GB = 1024;
 
-function snapshot(empty) {
-  const base = {
-    summary: {
-      tasks_by_status: {},
-      active_leases: [],
-      pools: [],
-      prs_needing_attention: [],
-    },
-    projects: [],
-    tasks: [],
-    leases: [],
-    agents: [],
-    hosts: [],
-    pools: [],
-    providers: [],
-    prs: [],
-    events: [],
-  };
-  if (empty) return base;
-  const task = {
-    ...dates,
-    id: taskId,
-    title: "検索結果の絞り込みを実装する",
-    project_id: "atlas",
-    parent_id: null,
-    status: "in_progress",
-    notes: "",
-    data: {
-      goal: [
-        "検索結果を、更新日と担当で絞り込めるようにする。",
-        "",
-        "- 条件を変えたら、一覧をその場で更新する",
-        "- 条件は URL に残し、共有しても同じ結果になるようにする",
-        "- 該当が無いときは、条件を外す操作を案内する",
-      ].join("\n"),
-      acceptance: ["キーボードだけで条件を選べる", "狭い画面でも条件が隠れない"],
-    },
-  };
-  const last = (kind, extra) => ({
-    kind,
-    status: "finished",
-    reason: null,
-    report_status: "done",
-    summary: null,
-    ...extra,
-  });
-  const done = (n, title, project, minutes, kind, summary) => ({
-    ...task,
-    id: `tsk_00000000000001${n}`,
-    title,
-    project_id: project,
-    status: "done",
-    data: {},
-    updated_at: ago(minutes),
-    last_start: last(kind, { summary }),
-  });
-  const pr = (n, repo, title, minutes, extra = {}) => ({
-    ...dates,
-    id: `art_${n}`,
-    ref: `example/${repo}#${n}`,
-    title,
-    project_id: repo,
-    project_repo: `example/${repo}`,
-    state: "open",
-    draft: false,
-    ci: "passed",
-    task_title: null,
-    task_id: null,
-    lease_id: null,
-    url: `https://github.com/example/${repo}/pull/${n}`,
-    updated_at: ago(minutes),
-    ...extra,
-  });
-  const lease = {
-    ...dates,
-    id: "lse_0000000000000001",
-    agent_id: "codex",
-    host_id: "lab",
-    project_id: "atlas",
-    task_id: taskId,
-    status: "active",
-    acquired_at: ago(42),
-    external_ref: {},
-    latest_worker_status: "working",
-    latest_worker_status_at: ago(9),
-    activity_text: "検索条件を変更したときの表示をテスト中",
-    last_activity_at: ago(2),
-    instruction_closed: false,
-  };
+function host(id, name, start, labels, extra) {
   return {
-    ...base,
-    projects: ["Atlas", "Orchard", "Toolbox"].map((name, i) => ({
-      ...dates,
-      id: name.toLowerCase(),
-      name,
-      emoji: ["🧭", "🍎", null][i],
-      repo: `example/${name.toLowerCase()}`,
-      sort_order: i,
-      config: {},
-      status: "active",
-    })),
-    hosts: ["Studio Mac", "Build Server", "Notebook"].map((name, i) => ({
-      ...dates,
-      id: ["lab", "build", "mobile"][i],
-      name,
-      start: "relay",
-      labels: [i === 1 ? "os:linux" : "os:macos", "tool:codex", "tool:claude"],
-      max_concurrency: i === 0 ? 4 : 2,
-      config: {},
-      labels_reported_at: ago(2),
-      one_lease_per_project: true,
-      enabled: true,
-      sort_order: i,
-      active: i === 2 ? 0 : 1,
-      connected: i !== 2,
-    })),
-    agents: ["Codex", "Claude Code", "Muse"].map((name, i) => ({
-      ...dates,
-      id: ["codex", "claude", "muse"][i],
-      name,
-      kind: ["codex", "claude", "muse"][i],
-      pool_id: i === 1 ? "claude-subscription" : null,
-      enabled: true,
-      active: i === 2 ? 0 : 1,
-      max_concurrency: 2,
-      needs: [],
-      abilities: ["coding"],
-      config: {},
-      sort_order: i,
-      fit_host_ids: ["lab", "build"],
-      is_primary: i === 0,
-    })),
-    pools: [
-      ...["codex", "muse"].map((id, i) => ({
-        ...dates,
-        id: i ? "muse-subscription" : "chatgpt-subscription",
-        description: i ? "Muse" : "ChatGPT",
-        capacity: null,
-        paused_until: null,
-        active: 0,
-        usage: {
-          measured_at: ago(1),
-          windows: [
-            { kind: "five_hour", percent_used: i ? 12 : 100, resets_at: ago(-200) },
-            { kind: "seven_day", percent_used: i ? 41 : 76, resets_at: ago(-5000) },
-          ],
-        },
-      })),
-      {
-        ...dates,
-        id: "claude-subscription",
-        description: "Claude",
-        capacity: 3,
-        paused_until: null,
-        active: 1,
-        usage: {
-          measured_at: ago(1),
-          windows: [
-            { kind: "five_hour", percent_used: 32, resets_at: ago(-124) },
-            { kind: "seven_day", percent_used: 58, resets_at: ago(-3563) },
-          ],
-        },
-      },
-    ],
-    tasks: [
-      task,
-      {
-        ...task,
-        id: "tsk_0000000000000003",
-        title: "画像の変換処理を高速化する",
-        project_id: "orchard",
-      },
-      {
-        ...task,
-        id: "tsk_0000000000000004",
-        title: "コマンドのヘルプを更新する",
-        project_id: "toolbox",
-        status: "review",
-        updated_at: ago(24),
-        last_start: last("claude", { summary: "使用例を6件足しました" }),
-      },
-      {
-        ...task,
-        id: "tsk_0000000000000006",
-        title: "一覧の並び順を保存できるようにする",
-        status: "open",
-        updated_at: ago(5),
-        last_start: last("codex", { status: "queued", reason: "project_busy" }),
-      },
-      {
-        ...task,
-        id: "tsk_0000000000000007",
-        title: "古い設定ファイルの読み込みをやめる",
-        project_id: "toolbox",
-        status: "open",
-        updated_at: ago(3000),
-      },
-      {
-        ...task,
-        id: "tsk_0000000000000008",
-        title: "サムネイルの色がずれる原因を調べる",
-        project_id: "orchard",
-        status: "interrupted",
-        updated_at: ago(65),
-        last_start: last("muse", { status: "failed", reason: "no_response" }),
-      },
-    ],
-    finished: [
-      done(
-        1,
-        "起動にかかる時間を半分にする",
-        "atlas",
-        58,
-        "codex",
-        "起動時の読み込みを後回しにして、平均 1.8 秒から 0.8 秒になりました。計測の結果は PR に載せています。",
-      ),
-      done(
-        2,
-        "書き出しの形式を選べるようにする",
-        "orchard",
-        190,
-        "claude",
-        "PNG と WebP を選べるようにしました。既定は今までどおり PNG です。",
-      ),
-      done(
-        3,
-        "依存パッケージの更新を確かめる",
-        "toolbox",
-        1500,
-        "muse",
-        "更新が必要なものは2件です。",
-      ),
-    ],
-    leases: [
-      lease,
-      {
-        ...lease,
-        id: "lse_0000000000000002",
-        project_id: "orchard",
-        host_id: "build",
-        agent_id: "claude",
-        task_id: "tsk_0000000000000003",
-        activity_text: "変換前後の画質と処理時間を比較中",
-        last_activity_at: ago(6),
-        latest_worker_status: "needs_input",
-        asking: { kind: "input", text: "画質を優先しますか、速さを優先しますか？" },
-      },
-    ],
-    prs: [
-      pr(17, "toolbox", "ヘルプに使用例を追加", 24, {
-        task_title: "コマンドのヘルプを更新する",
-        task_id: "tsk_0000000000000004",
-      }),
-      pr(41, "atlas", "起動時の読み込みを後回しにする", 58),
-      pr(40, "atlas", "検索欄の余白を直す", 200, { ci: "failed" }),
-      pr(12, "orchard", "書き出しの形式を選べるようにする", 190, { ci: "pending" }),
-      pr(9, "orchard", "画像の読み込みを並列にする", 4000, { draft: true, ci: null }),
-    ],
-    events: [
-      {
-        seq: 1,
-        type: "worker.status",
-        lease_id: lease.id,
-        task_id: taskId,
-        payload: { state: "working" },
-        created_at: ago(2),
-      },
-    ],
-  };
-}
-
-// レビューのタスクだけは、報告と成果物と経過を持つ
-function detailOf(task) {
-  if (task.status !== "review") return { events: [], artifacts: [] };
-  const event = (seq, type, payload, minutes) => ({
-    seq,
-    type,
-    payload,
-    task_id: task.id,
-    lease_id: "lse_0000000000000009",
-    created_at: ago(minutes),
-  });
-  const artifact = (id, kind, ref, state, data) => ({
+    ...dates,
     id,
-    kind,
-    ref,
-    state,
-    data,
-    task_id: task.id,
-    lease_id: "lse_0000000000000009",
-    created_at: ago(24),
-    updated_at: ago(24),
-  });
-  return {
-    report: {
-      status: "done",
-      summary:
-        "ヘルプに使用例を6件足し、長い説明を折り返すようにしました。\n幅 80 桁と 120 桁の端末で表示を確かめています。",
-      reported_at: ago(24),
-    },
-    leases: [
-      {
-        ...dates,
-        id: "lse_0000000000000009",
-        agent_id: "claude",
-        host_id: "lab",
-        project_id: task.project_id,
-        task_id: task.id,
-        status: "released",
-        acquired_at: ago(88),
-        updated_at: ago(24),
-        external_ref: {},
-        latest_worker_status: "finished",
-        latest_worker_status_at: ago(24),
-        activity_text: null,
-        last_activity_at: ago(24),
-        instruction_closed: true,
-      },
-    ],
-    artifacts: [
-      artifact("art_a", "pr", "example/toolbox#17", "open", {
-        title: "ヘルプに使用例を追加",
-        branch: "docs/help-examples",
-      }),
-      artifact("art_b", "video", "https://hub.example/v1/media/med_0000000000000000", null, {
-        title: "help-80-columns.mp4",
-      }),
-    ],
-    events: [
-      event(20, "pr.ci", { ref: "example/toolbox#17", ci: "passed", state: "open" }, 20),
-      event(19, "worker.status", { state: "finished", report_status: "done" }, 24),
-      ...[30, 36, 41, 47].map((minutes, i) =>
-        event(18 - i, "worker.activity", { text: `使用例 ${4 - i} の表示を確認中` }, minutes),
-      ),
-      event(12, "worker.status", { state: "working" }, 87),
-      event(11, "lease.acquired", { agent_id: "claude" }, 88),
-    ],
+    name,
+    start,
+    labels,
+    labels_reported_at: ago(30),
+    max_concurrency: 4,
+    one_lease_per_project: false,
+    config: { repo_root: "~/src" },
+    enabled: true,
+    sort_order: 1,
+    active: 0,
+    connected: true,
+    report: null,
+    runner: { state: "ready", enabled: true, checked_at: ago(0) },
+    missing_projects: [],
+    ...extra,
   };
 }
+const unity = (folder, gb, origin, minutes) => ({
+  workload: "unity",
+  folder,
+  memory_mb: gb * GB,
+  origin,
+  minutes,
+});
+const agent = (id, kind, name, sort_order, extra) => ({
+  ...dates,
+  id,
+  kind,
+  name,
+  sort_order,
+  is_primary: false,
+  pool_id: null,
+  needs: [],
+  abilities: ["coding"],
+  max_concurrency: null,
+  config: {},
+  enabled: true,
+  active: 0,
+  fit_host_ids: ["studio", "laptop"],
+  ...extra,
+});
+const pool = (id, windows, extra) => ({
+  ...dates,
+  id,
+  capacity: null,
+  paused_until: null,
+  description: "",
+  active: 0,
+  usage: windows && { windows, level: "ok", measured_at: ago(4) },
+  ...extra,
+});
+const provider = (id, name, sort_order, extra) => ({
+  ...dates,
+  id,
+  name,
+  sort_order,
+  pool_id: null,
+  enabled: true,
+  max_concurrency: null,
+  model: null,
+  active: 0,
+  key_host_count: 2,
+  last_used_at: null,
+  ...extra,
+});
+const project = (id, name, emoji) => ({
+  ...dates,
+  id,
+  name,
+  emoji,
+  repo: `sample-team/${id}`,
+  config: {},
+  status: "active",
+});
+const dayBefore = (n) => new Date(now - n * 86_400_000).toISOString().slice(0, 10);
+
+function status(empty) {
+  const service = {
+    version: "0123456789abcdef",
+    last_request_at: null,
+    last_github_at: null,
+    monitor: true,
+    platform: null,
+  };
+  const base = { machines: [], occupants: [], agents: [], providers: [], pools: [], projects: [] };
+  if (empty) return { ...base, service: { ...service, monitor: false } };
+  return {
+    machines: [
+      host("tower", "tower", "relay", ["os:linux", "os:windows", "tool:claude", "tool:unity"], {
+        report: {
+          cores: 16,
+          load: 1.6,
+          memory: { total_mb: 15.9 * GB, used_mb: 11.5 * GB },
+          swap: null,
+          disk: { total_mb: 465 * GB, free_mb: 65 * GB },
+          heavy: [],
+          unity_room: null,
+        },
+        missing_projects: ["orchard"],
+      }),
+      host("laptop", "laptop", "relay", ["os:macos", "tool:claude", "tool:codex", "tool:unity"], {
+        sort_order: 2,
+        active: 1,
+        report: {
+          cores: 10,
+          load: 6.9,
+          memory: { total_mb: 32 * GB, used_mb: 20.7 * GB },
+          swap: { total_mb: 7 * GB, used_mb: 1.1 * GB },
+          disk: { total_mb: 926 * GB, free_mb: 12 * GB },
+          heavy: [unity("orchard", 6.6, "local", 155)],
+          unity_room: 10,
+        },
+      }),
+      host("studio", "studio", "relay", ["os:macos", "tool:claude", "tool:agy", "tool:unity"], {
+        sort_order: 3,
+        active: 2,
+        report: {
+          cores: 8,
+          load: 13.8,
+          memory: { total_mb: 16 * GB, used_mb: 12.7 * GB },
+          swap: { total_mb: 9.2 * GB, used_mb: 7.9 * GB },
+          disk: { total_mb: 460 * GB, free_mb: 31 * GB },
+          heavy: [
+            unity("tidepool", 5.6, "local", 272),
+            unity("orchard", 3.9, "ci", 8),
+            unity("orchard", 3.7, "ai", 3),
+          ],
+          unity_room: 2,
+        },
+      }),
+      host("cloud", "クラウド", "container", ["os:linux", "tool:claude"], {
+        sort_order: 4,
+        max_concurrency: null,
+        connected: null,
+        runner: null,
+        config: {},
+      }),
+    ],
+    occupants: [
+      {
+        host_id: "studio",
+        agent_id: "claude",
+        provider_id: null,
+        project_id: "tidepool",
+        acquired_at: ago(20),
+      },
+      {
+        host_id: "studio",
+        agent_id: "muse",
+        provider_id: null,
+        project_id: "orchard",
+        acquired_at: ago(8),
+      },
+    ],
+    agents: [
+      agent("muse", "muse", "Muse", 5, {
+        is_primary: true,
+        pool_id: "muse-subscription",
+        config: { control_host: "tower" },
+      }),
+      agent("claude", "claude", "Claude", 1, { pool_id: "claude-subscription" }),
+      agent("antigravity", "antigravity", "Antigravity", 2, {
+        pool_id: "google-pro",
+        max_concurrency: 2,
+      }),
+      agent("codex", "codex", "Codex", 3, { pool_id: "chatgpt-subscription" }),
+      agent("claude-api", "claude-api", "Claude API", 4, {}),
+    ],
+    providers: [
+      provider("first", "First Provider", 1, { last_used_at: ago(1500) }),
+      provider("second", "Second Provider", 2, { key_host_count: 1 }),
+      provider("third", "Third Provider", 3, { enabled: false }),
+    ],
+    pools: [
+      pool("muse-subscription", [
+        { kind: "seven_day", percent_used: 56, resets_at: later(3000) },
+        { kind: "extra_tokens", percent_used: 22, resets_at: null, remaining: "残り31億トークン" },
+      ]),
+      pool("claude-subscription", [
+        { kind: "five_hour", percent_used: 19, resets_at: later(180) },
+        { kind: "seven_day", percent_used: 92, resets_at: later(1300) },
+      ]),
+      pool("google-pro", [
+        { kind: "five_hour", percent_used: 0, resets_at: later(290) },
+        { kind: "seven_day", percent_used: 35.4, resets_at: later(2900) },
+      ]),
+      pool("chatgpt-subscription", [
+        { kind: "seven_day", percent_used: 100, resets_at: later(7000) },
+      ]),
+    ],
+    projects: [
+      project("orchard", "果樹園のシミュレーション", "🍎"),
+      project("tidepool", "潮だまり", "🐚"),
+      project("atlas", "Atlas", null),
+    ],
+    service: {
+      ...service,
+      last_request_at: ago(210),
+      last_github_at: ago(1),
+      platform: {
+        measured_at: ago(5),
+        days: [
+          [48384, 900295, 25427],
+          [59012, 940727, 34886],
+          [86582, 1967081, 53538],
+          [107236, 6183146, 77118],
+          [101454, 5006525, 106170],
+          [74221, 4581840, 86507],
+          [32678, 3711386, 37305],
+        ].map(([requests, rows_read, rows_written], i) => ({
+          date: dayBefore(6 - i),
+          requests,
+          rows_read,
+          rows_written,
+        })),
+      },
+    },
+  };
+}
+const refusals = {
+  since: ago(7 * 1440),
+  requests: 289,
+  reasons: [
+    { reason: "unity_slots_full", count: 58, last_at: ago(400) },
+    { reason: "muse_not_sent", count: 15, last_at: ago(700) },
+    { reason: "Error", count: 5, last_at: ago(9000) },
+  ],
+};
+const runners = {
+  hub_url: "https://hub.example.org",
+  devices: ["tower", "laptop", "studio"].map((id) => ({
+    host: id,
+    key_id: "dev_0123456789abcdef",
+    enabled: true,
+    state: "ready",
+    checked_at: ago(0),
+    health: {
+      root: "ok",
+      muse: id === "tower",
+      projects: { orchard: id === "tower" ? "missing" : "ok", tidepool: "ok", atlas: "ok" },
+    },
+  })),
+};
+const keys = ["tower", "studio"].map((device, i) => ({
+  id: `dev_${i}`,
+  device,
+  role: "runner",
+  created_at: ago(5000),
+  invitation_expires_at: ago(4900),
+  redeemed_at: ago(4950),
+  revoked_at: null,
+}));
 
 const browser = await launch();
 try {
   for (const [name, width, height, colorScheme, empty] of [
-    ["desktop", 1440, 960, "light", false],
-    ["mobile", 390, 844, "light", false],
-    ["dark", 1280, 900, "dark", false],
-    ["compact", 320, 720, "dark", false],
-    ["tablet", 820, 1024, "light", false],
-    ["empty", 1280, 850, "light", true],
+    ["desktop", 1440, 900, "light"],
+    ["dark", 1440, 900, "dark"],
+    ["compact", 1024, 768, "light"],
+    ["tablet", 768, 1024, "dark"],
+    ["mobile", 390, 844, "dark"],
+    ["empty", 1280, 800, "light", true],
   ]) {
-    const data = snapshot(empty);
+    const data = status(empty);
+    const sent = [];
+    const errors = [];
     const page = await browser.newPage({
       viewport: { width, height },
       colorScheme,
-      locale: "ja-JP",
       reducedMotion: "reduce",
+      timezoneId: "Asia/Tokyo",
     });
-    page.setDefaultTimeout(6000);
-    const errors = [];
-    const sent = [];
     page.on("pageerror", (e) => {
       errors.push(e.message);
       console.error(name, e.message);
@@ -387,106 +303,68 @@ try {
       const path = url.pathname;
       if (path === "/" || /^\/assets\/[\w.-]+$/.test(path))
         return route.fulfill({ path: join(root, path === "/" ? "index.html" : path) });
-      if (path === "/api/snapshot") return route.fulfill({ json: data });
-      if (path === "/api/wait") return route.fulfill({ json: { changed: false } });
       if (request.method() === "POST") {
-        const body = request.postDataJSON();
-        sent.push({ path, body });
-        if (path === `/api/tasks/${stoppedId}/reopen`) {
-          data.tasks.find((t) => t.id === stoppedId).status = "open";
-        } else errors.push(path);
+        sent.push({ path, body: request.postDataJSON() });
         return route.fulfill({ json: { ok: true } });
       }
-      if (path.startsWith("/api/tasks/")) {
-        const task = [...data.tasks, ...(data.finished ?? [])].find(
-          (t) => t.id === path.split("/").at(-1),
-        );
-        return route.fulfill({
-          json: {
-            task,
-            leases: data.leases.filter((l) => l.task_id === task.id),
-            ...detailOf(task),
-            instructions: [],
-          },
-        });
-      }
-      if (path.endsWith("/finished-tasks")) {
-        const rows = data.finished ?? [];
-        return route.fulfill({ json: { tasks: rows, total: rows.length, limit: 20, offset: 0 } });
-      }
-      if (path === "/api/artifacts")
-        return route.fulfill({ json: { items: [], counts: null, next_cursor: null } });
-      if (path === "/api/hosts/lab")
-        return route.fulfill({
-          json: {
-            host: data.hosts[0],
-            leases: data.leases.filter((l) => l.host_id === "lab"),
-            events: [],
-          },
-        });
-      if (path === "/api/connections") return route.fulfill({ json: [] });
-      if (path.startsWith("/api/runner"))
-        return route.fulfill({ json: { devices: [], runners: [], projects: [], hosts: [] } });
+      const replies = {
+        "/api/status": data,
+        "/api/wait": { changed: false },
+        "/api/refusals": empty ? { ...refusals, requests: 0, reasons: [] } : refusals,
+        "/api/runners": empty ? { ...runners, devices: [] } : runners,
+        "/api/connections": empty ? [] : keys,
+      };
+      if (replies[path]) return route.fulfill({ json: replies[path] });
       errors.push(path);
       return route.fulfill({ status: 404, json: {} });
     });
     const capture = async (suffix) => {
+      // 箱の荷物は、入りきらない文字を省略して見せるので除く
       const overflow = await page.evaluate(() =>
-        Array.from(
-          document.querySelectorAll(
-            "html,.overview,.ov-card,.ov-layout,.ov-tools,.page-wrap,.res-pool,.tab-bar,.center-header,.qt-question",
-          ),
-        )
-          .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        Array.from(document.querySelectorAll("html,.page,.page *,.sidebar,.tab-bar"))
+          .filter(
+            (el) =>
+              !el.closest(".cargo,.sr-only,.rd-reveal,svg") &&
+              !el.classList.contains("box") &&
+              !el.classList.contains("chain-link") &&
+              el.scrollWidth > el.clientWidth + 1 &&
+              getComputedStyle(el).display !== "inline",
+          )
           .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
       );
       assert.deepEqual(overflow, [], name + suffix + JSON.stringify(overflow));
+      const full = await page.evaluate(() => {
+        const el = document.querySelector(".page-scroll");
+        return el.scrollHeight - el.clientHeight;
+      });
+      await page.setViewportSize({ width, height: height + full });
+      await page.waitForTimeout(150);
       await page.screenshot({ animations: "disabled", path: join(out, `${name}${suffix}.png`) });
+      await page.setViewportSize({ width, height });
     };
     await page.goto(`${origin}/`);
-    await page.locator('[data-page="home"]').waitFor();
+    await page.locator('[data-page="overview"]').waitFor();
     await capture("");
-    const open = async (hash, selector, suffix) => {
-      await page.goto(`${origin}/#/${hash}`);
-      await page.locator(selector).first().waitFor();
-      await capture(suffix);
-    };
-    await open("tasks", '[data-page="tasks"]', "-tasks");
-    await open("reviews", '[data-page="reviews"]', "-reviews");
-    await open("resources", '[data-page="resources"]', "-resources");
-    if (width < 768) {
-      await page.locator(".tab-bar [data-hamburger]").click();
-      await page.locator(".sidebar-sheet").waitFor();
-      await capture("-menu");
-      await page.keyboard.press("Escape");
-      await page.locator(".sidebar-sheet").waitFor({ state: "hidden" });
+    for (const screen of ["machines", "ai", "quartetto", "settings"]) {
+      await page.locator(`nav:visible > [data-nav="${screen}"]`).click();
+      await page.locator(`[data-page="${screen}"]`).waitFor();
+      await page.waitForLoadState("networkidle");
+      await capture(`-${screen}`);
     }
     if (!empty) {
       await page.goto(`${origin}/#/`);
-      const rows = (group) => page.locator(`[data-group="${group}"]`);
-      assert.equal(await rows("asking").locator(".qt-question").count(), 1);
-      // 実行中の下に、開始を待つ作業も並べる
-      assert.equal(await rows("running").locator(".ov-item").count(), 2);
-      assert.equal(await rows("review").locator("[data-review-row]").count(), 5);
-      await open("tasks?finished", ".ov-item", "-finished");
-      await open("projects/toolbox", '[data-page="project"]', "-project");
-      await open("tasks/tsk_0000000000000004", ".detail-grid", "-report");
-      await open("resources/hosts/lab", ".detail-grid", "-host");
-      await page.goto(`${origin}/#/`);
-      await rows("asking").locator("a").first().click();
-      await page.locator(".detail-grid").waitFor();
-      await capture("-task");
-      data.tasks.push({
-        ...data.tasks[0],
-        id: stoppedId,
-        status: "interrupted",
-        title: "中断した処理を再開する",
-      });
-      await page.goto(`${origin}/#/tasks/${stoppedId}`);
-      await page.getByRole("button", { name: "未着手に戻す" }).click();
-      await page.locator(".qt-manual").waitFor({ state: "detached" });
+      assert.equal(await page.locator("[data-machine]").count(), 3);
+      assert.equal(await page.locator('[data-machine="studio"] .cargo').count(), 4);
+      assert.equal(await page.locator('[data-machine="studio"] .box-scale').count(), 1);
+      await page.locator('[data-machine="studio"]').click();
+      await page.locator('[data-page="machines"] .heavy-row').first().waitFor();
+      await page.waitForLoadState("networkidle");
+      await capture("-machine");
+      await page.getByRole("switch", { name: "studio で作業を受ける" }).click();
+      await page.getByRole("button", { name: "studio の同時に動かす数を増やす" }).click();
       assert.deepEqual(sent, [
-        { path: `/api/tasks/${stoppedId}/reopen`, body: { updated_at: dates.updated_at } },
+        { path: "/api/hosts/studio/settings", body: { enabled: false, max_concurrency: 4 } },
+        { path: "/api/hosts/studio/settings", body: { enabled: false, max_concurrency: 5 } },
       ]);
     }
     assert.deepEqual(errors, []);
