@@ -16,7 +16,7 @@ Hub は GitHub の webhook で PR の artifact（kind: pr）の状態を決め�
 - 開いたまま head の SHA が違う → synchronize の取りこぼしとして open に戻し、CI は pending（CI の無いリポジトリでは null）にする。
 - 題・draft・URL・head の違いは data に反映する。
 - 変わった PR は `upsertPrArtifact` で書き直す（状態が変われば `artifact` の出来事とタスク状態の再計算が走る）うえで、`pr.reconciled` の出来事（ref・from・to）を残す。
-- 合っている PR は `synced_at` だけを書き、`updated_at` は動かさない（Console の並びを乱さない）。
+- 合っている PR は `synced_at` だけを書き、`updated_at` は動かさない（一覧の並びを乱さない）。
 
 ## 確かめ
 

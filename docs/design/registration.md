@@ -54,7 +54,7 @@
 動きを変えないもの・Hub が生成する値は、これまでどおり Hub が決める。
 
 - Hub が生成する値: `id`、`created_at` / `updated_at`、タスク・lease の状態の初期値（作った時点の状態）、`POST /v1/projects` の id（repo 名から作る）。
-- projects の `sort_order`（Console の並びだけで、配る先は変えない。PUT で作った行は並びの末尾）。
+- projects の `sort_order`（Console の設定の並びだけで、配る先は変えない。PUT で作った行は並びの末尾）。
 - 一覧の大きさ・並び・絞り込みの既定（`limit`・`offset`・`status` の既定の絞り込みなど）。読むだけで状態を変えない。
 - Worker の qt-report の `questions` / `artifacts`（無ければ空の配列として読む）。Hub への登録ではなく報告の読み取り。
 - 「無し」の意味しか持たない任意の項目：タスクの `project_id` / `parent_id` / `notes` / `data`、イベントの `payload`、artifact の `state` / `data`、lease の `task_id`・返却の `reason`。

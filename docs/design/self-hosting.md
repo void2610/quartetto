@@ -73,7 +73,7 @@ Access の設定があれば `./quartetto deploy console --dry-run` は Hub の�
 
 ## 端末の登録
 
-別の端末でタスクを実行するには、端末から到達できる Hub の Console で「マシンと AI」→「端末を追加」を開く。[端末の登録と実行の許可](runner-install.md)を参照。管理端末だけで待ち受ける `127.0.0.1` の Hub には他の端末から直接接続できない。
+別の端末でタスクを実行するには、端末から到達できる Hub の Console で「設定」→「端末を追加」を開く。[端末の登録と実行の許可](runner-install.md)を参照。管理端末だけで待ち受ける `127.0.0.1` の Hub には他の端末から直接接続できない。
 
 運用リポジトリのプロジェクト ID は `quartetto` を使う。
 フォークの所有者名やリポジトリ名が異なっても同じ ID で扱う。
@@ -132,13 +132,19 @@ Access の設定があれば `./quartetto deploy console --dry-run` は Hub の�
 
 `HOME` と必要なら `QT_CONNECTION_FILE` を設定し、ホスト ID と `hub` の端末鍵を用意する。動作確認には `result/bin/qt-monitor --once`、常駐には引数なしで起動する。`./quartetto start monitor` と併用しない。
 
+### 無料枠の使用量を測る
+
+Console の「Quartetto」に、Cloudflare の無料枠の使用量を出せる。監視を担当する端末に、配信で使う `instance.json` を `connection.json` と同じ場所に置き、API トークンを環境変数 `CLOUDFLARE_API_TOKEN` か、`QT_CLOUDFLARE_TOKEN_FILE` で指定したファイルで渡す。トークンには Account Analytics の読み取り権限が要る。どちらかが無ければ測らず、ほかの測定は続ける。
+
+Hub に送るのは日付ごとの通信・読み取り・書き込みの数だけで、トークンとアカウント ID は送らない。
+
 ## 既存の環境を更新する
 
-1. Console で実行中の Worker と未処理の依頼を確認する。新規受付を止め、進行中の仕事の報告を待つ。旧版で有効にした常駐ジョブを旧版の `./quartetto stop` で解除する。Nix などで管理しているジョブはそちらで切り替える。
+1. 対話エージェントから実行中の Worker と未処理の依頼を確認する。新規受付を止め、進行中の仕事の報告を待つ。旧版で有効にした常駐ジョブを旧版の `./quartetto stop` で解除する。Nix などで管理しているジョブはそちらで切り替える。
 2. 配信先と D1 の ID を確認し、更新前に D1 のバックアップを取る。旧版に固有の一時状態は削除される。必要な情報は先に保存する。
 3. 管理端末で新しい版を取得し、`pnpm install --frozen-lockfile`、`./quartetto deploy --dry-run` の順に確認する。同じ版の Hub と Console を `./quartetto deploy` で配信する。Hub 更新時に `0076_resource_runtime.sql` までのマイグレーションを適用する。過去の担当記録は残し、廃止した担当だけが保持していた作業を解放する。従来の起動依頼用の端末鍵は失効する。
-4. 各実行端末で [Runner を更新](runner-install.md) する。`./quartetto doctor` と Console の「マシンと AI」で接続と実行許可を確認する。必要な端末でのみ Monitor を起動する。
-5. [MCP の接続と起動許可](worker-starts.md#起動許可) を設定し、対話エージェント側でツール一覧を再取得する。小さな確認作業を 1 件依頼し、同じタスク ID が Console で追えることと終了報告が読めることを確かめる。
+4. 各実行端末で [Runner を更新](runner-install.md) する。`./quartetto doctor` と Console の「Quartetto」で接続を、「マシン」で実行許可を確認する。必要な端末でのみ Monitor を起動する。
+5. [MCP の接続と起動許可](worker-starts.md#起動許可) を設定し、対話エージェント側でツール一覧を再取得する。小さな確認作業を 1 件依頼し、同じタスク ID を `get_task_status` で追えることと終了報告が読めることを確かめる。
 
 ## 診断
 

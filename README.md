@@ -23,7 +23,7 @@ flowchart LR
 - **Hub** はタスクと実行履歴を D1 に保存します。必要な能力、ホストの環境や空き、AI の利用枠、プロジェクトの制約を照合し、一つの割り当てを `lease` として記録します。
 - **Runner** は端末で起動依頼を引き受け、Worker を起動し、追加指示や停止を処理して結果を返します。受理された依頼は、依頼元の会話を閉じた後も処理が続きます。
 - **Worker** には Codex、Claude Code、Claude 互換 API、Antigravity、Muse を使えます。途中入力や会話の再利用など、[対応する操作](docs/design/agents-hosts.md)は種類によって異なります。
-- **Relay** は端末の機能や利用できる CLI などを報告し、必要な接続を中継します。**Console** はプロジェクト、リソース、進捗、成果物を確認・管理する Web 画面です。
+- **Relay** は端末の機能や利用できる CLI などを報告し、必要な接続を中継します。**Console** はマシンの状態、AI の残り、Quartetto 自体の動作を確かめ、設定を変える Web 画面です。
 
 依頼の入口は **Dot・Duet・Muse の MCP コネクタ**です。Console を閉じても、実行中の Worker と Hub の記録は残ります。**Monitor** は対応する AI の使用量を定期的に測り、Hub に報告します。
 
@@ -67,9 +67,9 @@ export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
 ./quartetto dev console
 ```
 
-Console の起動後に表示された `file://` のファイルを同じ端末のブラウザで開き、「マシンと AI」で登録を確認します。ファイルには 1 時間有効なログイン情報が含まれます。共有しないでください。
+Console の起動後に表示された `file://` のファイルを同じ端末のブラウザで開き、「設定」で登録を確認します。ファイルには 1 時間有効なログイン情報が含まれます。共有しないでください。
 
-Relay の起動前は `doctor` に未接続の注意が出ます。ここまでで Console の「ホーム」と「マシンと AI」を確認できます。
+Relay の起動前は `doctor` に未接続の注意が出ます。ここまでで Console の「概況」と「設定」を確認できます。
 
 ### 3. ローカルの MCP を確かめる
 
@@ -109,7 +109,7 @@ export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
 ./quartetto status relay runner
 ```
 
-「マシンと AI」で実行許可、利用枠、作業先を確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
+Console の「マシン」で実行許可と作業先を、「AI」で残りを確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
 
 試用後は実行中の作業がないことを確認し、同じ設定で `./quartetto stop relay runner` を実行します。Hub と Console はそれぞれ `Ctrl+C` で終了します。端末鍵とローカルデータは残ります。
 

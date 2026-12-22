@@ -132,7 +132,7 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 | `project_archived`、`task_changed` | プロジェクトや対象タスクの最新状態を照会する |
 | `muse_profile_queue` | 同じブラウザのプロファイルを使う Muse の送信の順番待ち。前の依頼の送信が終わると自動で割り当てる。`queue_ahead` は自分より先に送る依頼の数。再送しない |
 | `unity_slots_full`、`workload_memory_full` | 作業先の Mac で動いている Unity などの重い作業が終わるのを待っている。空くと自動で始まる。再送しない |
-| `other` | Console で状況を確認する。診断の原文は返さない |
+| `other` | `get_worker_start` と `get_task_status` で状況を確認する。診断の原文は返さない |
 
 別の Runner が同じ依頼を引き受けられる場合がある。待機中に別の ID で同じ作業を重ねない。通信が途切れたら、元の ID を照会する。再送時は同じ ID と同じ内容を使う。重複防止と割り当ては [Hub](worker-starts.md#hub-の責務) が担う。
 
@@ -257,7 +257,7 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 **Hub 全体の管理者専用。** 以下の操作はプロジェクトを横断する。プロジェクト限定の利用者には付けない。専用 Bearer の各要素または OAuth の各 subject の `console_tools` に、必要なツール名だけを完全一致で列挙する。省略時はすべて無効。通常の OAuth ではさらに `quartetto:console` スコープも必要。Access モードでは主体の設定を使う。既存の起動権限やオペレーター設定だけでは有効にならない。
 
 ```json
-{"console_tools":["console_snapshot","console_wait","console_answer_question","console_complete_human_task","console_reopen_task"]}
+{"console_tools":["console_status","console_refusals","console_snapshot","console_wait","console_reopen_task"]}
 ```
 
 マネージド OAuth では、`MCP_EVENTS_OAUTH` を書き換えずに、既存の利用者 1 人へ `MCP_ACCESS_CONSOLE` で同じ許可を足せる。`sub` は `MCP_EVENTS_OAUTH` に登録済みのメールで、登録のない利用者には何も付かない。同じ利用者のすべての MCP クライアントに適用される。
@@ -273,7 +273,7 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 
 | 機能 | ツール名（先頭に `console_` を付ける） |
 | --- | --- |
-| 全体・進捗 | `summary`, `snapshot`, `wait`, `events`, `leases`, `prs`, `artifacts` |
+| 全体・進捗 | `status`, `refusals`, `summary`, `snapshot`, `wait`, `events`, `leases`, `prs`, `artifacts` |
 | プロジェクト・タスク | `projects`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `reopen_task`, `worker_instruction`, `media` |
 | 実行環境 | `agents`, `agent`, `hosts`, `host`, `providers`, `pools`, `runners`, `connection_keys`, `invite_runner`, `runner_settings`, `workspace`, `reorder`, `agent_settings`, `primary_agent`, `host_settings`, `provider_settings` |
 

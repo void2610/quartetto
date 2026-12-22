@@ -1,6 +1,6 @@
 # Worker の録画・画像
 
-Worker が報告した録画と画像は Console のタスク詳細から開ける。プロジェクトの MCP 接続では `list_task_artifacts` で成果物を確認する。メディアの取得は Console にログインするか、[Hub 全体を管理する権限](mcp-events.md#console-全体の操作) で `console_media` が許可された接続を使う。
+Worker が報告した録画と画像は、Console の URL に `/api/media/<med_ で始まる ID>` を付けたリンクで開ける。対話エージェントがこのリンクを人に示す。プロジェクトの MCP 接続では `list_task_artifacts` で成果物を確認する。メディアの取得は Console にログインするか、[Hub 全体を管理する権限](mcp-events.md#console-全体の操作) で `console_media` が許可された接続を使う。
 
 ## 置き場
 
@@ -19,6 +19,6 @@ Worker が報告した録画と画像は Console のタスク詳細から開け�
 
 1. Worker は録画をホストに mp4 で置き、qt-report の `artifacts` に `{"kind": "video", "ref": "<ホストの絶対パス>"}` を書く。画像は png・jpg・webp で置き、`{"kind": "image", "ref": "<ホストの絶対パス>"}` を書く。
 2. Runner は完了報告を受けたとき、`video`・`image` の成果物をホストから取り、`POST /v1/media` で上げ、タスクの成果物（種類は報告のまま、ref は Hub の `/v1/media/:id`、`data.host_path` に元のパス、`data.report_key` に報告の鍵）にする。同じ報告の同じ種類・同じ元のパスは上げ直さない。Worker は撮り直した録画・画像を同じパスに置くので、次の報告では同じパスでも上げ直し、Hub は同じタスクの同じ種類・同じ元のパスを最新の 1 件だけ残す。
-3. Console の成果物の行は `kind: video` にフィルムの印を付け、押すと Console の `/api/media/:id` を新しいタブで開く。`kind: image` も同じ口で開く。Console の Worker は `Range` を付けたまま Hub の RPC（`media`）へ渡すので、ブラウザの再生画面が少しずつ読んで再生する。Hub の URL を直に開くと認証で断られる。
+3. 人は Console の `/api/media/:id` を開いて見る。Console の Worker は `Range` を付けたまま Hub の RPC（`media`）へ渡すので、ブラウザの再生画面が少しずつ読んで再生する。Hub の URL を直に開くと認証で断られる。
 
 `console_media` は `id`（`med_` で始まる ID）と `offset`（先頭は 0）を受け取り、最大 24 KiB の `data_base64` と `mime`、`range` を返す。続きは `range` の末尾の次のバイトから読む。

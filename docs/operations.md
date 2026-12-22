@@ -8,7 +8,7 @@
 | --- | --- |
 | 対話相手にツールが出ない | [MCP の接続先と権限](design/mcp-events.md) を確認し、接続先の `tools/list` と手元のツール一覧を比較する。`/mcp-read` は状態と成果物の種類の照会専用 |
 | 依頼が届いたか分からない | [MCP の受付と実行](clients.md#3-受付実行タスクの完了を順に確かめる) で元の接続から照会する。別の接続では同じ ID を使っても見えないことがある |
-| 依頼が `queued` のまま | Console の「マシンと AI」で実行許可、Runner の最終接続、[割り当て条件](design/agents-hosts.md)、利用枠、[作業先](design/runner-install.md#作業フォルダ) を確認する。管理端末の CLI で起動したサービスは `./quartetto status relay runner` で確認する |
+| 依頼が `queued` のまま | Console の「マシン」で実行許可と空き、「Quartetto」で Runner の最終接続、[割り当て条件](design/agents-hosts.md)、利用枠、[作業先](design/runner-install.md#作業フォルダ) を確認する。管理端末の CLI で起動したサービスは `./quartetto status relay runner` で確認する |
 | 特定の Mac で動かない | `host_id` に指定した実行先と、Muse のブラウザを開く [`control_host`](design/worker-starts.md#muse-の操作先) を区別する。Hub の更新後は [端末のプログラムの版](design/runner-install.md) も確認する |
 | Worker が `held` になった | [実行の状態](design/mcp-events.md#runner-の作業操作) を読み、質問、承認待ち、成果物の不足を見分ける。担当が残っている間は同じ作業を重ねて起動しない |
 | 結果や通知が届かない | [タスクの状態](design/task-state.md) と実行結果を別々に確認し、[イベント購読と配信先](design/mcp-events.md#通知) を点検する。通知を受けた後の会話の再開はクライアント側で確認する |
@@ -201,7 +201,7 @@ Monitor が Muse の使用量を取得できないときは、操作ホスト、
 
 対象の Mac で Worker を起動する準備中に、タスクの設定と作業フォルダから必要なメモリを見積もる。
 コンソールのリソースからホストを開くと判定基準を確認できる。
-各回の見積もり、利用中のメモリ、判定理由はタスク詳細に表示する。
+各回の見積もり、利用中のメモリ、判定理由は、タスクの経過 (`console_task`) に残る。
 
 判定は [作業の定義](../packages/core/src/pure/workloads.ts) を参照する。
 タスクに `workload` があればその種類を使い、指定がなければ作業フォルダの目印を定義順に探す。

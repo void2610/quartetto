@@ -1,6 +1,6 @@
 # Console デザインシステム
 
-共通のデザイントークンは `apps/console/src/styles.css` にある。一覧の画面の部品には `pages.css` を使い、色や間隔は共通トークンを参照する。変更後は [実装を使った表示確認](README.md#表示と操作のテスト) でライト・ダーク両方と狭い画面を確認する。
+共通のデザイントークンは `apps/console/src/styles.css` にある。画面の枠と、マシン・AI・Quartetto・設定の部品は `screens.css` に置き、色は共通トークンを参照する。変更後は [実装を使った表示確認](README.md#表示と操作のテスト) でライト・ダーク両方と狭い画面を確認する。
 
 ## トークンの層
 
@@ -12,53 +12,31 @@
 
 ## 色
 
-- 地と面: `--bg` `--card` `--surface` `--sel` `--surface-strong` `--tinted`
+- 地と面: `--bg` `--card` `--surface` `--sel` `--surface-strong`
 - 文字: `--text` `--muted` `--faint`、面に載る文字 `--on-accent`
-- 線: `--line` `--line-2` `--line-3`
-- 強調: `--accent` `--accent-text` `--blue-bg`
-- 状態: `--green` / `--green-bg`、`--amber` / `--amber-bg` / `--amber-label`、
-  `--red` / `--red-bg` / `--red-strong`、`--violet` / `--violet-bg`
-- エージェントのロゴ（リソースのアイコン。サービスの実物の色）: `--claude` / `--claude-bg`（Claude・Claude API）、
-  `--muse-bg`（Muse。ロゴは自前の青のグラデーション）、`--agy-bg`（Antigravity。ロゴは自前の 4 色の塗り）
-- セグメント（タブの帯）: `--segment-track`（帯）と `--segment-active`（選択中のピル）。
-  選択中は帯より一段明るいピル + 太字 + 濃い文字で示し、未選択同士の間にだけ
-  薄い仕切りを置く
-- 特殊: `--glass`（メニューの半透明の地）、`--scrim` / `--scrim-soft`（暗幕）、
-  `--tint-hover`（hover の薄い塗り）、`--sk` / `--sk-2`（スケルトン）、
-  `--code-bg`、`--table-head`、`--grabber`（シートの掴みの棒）、
-  `--pill-dark`（暗いピル型の知らせ）、`--logo-dot`（ロゴ右下の点。favicon と同値）
-- `-fixed`（`--accent-fixed` `--blue-bg-fixed` `--green-fixed`）は**ダークでも同値**の
-  ブランド/状態色。プロジェクトの目印の色（`view.ts` の `PROJECT_COLORS`）も同じ組で、
-  ライト側トークン `--accent` `--green` `--amber` `--red` `--violet` `--muted` と
-  値を一致させる（テストで照合する）。
+- 線: `--line` `--line-2`。ダークでは半透明なので、色の付いた面に重ねると下の色が透ける
+- 強調: `--accent` `--accent-text` `--blue-bg` `--blue-label`
+- 状態: `--green` / `--green-bg`、`--amber` / `--amber-bg` / `--amber-label`、`--red` / `--red-bg` / `--red-text`、`--violet` / `--violet-bg`
+- エージェントのロゴ（サービスの実物の色）: `--claude` / `--claude-bg`、`--muse-bg`、`--agy-bg`
+- セグメント（マシンの切り替え）: `--segment-track`（帯）と `--segment-active`（選択中のピル）。選択中は帯より一段明るいピルで示す
+
+状態の色は `data-tone` で決める。`ok` は地の色のまま、`warn` は黄、`bad` は赤、`off` は灰。文字・帯・印で同じ意味に使い、色だけに頼らず言葉も添える。マシンの箱の荷物は `data-kind` で、`ci` は紫、`ai` は緑、`local` は青、`os` は灰にする。
+
+プロジェクトの目印の色は `project-mark.tsx` の `PROJECT_COLORS` にあり、ライト側の状態色とそろえる。
 
 ## 尺度
 
-- 角丸 `--radius-1, 3, 5, 6, 8, 10, 12, 14, 16, 20, 22, 24, 26` と `--radius-full`（丸）。
-  新しい値は足さず、近い段を使う
-- 文字 `--fs-11 〜 28`、行間 `--lh-14 〜 32`、太さ `--fw-regular/medium/semibold/bold`
-- 余白（gap）`--space-2, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 28`。
-  padding / margin は部品ごとの形の一部として直書きを許すが、同じ形の繰り返しが
-  3 か所を超えたらトークン化する
-- 重なり `--z-raised (1), --z-raised-2 (2), --z-pop (20), --z-overlay (30),
-  --z-sheet (60), --z-dialog (70), --z-ctx-backdrop (79), --z-ctx (80), --z-toast (90)`。
-  `z-index: 0` はそのまま書く
-- 影 `--shadow`（標準）、`--shadow-card`、`--shadow-chip`、`--shadow-pop`、
-  `--shadow-menu`、`--shadow-toast`、`--shadow-sheet-up`、`--shadow-dialog`
-- 動きの時間 `--dur-100, 120, 140, 160, 200, 240, 260, 280`。
-  （短い 120 / ふつう 200 / 長い 280、入りは ease-out、出は ease-in で 7 割）。
-  例外: ずらし（animation-delay の 30/60/90ms）と繰り返しの周期（s の単位）は直書き
+- 角丸 `--radius-*`、文字 `--fs-*`、行間 `--lh-*`、太さ `--fw-*`、余白（gap）`--space-*`、重なり `--z-*`、影 `--shadow-*`、動きの時間 `--dur-*`。新しい値は足さず、近い段を使う
+- `screens.css` の部品は、寸法を px で直接書いてよい。色はトークンだけを使う
+- 動きは短い 120ms・ふつう 200ms・長い 280ms。入りは ease-out、出は ease-in で 7 割にする
 
 ## 規則
 
 1. 部品のスタイルに色コード（`#hex` / `rgb()` / `rgba()`）を直書きしない。
    必要になったらトークンを増やしてから参照する
-2. `font-size` / `line-height` / `font-weight` / `border-radius` / `gap` /
-   `z-index` はトークン参照で書く。例外は 0（`z-index: 0`、`border-radius: 0`）、
-   `line-height: 1`、親に対する相対の `font-size: 0.9em`（markdown のコード）だけ
+2. 画面の組み替えは、画面の幅でなく中身の表示領域の幅（`page` の container query）で決める
 3. 画面の入場で要素を浮かせない（translate / scale を使わない。透明度だけ）。
    動いてよいのは Sheet・メニュー・パネルの開閉など、物の出入りそのもの
 4. `prefers-reduced-motion` では位置と大きさの動きを止め、透明度だけを
    `--dur-100` 以内にする
-5. 上の規則は `apps/console/test/view.test.tsx` の
-   「デザインシステム (トークン)」テストが styles.css を走査して守る
+5. テーマの地の色の明暗は `apps/console/test/theme-tokens.test.ts` が確かめる
