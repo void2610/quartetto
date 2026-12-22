@@ -3,7 +3,6 @@ import { z } from "zod";
 import { sha256Hex } from "./auth.js";
 import type { Env } from "./env.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
-import { syncHumanWait } from "./task-state.js";
 import { writeTask } from "./task-write.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
@@ -167,7 +166,6 @@ export async function writeTaskMetadata(
             )
             .bind(...key, inputDigest, taskId, at),
         });
-        await syncHumanWait(env, taskId, emit);
       }
     });
   } catch (error) {

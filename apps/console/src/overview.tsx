@@ -4,10 +4,8 @@ import {
   type ConsoleTaskItem,
   activityLine,
   isTaskStalled,
-  isWaitingOnHuman,
   leaseOwner,
   routeHash,
-  taskHumanAction,
   taskStartNote,
   taskStatusLabel,
   workerStatusLabel,
@@ -15,7 +13,6 @@ import {
 import {
   Activity,
   ArrowUpRight,
-  CheckCheck,
   ChevronRight,
   CircleHelp,
   Clock3,
@@ -33,7 +30,6 @@ import { AgentAvatar } from "./agent-logo.js";
 import type { AppProps } from "./app-props.js";
 import { agentPools, hostStateOf } from "./resource-status.js";
 import type { PanelTab } from "./swipe.js";
-import { Question } from "./task-actions.js";
 import { statusTone } from "./task-status.js";
 import { AgentUsage } from "./usage-meters.js";
 import {
@@ -240,7 +236,6 @@ function TaskRow({
       : lease?.latest_worker_status
         ? workerStatusLabel(lease.latest_worker_status)
         : (start?.label ?? taskStatusLabel(status));
-  const action = task && isWaitingOnHuman(task) ? taskHumanAction(task.data) : null;
   const updatedAt =
     lease?.last_activity_at ??
     lease?.latest_worker_status_at ??
@@ -252,7 +247,7 @@ function TaskRow({
     host?.name ?? lease?.host_id,
   ].filter(Boolean);
   const taskId = task?.id ?? lease?.task_id;
-  const note = action || (start?.note ?? activityLine(lease?.activity_text));
+  const note = start?.note ?? activityLine(lease?.activity_text);
   return (
     <a className="ov-task" href={taskId ? routeHash({ kind: "task", taskId }) : "#/resources"}>
       <span className={`ov-state chip chip-${tone}`}>{label}</span>
@@ -285,7 +280,9 @@ function Tasks({ app: { snapshot, now }, onOpenPanel }: Props) {
     filter === "running"
       ? !!row.lease
       : filter === "waiting"
-        ? row.task?.status === "waiting" || row.lease?.latest_worker_status === "needs_input"
+        ? row.lease
+          ? row.lease.latest_worker_status === "needs_input"
+          : !!row.task && taskStartNote(row.task, snapshot)?.kind === "waiting"
         : true,
   );
   return (
@@ -383,27 +380,9 @@ export function Overview(props: Props) {
                     onSubmit={app.onSubmitInstruction}
                   />
                 ))}
-                {vm.questions.slice(0, 2).map((item) => (
-                  <Question key={item.id} item={item} onAnswer={app.onAnswerQuestion} />
-                ))}
-                {vm.waitingTasks.slice(0, Math.max(0, 3 - vm.questions.length)).map((task) => (
-                  <TaskRow key={task.id} task={task} snapshot={app.snapshot} now={app.now} />
-                ))}
               </section>
             )}
             <Tasks {...props} />
-            <nav className="ov-shortcuts" aria-label="関連する作業">
-              <a href="#/agenda">
-                <CheckCheck size={16} />
-                確認事項 {app.snapshot.agenda_open_count ?? ""}
-                <ChevronRight size={14} />
-              </a>
-              <a href="#/artifacts">
-                <Layers size={16} />
-                成果物
-                <ChevronRight size={14} />
-              </a>
-            </nav>
           </div>
           <div className="ov-column">
             <Machines snapshot={app.snapshot} />

@@ -13,7 +13,6 @@ import { HubRequestError } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { type PrepareNote, runBrief, runCleanup, runPrepare } from "./lifecycle.js";
 
-/** 調べ物の閉じの確かめ (research-follow-up) が読めるよう、lease に作業の種類を残す */
 function workKindOf(input: Record<string, unknown>): string {
   return WORK_KINDS.includes(input.work_kind as (typeof WORK_KINDS)[number])
     ? String(input.work_kind)

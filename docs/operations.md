@@ -10,7 +10,7 @@
 | 依頼が届いたか分からない | [MCP の受付と実行](clients.md#3-受付実行タスクの完了を順に確かめる) で元の接続から照会する。別の接続では同じ ID を使っても見えないことがある |
 | 依頼が `queued` のまま | Console の「リソース」で実行許可、Runner の最終接続、[割り当て条件](design/agents-hosts.md)、利用枠、[作業先](design/runner-install.md#作業フォルダ) を確認する。管理端末の CLI で起動したサービスは `./quartetto status relay runner` で確認する |
 | 特定の Mac で動かない | `host_id` に指定した実行先と、Muse のブラウザを開く [`control_host`](design/worker-starts.md#muse-の操作先) を区別する。Hub の更新後は [端末のプログラムの版](design/runner-install.md) も確認する |
-| Worker が `held` になった | [実行の状態](design/mcp-events.md#runner-の作業操作) を読み、質問、承認待ち、成果物や検収の保留を見分ける。担当が残っている間は同じ作業を重ねて起動しない |
+| Worker が `held` になった | [実行の状態](design/mcp-events.md#runner-の作業操作) を読み、質問、承認待ち、成果物の不足を見分ける。担当が残っている間は同じ作業を重ねて起動しない |
 | 結果や通知が届かない | [タスクの状態](design/task-state.md) と実行結果を別々に確認し、[イベント購読と配信先](design/mcp-events.md#通知) を点検する。通知を受けた後の会話の再開はクライアント側で確認する |
 
 [接続先と鍵](design/connections.md) を調べるには、対象端末で `./quartetto connection check relay`、`./quartetto connection check runner` のように役割を指定する。`./quartetto doctor` で [接続と常駐状態を診断](design/self-hosting.md#診断) できる。
@@ -37,7 +37,7 @@ Console の配信には Access の設定が必要になる。
 ### デプロイ後のスモーク
 
 `pnpm smoke:console` は試験用の Access 署名鍵でローカルに Console を起動し、管理端末の設定にあるリモートの Hub に接続する。
-スナップショットのマシン、AI、利用枠、担当、イベント、タスク、判断待ちが配列で届くことを確認する。タスクがあれば詳細の取得も検査する。
+スナップショットのマシン、AI、利用枠、担当、イベント、タスクが配列で届くことを確認する。タスクがあれば詳細の取得も検査する。
 成功時には `SMOKE RESULT: OK` が表示される。
 実際の Access のログインはブラウザで別途確認する。
 

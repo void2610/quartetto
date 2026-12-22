@@ -40,14 +40,6 @@ const post = (path: string, body: unknown) =>
 const patch = (path: string, body: unknown) =>
   req(path, { method: "PATCH", body: JSON.stringify(body) });
 
-const humanData = {
-  waiting_on: "human",
-  summary: "実機で確認してください",
-  human_action: "実機で音を聞く",
-  why_human: "人の耳でしか分からない",
-  human_where: "browser",
-};
-
 beforeAll(async () => {
   mf = new Miniflare({
     modules: true,
@@ -68,25 +60,7 @@ afterAll(async () => {
 });
 
 describe("タスクの書き込みと ConsoleInbox への知らせ", () => {
-  it("POST /v1/tasks で waiting_on human のタスクを作ると知らせが1回出る", async () => {
-    inbox.notifyCount = 0;
-    const res = await post("/v1/tasks", { title: "人の手の作業", data: humanData });
-    expect(res.status).toBe(201);
-    expect(res.body.status).toBe("waiting");
-    expect(inbox.notifyCount).toBe(1);
-  });
-
-  it("PATCH /v1/tasks/:id で waiting_on を human に変えると知らせが1回出る", async () => {
-    const created = await post("/v1/tasks", { title: "通常のタスク" });
-    expect(created.status).toBe(201);
-    inbox.notifyCount = 0;
-    const res = await patch(`/v1/tasks/${created.body.id}`, { data: humanData });
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("waiting");
-    expect(inbox.notifyCount).toBe(1);
-  });
-
-  it("waiting_on human でない作成・更新でも行が変われば知らせが1回出る", async () => {
+  it("作成・更新で行が変われば知らせが1回出る", async () => {
     inbox.notifyCount = 0;
     const created = await post("/v1/tasks", { title: "知らせる通常タスク" });
     expect(created.status).toBe(201);
@@ -99,7 +73,7 @@ describe("タスクの書き込みと ConsoleInbox への知らせ", () => {
 
   it("断られた作成では知らせを出さない", async () => {
     inbox.notifyCount = 0;
-    const res = await post("/v1/tasks", { title: "要約なし", data: { waiting_on: "human" } });
+    const res = await post("/v1/tasks", { title: "状態を直に決める", status: "done" });
     expect(res.status).toBe(400);
     expect(inbox.notifyCount).toBe(0);
   });

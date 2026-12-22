@@ -54,7 +54,6 @@ type Payload = {
     structuredContent?: {
       projects?: { project_id: string }[];
       tasks?: { task_id: string }[];
-      agenda?: { agenda_id: string; task_id: string; due_at: string | null }[];
       next_cursor?: string | null;
     };
   };
@@ -87,7 +86,6 @@ it("lists metadata tools only with configured MCP authentication", async () => {
     "list_projects",
     "list_tasks",
     "get_task",
-    "list_agenda",
   ]);
   expect(body.result?.tools?.every((x) => x.annotations.readOnlyHint)).toBe(true);
 });
@@ -139,76 +137,4 @@ it("denies cross-project and archived lookups and returns only permitted row met
     (await tool("get_task", { project_id: "game", task_id: "task_a", include_notes: true })).error
       ?.code,
   ).toBe(-32602);
-});
-
-it("lists only directly linked agenda metadata with checked keyset paging and no mutations", async () => {
-  await env.DB.batch(
-    [
-      ["agenda_1", "task_a", "followup", "open", time],
-      ["agenda_2", "task_b", "followup", "open", time],
-      ["agenda_3", "task_c", "question_to_human", "open", null],
-      ["agenda_done", "task_a", "followup", "done", time],
-      ["agenda_foreign", "task_foreign", "followup", "open", time],
-      ["agenda_archived", "task_archived", "followup", "open", time],
-      ["agenda_other", "task_other", "followup", "open", time],
-      ["agenda_orphan", "task_missing", "followup", "open", time],
-      ["agenda_conversation", "con_private", "waiting_on", "open", time],
-      ["agenda_global", null, "followup", "open", time],
-    ].map(([id, ref, kind, status, due]) =>
-      env.DB.prepare(
-        "INSERT INTO agenda (id,ref,kind,status,due_at,content,options,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-      ).bind(
-        id,
-        ref,
-        kind,
-        status,
-        due,
-        "DO_NOT_LEAK_AGENDA",
-        '["DO_NOT_LEAK_OPTION"]',
-        time,
-        time,
-      ),
-    ),
-  );
-  const first = (await tool("list_agenda", { project_id: "game", limit: 1 })).result
-    ?.structuredContent;
-  expect(first?.agenda).toEqual([
-    {
-      agenda_id: "agenda_1",
-      task_id: "task_a",
-      project_id: "game",
-      kind: "followup",
-      status: "open",
-      due_at: time,
-      created_at: time,
-      updated_at: time,
-      resolved_at: null,
-    },
-  ]);
-  expect(first?.next_cursor).toEqual(expect.any(String));
-  const page = { project_id: "game", cursor: first?.next_cursor, limit: 1 };
-  const second = (await tool("list_agenda", page)).result?.structuredContent;
-  expect(second?.agenda?.map((x) => x.agenda_id)).toEqual(["agenda_2"]);
-  const third = (await tool("list_agenda", { ...page, cursor: second?.next_cursor })).result
-    ?.structuredContent;
-  expect(third?.agenda?.map((x) => [x.agenda_id, x.due_at])).toEqual([["agenda_3", null]]);
-  expect(third?.next_cursor).toBeNull();
-  expect((await tool("list_agenda", { ...page, kind: "followup" })).error?.code).toBe(-32602);
-  expect((await tool("list_agenda", { ...page, status: "done" })).error?.code).toBe(-32602);
-  expect((await tool("list_agenda", { ...page, task_id: "task_a" })).error?.code).toBe(-32602);
-  expect((await tool("list_agenda", { ...page, project_id: "quartetto" })).error?.code).toBe(
-    -32602,
-  );
-  for (const project_id of ["foreign", "archived"])
-    expect((await tool("list_agenda", { project_id })).error?.code).toBe(-32001);
-  const exact = (
-    await tool("list_agenda", { project_id: "game", task_id: "task_a", status: "done" })
-  ).result?.structuredContent;
-  expect(exact?.agenda?.map((x) => x.agenda_id)).toEqual(["agenda_done"]);
-  const foreign = (await tool("list_agenda", { project_id: "game", task_id: "task_foreign" }))
-    .result?.structuredContent;
-  expect(foreign?.agenda).toEqual([]);
-  expect((await tool("list_agenda", { project_id: "game", due_at: time })).error?.code).toBe(
-    -32602,
-  );
 });

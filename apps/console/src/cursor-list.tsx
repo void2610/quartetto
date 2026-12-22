@@ -92,7 +92,6 @@ export function MoreButton({
 }: {
   loading: boolean;
   onClick: () => void;
-  "data-agenda-more"?: boolean;
   "data-artifacts-more"?: boolean;
 }) {
   return (

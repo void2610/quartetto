@@ -4,7 +4,7 @@ export const SEED_NOW = "2026-12-04T03:00:00.000Z";
 const BASE = Date.parse("2026-11-01T00:00:00.000Z");
 const at = (minutes: number) => new Date(BASE + minutes * 60_000).toISOString();
 
-const UNFINISHED = ["open", "in_progress", "waiting", "review", "interrupted"];
+const UNFINISHED = ["open", "in_progress", "review", "interrupted"];
 
 export async function seedRealistic(db: D1Database): Promise<void> {
   const stmts: D1PreparedStatement[] = [];
@@ -87,36 +87,6 @@ export async function seedRealistic(db: D1Database): Promise<void> {
      FROM k`,
     "2026-11-01T00:00:00.000Z",
   );
-  // agenda 300: open 15 (判断のカード・期限付き・followup を混ぜる)、残りは done / dropped
-  const kinds = ["question_to_human", "waiting_on", "followup", "rule_candidate"];
-  for (let i = 0; i < 300; i++) {
-    const open = i >= 285;
-    add(
-      "INSERT INTO agenda (id, kind, content, due_at, status, created_at, updated_at, resolved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      `a${String(i).padStart(3, "0")}`,
-      kinds[i % 4],
-      `議題 ${i}`,
-      i % 5 === 0 ? at(i * 140 + 60) : null,
-      open ? "open" : i % 9 === 0 ? "dropped" : "done",
-      at(i * 140),
-      at(i * 140 + 10),
-      open ? null : at(i * 140 + 10),
-    );
-  }
-  // console_attachments 100: 判断のカードに付く
-  for (let i = 0; i < 100; i++) {
-    const kind = "agenda";
-    const owner = `a${String(200 + i).padStart(3, "0")}`;
-    add(
-      "INSERT INTO console_attachments (id, message_id, mime, size, data, created_at, owner_kind, owner_id) VALUES (?, ?, 'image/png', 4, ?, ?, ?, ?)",
-      `att${String(i).padStart(3, "0")}`,
-      owner,
-      new Uint8Array([1, 2, 3, 4]),
-      at(i * 400),
-      kind,
-      owner,
-    );
-  }
   // artifacts 150: pr 100 (開いているのは 8)、残りはほかの種類
   for (let i = 0; i < 150; i++) {
     const pr = i < 100;
@@ -134,13 +104,6 @@ export async function seedRealistic(db: D1Database): Promise<void> {
         : null,
       at(i * 200),
       at(i * 200 + 5),
-    );
-  }
-  for (let i = 0; i < 10; i++) {
-    add(
-      "UPDATE agenda SET ref = ? WHERE id = ?",
-      `u${String(1960 + i * 4).padStart(4, "0")}`,
-      `a${String(280 + i).padStart(3, "0")}`,
     );
   }
   for (let i = 0; i < stmts.length; i += 500) await db.batch(stmts.slice(i, i + 500));

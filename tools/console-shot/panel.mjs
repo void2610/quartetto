@@ -14,9 +14,7 @@ const now = Date.now();
 const ago = (minutes) => new Date(now - minutes * 60000).toISOString();
 const dates = { created_at: ago(90), updated_at: ago(3) };
 const stoppedId = "tsk_0000000000000005";
-const manualId = "tsk_0000000000000002";
 const taskId = "tsk_0000000000000001";
-const questionId = "agd_0000000000000001";
 
 function snapshot(empty) {
   const base = {
@@ -25,11 +23,8 @@ function snapshot(empty) {
       active_leases: [],
       pools: [],
       prs_needing_attention: [],
-      agenda: { open_questions: 0, due: [] },
     },
     projects: [],
-    agenda: [],
-    decided_agenda: [],
     tasks: [],
     leases: [],
     agents: [],
@@ -38,7 +33,6 @@ function snapshot(empty) {
     providers: [],
     prs: [],
     events: [],
-    agenda_open_count: 0,
   };
   if (empty) return base;
   const task = {
@@ -129,19 +123,6 @@ function snapshot(empty) {
       task,
       {
         ...task,
-        id: manualId,
-        title: "実機で通知音を確認する",
-        project_id: "orchard",
-        status: "waiting",
-        data: {
-          waiting_on: "human",
-          human_action: "実機で通知音を確認する",
-          why_human: "端末のスピーカーから音が出るか確認してください。",
-          summary: "実機確認を待っています。",
-        },
-      },
-      {
-        ...task,
         id: "tsk_0000000000000003",
         title: "画像の変換処理を高速化する",
         project_id: "orchard",
@@ -165,19 +146,8 @@ function snapshot(empty) {
         task_id: "tsk_0000000000000003",
         activity_text: "変換前後の画質と処理時間を比較中",
         last_activity_at: ago(6),
-      },
-    ],
-    agenda: [
-      {
-        ...dates,
-        id: questionId,
-        kind: "question_to_human",
-        status: "open",
-        content: "Atlas：検索対象にアーカイブを含めますか？",
-        ref: taskId,
-        due_at: null,
-        options: ["含める", "含めない"],
-        resolved_at: null,
+        latest_worker_status: "needs_input",
+        asking: { kind: "input", text: "画質を優先しますか、速さを優先しますか？" },
       },
     ],
     prs: [
@@ -244,17 +214,8 @@ try {
       if (request.method() === "POST") {
         const body = request.postDataJSON();
         sent.push({ path, body });
-        if (path === `/api/tasks/${manualId}/complete-human`) {
-          data.tasks.find((t) => t.id === manualId).status = "done";
-        } else if (path === `/api/tasks/${stoppedId}/reopen`) {
+        if (path === `/api/tasks/${stoppedId}/reopen`) {
           data.tasks.find((t) => t.id === stoppedId).status = "open";
-        } else if (path === `/api/agenda/${questionId}/answer`) {
-          data.decided_agenda.push({
-            ...data.agenda.pop(),
-            status: "done",
-            updated_at: ago(0),
-            resolution: { answer: body.answer },
-          });
         } else errors.push(path);
         return route.fulfill({ json: { ok: true } });
       }
@@ -300,13 +261,9 @@ try {
       await capture("-panel");
       await page.keyboard.press("Escape");
       await page.locator(".panel-sheet").waitFor({ state: "hidden" });
-      await page.locator(".ov-attention").getByText("含める", { exact: true }).click();
-      await page.locator(".ov-attention .qt-question").waitFor({ state: "detached" });
-      await page.locator(".ov-attention .ov-task").click();
-      await page.locator(".qt-manual button").waitFor();
+      await page.locator(".ov-attention .qt-question a").first().click();
+      await page.locator(".detail-grid").waitFor();
       await capture("-task");
-      await page.locator(".qt-manual button").click();
-      await page.locator(".qt-manual").waitFor({ state: "detached" });
       data.tasks.push({
         ...data.tasks[0],
         id: stoppedId,
@@ -317,11 +274,6 @@ try {
       await page.getByRole("button", { name: "未着手に戻す" }).click();
       await page.locator(".qt-manual").waitFor({ state: "detached" });
       assert.deepEqual(sent, [
-        {
-          path: `/api/agenda/${questionId}/answer`,
-          body: { updated_at: dates.updated_at, answer: "含める" },
-        },
-        { path: `/api/tasks/${manualId}/complete-human`, body: { updated_at: dates.updated_at } },
         { path: `/api/tasks/${stoppedId}/reopen`, body: { updated_at: dates.updated_at } },
       ]);
     }

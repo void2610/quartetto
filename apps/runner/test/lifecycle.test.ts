@@ -182,7 +182,6 @@ describe("組み込みの段", () => {
       "served-folder",
       "leftover-work",
       "worker-plugin",
-      "symptom-acceptance",
       "unpushed-work",
       "companion-processes",
       "progress-artifact",
@@ -193,25 +192,23 @@ describe("組み込みの段", () => {
       "served-folder",
       "leftover-work",
       "worker-plugin",
-      "symptom-acceptance",
       "unpushed-work",
       "companion-processes",
       "recording",
     ]);
-    expect(names("muse")).toEqual(["symptom-acceptance", "muse-thread", "muse-unity", "recording"]);
+    expect(names("muse")).toEqual(["muse-thread", "muse-unity", "recording"]);
     // Codex も台のフォルダで動くので同じ段が当たる。プラグインと Artifact の段は当たらない
     expect(names("codex")).toEqual([
       "workload-budget",
       "served-folder",
       "leftover-work",
-      "symptom-acceptance",
       "unpushed-work",
       "codex-thread",
       "companion-processes",
       "recording",
     ]);
     expect(names("antigravity")).not.toContain("worker-plugin");
-    expect(names("claude-cloud")).toEqual(["symptom-acceptance", "recording"]);
+    expect(names("claude-cloud")).toEqual(["recording"]);
   });
 });
 

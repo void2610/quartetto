@@ -171,40 +171,6 @@ export const taskPatchSchema = z.object({
   pr_action: z.object({ action: z.enum(["close", "keep"]), reason: z.string().min(1) }).optional(),
 });
 
-// --- 作業のきっかけになった症状と出典 ---
-export const taskSymptomCreateSchema = z
-  .object({
-    words: z.string().trim().min(1),
-    source: z.string().trim().min(1),
-    scene: z.string().min(1).optional(),
-  })
-  .strict();
-
-export const taskSymptomDropSchema = z.object({ reason: z.string().min(1) }).strict();
-
-// --- 受け取り。開いた症状のすべてに、見た画像と場面のコマと判定を付ける ---
-export const taskAcceptanceSchema = z
-  .object({
-    lease_id: z
-      .string()
-      .regex(/^lse_[0-9a-f]{16}$/)
-      .optional(),
-    checks: z
-      .array(
-        z
-          .object({
-            symptom_id: z.string().regex(/^sym_[0-9a-f]{16}$/),
-            verdict: z.enum(["fixed", "remains"]),
-            images: z.array(z.string().min(1)).min(1),
-            frames: z.string().min(1),
-            note: z.string().min(1).optional(),
-          })
-          .strict(),
-      )
-      .min(1),
-  })
-  .strict();
-
 // 実行環境が決める作業場所、CI 結果、人間の許可を入力から受け取らない。
 export const guardCommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("shell"), command: z.string().trim().min(1) }).strict(),
@@ -322,49 +288,6 @@ export const deploymentRecordSchema = z.object({
   surface: z.enum(["hub", "console"]),
   sha: z.string().regex(/^[0-9a-f]{7,64}$/i),
   includes: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(500),
-});
-
-export const attachmentInputSchema = z.object({
-  mime: z.string().min(1),
-  data_base64: z.string().min(1),
-});
-
-// --- Agenda ---
-export const agendaCreateSchema = z
-  .object({
-    kind: z.enum(["question_to_human", "waiting_on", "followup", "rule_candidate"]),
-    content: z.string().min(1),
-    ref: z.string().nullable().optional(),
-    due_at: z.string().nullable().optional(),
-    /** CN-07: question_to_human の選択肢 (JSON 配列で agenda.options に保存する) */
-    options: z.array(z.string().min(1)).optional(),
-    /** 添付画像: 最大4枚まで (大きさは Hub が実バイトで判定する) */
-    attachments: z.array(attachmentInputSchema).max(4).optional(),
-  })
-  // CN-29: question_to_human は選択肢が2〜4個要る
-  .superRefine((input, ctx) => {
-    if (input.kind !== "question_to_human") return;
-    if (!input.options || input.options.length < 2) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["options"],
-        message: "question_to_human には選択肢が2個以上要る",
-      });
-    } else if (input.options.length > 4) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["options"],
-        message: "question_to_human の選択肢は4個まで",
-      });
-    }
-  });
-
-export const agendaPatchSchema = z.object({
-  status: z.enum(["open", "done", "dropped"]),
-  /** 人間の訂正 (rule_candidate) を done にするときの、仕組みの直しのコミットの URL か直すタスクの id */
-  fix: z.string().min(1).optional(),
-  /** 人間の訂正を仕組みにせず dropped にするときの理由 */
-  reason: z.string().min(1).optional(),
 });
 
 // --- qt-report (8.1)。pure/report.ts と同じ形を保つ (5.2) ---

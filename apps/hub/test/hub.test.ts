@@ -210,56 +210,6 @@ describe("Task の作成 (6.4, T-01)", () => {
 });
 
 describe("判断待ちの要約 (CN-21, FIX-50)", () => {
-  it("waiting_on human で summary が無い・空・100 字超の作成を 400 で拒む", async () => {
-    const base = { title: "判断待ち" };
-    expect((await post("/v1/tasks", { ...base, data: { waiting_on: "human" } })).status).toBe(400);
-    expect(
-      (await post("/v1/tasks", { ...base, data: { waiting_on: "human", summary: "" } })).status,
-    ).toBe(400);
-    expect(
-      (
-        await post("/v1/tasks", {
-          ...base,
-          data: { waiting_on: "human", summary: "あ".repeat(101) },
-        })
-      ).status,
-    ).toBe(400);
-    const ok = await post("/v1/tasks", {
-      ...base,
-      data: {
-        waiting_on: "human",
-        summary: "進めてよいか決めてください",
-        human_action: "実機で音を聞く",
-        why_human: "実機の音は人が耳で聞くしかない",
-        human_where: "browser",
-      },
-    });
-    expect(ok.status).toBe(201);
-  });
-  it("ほかのタスクは summary 無しで通る", async () => {
-    expect((await post("/v1/tasks", { title: "通常" })).status).toBe(201);
-    expect(
-      (await post("/v1/tasks", { title: "通常2", data: { waiting_on: "worker" } })).status,
-    ).toBe(201);
-  });
-  it("PATCH で waiting_on を human にするとき summary が無ければ拒み、更新後の data で判定する", async () => {
-    const id = await makeTask({ title: "patch対象" });
-    expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
-    const ok = await patch(`/v1/tasks/${id}`, {
-      data: {
-        waiting_on: "human",
-        summary: "要約あり",
-        human_action: "実機で音を聞く",
-        why_human: "実機の音は人が耳で聞くしかない",
-        human_where: "browser",
-      },
-    });
-    expect(ok.status).toBe(200);
-    // data を付けない部分更新は、更新後の data (summary あり) で判定するので通る
-    expect((await patch(`/v1/tasks/${id}`, { title: "patch対象2" })).status).toBe(200);
-    // summary を消す更新は拒む
-    expect((await patch(`/v1/tasks/${id}`, { data: { waiting_on: "human" } })).status).toBe(400);
-  });
   it("開いた PR のあるタスクは、PR の扱い (pr_action) を決めないと取り消せない", async () => {
     const id = await makeTask({ title: "PR の残る取り消し" });
     await put("/v1/artifacts", { kind: "pr", ref: "sample-team/x#1", task_id: id, state: "open" });
@@ -330,29 +280,6 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     );
   });
 
-  it("中断のタスクに待つ条件を書いたら、開き直して待つ印を効かせる", async () => {
-    await makeAgent("ex-wait", { capabilities: ["coding"] });
-    const task = await workerTask("後で続ける");
-    const lease = (await makeLease({ project_id: "demo", task_id: task, agent_id: "ex-wait" }))
-      .body as { id: string };
-    await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
-    expect(((await req(`/v1/tasks/${task}`)).body as { status: string }).status).toBe(
-      "interrupted",
-    );
-    const res = await patch(`/v1/tasks/${task}`, {
-      data: { waiting_on: "condition", condition: "前の作業の後", after_task: null },
-    });
-    expect(res.status).toBe(200);
-    expect((res.body as { status: string }).status).toBe("open");
-
-    const other = await workerTask("メモだけ書く");
-    const l2 = (await makeLease({ project_id: "demo", task_id: other, agent_id: "ex-wait" }))
-      .body as { id: string };
-    await post(`/v1/leases/${l2.id}/release`, { reason: "stopped" });
-    const noted = await patch(`/v1/tasks/${other}`, { data: { note: "x" } });
-    expect((noted.body as { status: string }).status).toBe("interrupted");
-  });
-
   it("済んだ報告の無いまま止めて閉じた (stopped) ら、PR が無ければ中断、開いた PR があればレビュー", async () => {
     await makeAgent("ex-stop", { capabilities: ["coding"] });
     const plain = await workerTask("途中で止めた");
@@ -415,59 +342,6 @@ describe("判断待ちの要約 (CN-21, FIX-50)", () => {
     });
     await post(`/v1/leases/${lease.id}/release`, { reason: "stopped" });
     expect(await statusOf(task)).toBe("review");
-  });
-});
-
-describe("判断のカードとタスクの待ち (docs/design/task-state.md)", () => {
-  const statusOf = async (id: string) =>
-    ((await req(`/v1/tasks/${id}`)).body as { status: string }).status;
-  const newTask = (title: string, data: Record<string, unknown> = {}) => makeTask({ title, data });
-  const cardBody = (ref: string) => ({
-    kind: "question_to_human",
-    content: "どちら？",
-    options: ["A", "B"],
-    ref,
-  });
-  const card = async (ref: string) => {
-    const res = await post("/v1/agenda", cardBody(ref));
-    expect(res.status).toBe(201);
-    return (res.body as { id: string }).id;
-  };
-
-  it("タスクに結びついた判断のカードが開いている間は待ちで、done で元に戻る", async () => {
-    const id = await newTask("カード待ち");
-    expect(await statusOf(id)).toBe("open");
-    const a = await card(id);
-    expect(await statusOf(id)).toBe("waiting");
-    await patch(`/v1/agenda/${a}`, { status: "done" });
-    expect(await statusOf(id)).toBe("open");
-  });
-
-  it("dropped でも戻り、カードが2枚なら最後の1枚が閉じるまで待ち", async () => {
-    const id = await newTask("カード2枚");
-    const a = await card(id);
-    const b = await card(id);
-    await patch(`/v1/agenda/${a}`, { status: "dropped" });
-    expect(await statusOf(id)).toBe("waiting");
-    await patch(`/v1/agenda/${b}`, { status: "done" });
-    expect(await statusOf(id)).toBe("open");
-  });
-
-  it("waiting_on human の頼みが残っている間は、カードが閉じても待ち", async () => {
-    const id = await newTask("頼みとカード", {
-      waiting_on: "human",
-      summary: "実機で確認してください",
-      human_action: "実機で音を聞く",
-      why_human: "人の耳でしか分からない",
-      human_where: "browser",
-    });
-    const a = await card(id);
-    await patch(`/v1/agenda/${a}`, { status: "done" });
-    expect(await statusOf(id)).toBe("waiting");
-  });
-
-  it("タスクでない ref のカードは何も動かさない", async () => {
-    expect((await post("/v1/agenda", cardBody("ag_x"))).status).toBe(201);
   });
 });
 
@@ -577,52 +451,6 @@ describe("撮り直した画像の成果物", () => {
       .map((a) => a.ref)
       .sort();
     expect(refs).toEqual([keep, retake, `${hub}med_00000000000000b4`].sort());
-  });
-});
-
-describe("人間の訂正 (rule_candidate) の閉じ方", () => {
-  const rule = async () => {
-    const res = await post("/v1/agenda", {
-      kind: "rule_candidate",
-      content: "前も言ったよね",
-      ref: "utt_0123456789abcdef",
-    });
-    expect(res.status).toBe(201);
-    return (res.body as { id: string }).id;
-  };
-
-  it("fix が無ければ done にできない", async () => {
-    const id = await rule();
-    expect((await patch(`/v1/agenda/${id}`, { status: "done" })).status).toBe(400);
-    expect(
-      (await patch(`/v1/agenda/${id}`, { status: "done", fix: "mem_0123456789abcdef" })).status,
-    ).toBe(400);
-    expect(
-      (await patch(`/v1/agenda/${id}`, { status: "done", fix: "tsk_ffffffffffffffff" })).status,
-    ).toBe(400);
-  });
-
-  it("直しのコミットの URL か、ある タスクの id があれば done にでき、fix が残る", async () => {
-    const a = await rule();
-    const commit = "https://github.com/o/r/commit/e7177a6d340e59ee";
-    const res = await patch(`/v1/agenda/${a}`, { status: "done", fix: commit });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ status: "done", resolution: { fix: commit } });
-
-    const b = await rule();
-    const task = await makeTask({ title: "仕組みで直す" });
-    expect((await patch(`/v1/agenda/${b}`, { status: "done", fix: task })).status).toBe(200);
-  });
-
-  it("dropped は理由が要り、ほかの種類の控えは今までどおり閉じられる", async () => {
-    const id = await rule();
-    expect((await patch(`/v1/agenda/${id}`, { status: "dropped" })).status).toBe(400);
-    const res = await patch(`/v1/agenda/${id}`, { status: "dropped", reason: "事実の訂正だけ" });
-    expect(res.body).toMatchObject({ status: "dropped", resolution: { reason: "事実の訂正だけ" } });
-
-    const follow = await post("/v1/agenda", { kind: "followup", content: "後で" });
-    const fid = (follow.body as { id: string }).id;
-    expect((await patch(`/v1/agenda/${fid}`, { status: "done" })).status).toBe(200);
   });
 });
 
@@ -1107,14 +935,12 @@ describe("Artifact の data の上書き", () => {
 describe("冪等キー (H-06)", () => {
   it("別の経路に同じキーを付けても先の応答を返さない", async () => {
     const headers = { "Idempotency-Key": "different-actions" };
-    const agenda = await post("/v1/agenda", { kind: "followup", content: "経路の確認" }, headers);
-    expect(agenda.status).toBe(201);
+    const event = await post("/v1/events", { type: "note.added" }, headers);
+    expect(event.status).toBe(201);
     const input = { project_id: "demo", title: "別の作業" };
     const task = await post("/v1/tasks", input, headers);
     expect(task.body).toMatchObject(input);
-    expect(
-      (await post("/v1/agenda", { kind: "followup", content: "経路の確認" }, headers)).body,
-    ).toEqual(agenda.body);
+    expect((await post("/v1/events", { type: "note.added" }, headers)).body).toEqual(event.body);
   });
   it("同じキーの再送は最初の応答を返し、Task は増えない", async () => {
     const before = await req("/v1/tasks");
@@ -1417,7 +1243,6 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
         ["GET", "/v1/agents"],
         ["GET", "/v1/projects"],
         ["POST", "/v1/tasks", { title: "x" }],
-        ["GET", "/v1/agenda"],
         ["GET", "/v1/muse-keys"],
         ["POST", "/v1/muse-keys", { hosts: ["mac-a"] }],
         ["POST", `/v1/muse-keys/${id}/revoke`],

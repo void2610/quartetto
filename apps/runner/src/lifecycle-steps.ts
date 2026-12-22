@@ -1,6 +1,5 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
 import { type LeaseWithContext, profileOf, workerHostConfigOf } from "@quartetto/core/pure/worker";
-import { acceptanceRefusal } from "./acceptance.js";
 import { unpushedWorkRefusal } from "./adapters/workspace-git.js";
 import { browserWorkHost, leaseWorkdir, runOnLeaseHost } from "./adapters/workspace.js";
 import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
@@ -10,7 +9,6 @@ import { adapterSteps } from "./adapters/registry.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
-import { isResearchLease, researchFollowUpRefusal } from "./research-follow-up.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 import { checkWorkloadBudget } from "./workload-budget.js";
@@ -61,28 +59,6 @@ export const WORKER_PLUGIN_STEP: LifecycleStep = {
   // quartetto-worker のプラグインは claude の Worker だけに渡す
   appliesTo: (lease) => profileOf(lease)?.workerPlugin === true,
   prepare: prepareWorkerPlugin,
-};
-
-// 人間の言った症状のあるタスクは、依頼元が場面のコマを見て受け取るまで、済みとして閉じさせない (task-state.md 2.2)
-export const SYMPTOM_ACCEPTANCE_STEP: LifecycleStep = {
-  name: "symptom-acceptance",
-  refuseCode: "needs_acceptance",
-  appliesTo: (lease) => lease.lease.task_id !== null,
-  closeCheck: async (caps, lease, env) =>
-    env.hubUrl && lease.lease.task_id
-      ? acceptanceRefusal(caps.fetch, env.hubUrl, lease.lease.task_id, lease.lease.id)
-      : null,
-};
-
-// 調べ物のレポートは閉じて終わりにせず、取り入れる実装のタスクに渡すか取り入れない理由を残してから閉じる
-export const RESEARCH_FOLLOW_UP_STEP: LifecycleStep = {
-  name: "research-follow-up",
-  refuseCode: "needs_follow_up",
-  appliesTo: (lease) => lease.lease.task_id !== null && isResearchLease(lease),
-  closeCheck: async (caps, lease, env) =>
-    env.hubUrl && lease.lease.task_id
-      ? researchFollowUpRefusal(caps.fetch, env.hubUrl, lease.lease.task_id)
-      : null,
 };
 
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
@@ -161,8 +137,6 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   LEFTOVER_WORK_STEP,
   // 前の段が断ったときに無駄に入れ直さないよう、準備の最後に置く
   WORKER_PLUGIN_STEP,
-  SYMPTOM_ACCEPTANCE_STEP,
-  RESEARCH_FOLLOW_UP_STEP,
   UNPUSHED_WORK_STEP,
   ...adapterSteps(),
   COMPANION_PROCESSES_STEP,

@@ -1,9 +1,6 @@
 // ブラウザ側 (CN-09, CN-24)。React で描き、/api/snapshot を読み直す (CN-05)。
 // CN-23: 開いているものは URL の # に持つ。重ねて開くパネルは shadcn/ui の Sheet (ui.tsx)。
 import type {
-  ConsoleAgendaChange,
-  ConsoleAgendaListPage,
-  ConsoleAgendaListQuery,
   ConsoleAgentDetail,
   ConsoleApiShape,
   ConsoleArtifactPage,
@@ -72,23 +69,6 @@ async function loadArtifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifa
   return (await res.json()) as ConsoleArtifactPage;
 }
 
-/** 控えの画面の1ページを引く。失敗したら Hub の理由を読んで投げる (画面が1行で出す) */
-async function changeAgenda(command: ConsoleAgendaChange) {
-  await postJson("/api/agenda", command);
-  refreshAll();
-}
-
-async function loadAgenda(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage> {
-  const q = new URLSearchParams({ status: query.status });
-  if (query.cursor) q.set("cursor", query.cursor);
-  const res = await apiFetch(`/api/agenda?${q}`);
-  if (!res.ok) {
-    const parsed = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-    throw new Error(parsed?.error?.message ?? `HTTP ${res.status}`);
-  }
-  return (await res.json()) as ConsoleAgendaListPage;
-}
-
 async function cancelTask(id: string, keepalive?: boolean): Promise<void> {
   await postJson(`/api/tasks/${encodeURIComponent(id)}/cancel`, {}, { keepalive });
   // ページを離れる途中の送信では読み直さない
@@ -131,12 +111,6 @@ function renderApp(): void {
       refreshedAt={refreshedAt}
       syncError={syncError}
       onRefresh={refreshAll}
-      onAnswerQuestion={(id, updated_at, answer) =>
-        submitAction(`/api/agenda/${encodeURIComponent(id)}/answer`, { updated_at, answer })
-      }
-      onCompleteHumanTask={(id, updated_at) =>
-        submitAction(`/api/tasks/${encodeURIComponent(id)}/complete-human`, { updated_at })
-      }
       onReopenTask={(id, updated_at) =>
         submitAction(`/api/tasks/${encodeURIComponent(id)}/reopen`, { updated_at })
       }
@@ -157,8 +131,6 @@ function renderApp(): void {
       onLoadFinishedTasks={loadFinishedTasks}
       onLoadFinishedTasksCount={loadFinishedTasksCount}
       onLoadArtifacts={loadArtifacts}
-      onLoadAgenda={loadAgenda}
-      onChangeAgenda={changeAgenda}
       onCancelTask={cancelTask}
       onSaveProjectLabel={saveProjectLabel}
       onSubmitInstruction={submitInstruction}

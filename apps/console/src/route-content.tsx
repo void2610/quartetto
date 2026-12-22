@@ -1,9 +1,4 @@
-import type {
-  ConsoleAgendaListPage,
-  ConsoleArtifactPage,
-  ConsoleRoute,
-} from "@quartetto/core/pure/console";
-import { AgendaView } from "./agenda.js";
+import type { ConsoleArtifactPage, ConsoleRoute } from "@quartetto/core/pure/console";
 import type { AppProps } from "./app-props.js";
 import { ArtifactsView } from "./artifacts.js";
 import { Overview } from "./overview.js";
@@ -18,11 +13,6 @@ import type { ConsoleViewModel } from "./view.js";
 const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
   items: [],
   counts: null,
-  next_cursor: null,
-});
-
-const loadNoAgenda = async (): Promise<ConsoleAgendaListPage> => ({
-  items: [],
   next_cursor: null,
 });
 
@@ -48,15 +38,6 @@ export function RouteContent({
 }) {
   const { snapshot, now, detailLoading } = props;
   switch (route.kind) {
-    case "agenda":
-      return (
-        <AgendaView
-          openCount={snapshot.agenda_open_count}
-          now={now}
-          onLoad={props.onLoadAgenda ?? loadNoAgenda}
-          onChange={props.onChangeAgenda}
-        />
-      );
     case "artifacts":
       return (
         <ArtifactsView
@@ -92,8 +73,6 @@ export function RouteContent({
           snapshot={snapshot}
           now={now}
           onSubmitInstruction={props.onSubmitInstruction}
-          onAnswerQuestion={props.onAnswerQuestion}
-          onCompleteHumanTask={props.onCompleteHumanTask}
           onReopenTask={props.onReopenTask}
         />
       ) : (

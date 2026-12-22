@@ -1,7 +1,4 @@
 import type {
-  ConsoleAgendaChange,
-  ConsoleAgendaListPage,
-  ConsoleAgendaListQuery,
   ConsoleAgentDetail,
   ConsoleApiShape,
   ConsoleArtifactPage,
@@ -30,8 +27,6 @@ export interface AppProps {
   syncError?: string | null;
   onRefresh?: () => void;
   onReopenTask?: (id: string, updatedAt: string) => Promise<void>;
-  onCompleteHumanTask?: (id: string, updatedAt: string) => Promise<void>;
-  onAnswerQuestion?: (id: string, updatedAt: string, answer: string | null) => Promise<void>;
   /** 検索のパレット */
   searchOpen?: boolean;
   onSearchOpenChange?: (open: boolean) => void;
@@ -46,9 +41,6 @@ export interface AppProps {
   onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
   /** 成果物の画面の1ページを引く。無ければ空の画面を出す */
   onLoadArtifacts?: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
-  onChangeAgenda?: (command: ConsoleAgendaChange) => Promise<void>;
-  /** 確認事項の画面の1ページを引く。無ければ空の画面を出す */
-  onLoadAgenda?: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
   /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
   onCancelTask?: (id: string, keepalive?: boolean) => Promise<void>;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */

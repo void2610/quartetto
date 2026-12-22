@@ -1,8 +1,7 @@
 // health / summary
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { Hono } from "hono";
-import { staleRefsForAgenda } from "../agenda-stale.js";
-import { UNFINISHED_TASK_STATUS, now, parseJson } from "../db/helpers.js";
+import { UNFINISHED_TASK_STATUS, parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { agentPoolSql } from "../pool-sql.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";
@@ -10,7 +9,7 @@ import { NEEDS_ATTENTION_STATES } from "./records.js";
 /** GET /v1/summary の本体。Console の RPC (CN-05) からも同じ形を返す */
 export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
   // FIX-60: 6つの問い合わせは互いに独立なので並べて引く
-  const [taskCounts, leaseRows, poolRows, prs, agendaRow, due, followupRow] = await Promise.all([
+  const [taskCounts, leaseRows, poolRows, prs] = await Promise.all([
     db.prepare("SELECT status, n FROM task_status_counts").all<{ status: string; n: number }>(),
     db
       .prepare(
@@ -52,25 +51,7 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
         lease_id: string | null;
         updated_at: string;
       }>(),
-    db
-      .prepare(
-        "SELECT COUNT(*) AS open_questions FROM agenda WHERE status = 'open' AND kind = 'question_to_human'",
-      )
-      .first<{ open_questions: number }>(),
-    db
-      .prepare(
-        "SELECT id, kind, content, ref, due_at FROM agenda WHERE status = 'open' AND due_at IS NOT NULL AND due_at <= ? ORDER BY due_at",
-      )
-      .bind(now())
-      .all<{ id: string; kind: string; content: string; ref: string | null; due_at: string }>(),
-    db
-      .prepare("SELECT COUNT(*) AS n FROM agenda WHERE status = 'open' AND kind = 'followup'")
-      .first<{ n: number }>(),
   ]);
-  const stale = await staleRefsForAgenda(db, due.results);
-  const dueItems = due.results.map((row) =>
-    stale.has(row.id) ? { ...row, stale_refs: stale.get(row.id) } : row,
-  );
   const tasks_by_status: Record<string, number> = {};
   for (const row of taskCounts.results) tasks_by_status[row.status] = row.n;
   const active_leases: SummaryResponse["active_leases"] = leaseRows.results.map((row) => ({
@@ -86,8 +67,6 @@ export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
     active_leases,
     pools: poolRows.results,
     prs_needing_attention: prs.results,
-    agenda: { open_questions: agendaRow?.open_questions ?? 0, due: dueItems },
-    unprocessed_instructions: followupRow?.n ?? 0,
   };
 }
 

@@ -89,7 +89,6 @@ try {
     }
     const routes = [
       ["resources", "resources", ".res-inner"],
-      ["agenda", "agenda", "[data-agenda-view]", "agenda"],
       ["artifacts", "artifacts", "[data-artifacts-view]", "artifacts"],
     ];
     for (const [kind, collection, path] of [

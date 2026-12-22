@@ -186,41 +186,6 @@ describe("タスクの状態機械", () => {
     ).toBe("interrupted");
   });
 
-  it("あなた待ちに答えたら、頼みを出す前の状態に戻る", () => {
-    const before = [acquired("l1"), pr("r#1", "open"), released("l1", "closed")];
-    expect(foldTaskState([...before, ev("task.human_request")])).toBe("waiting");
-    expect(foldTaskState([...before, ev("task.human_request"), ev("task.human_answered")])).toBe(
-      "review",
-    );
-    expect(foldTaskState([ev("task.human_request"), ev("task.human_answered")])).toBe("open");
-  });
-
-  it("判断のカードの出し入れも同じ出来事で、待ちの間は待ち、答えたら元の決め方に戻る", () => {
-    const working = [acquired("l1")];
-    expect(foldTaskState([...working, ev("task.human_request")])).toBe("waiting");
-    expect(foldTaskState([...working, ev("task.human_request"), ev("task.human_answered")])).toBe(
-      "in_progress",
-    );
-    expect(
-      foldTaskState([
-        ev("task.human_request"),
-        ev("task.human_request"),
-        ev("task.human_answered"),
-      ]),
-    ).toBe("open");
-  });
-
-  it("あなた待ちの間に最後の Worker が外れても、答えが来るまで待ちのまま", () => {
-    const asked = [acquired("l1"), doc(), ev("task.human_request")];
-    expect(foldTaskState([...asked, released("l1", "closed")])).toBe("waiting");
-    expect(foldTaskState([...asked, released("l1", "closed"), ev("task.human_answered")])).toBe(
-      "done",
-    );
-    expect(foldTaskState([...asked, released("l1", "cancelled"), ev("task.human_answered")])).toBe(
-      "interrupted",
-    );
-  });
-
   it("いちばん新しい移り変わりが取り消しなら取り消し、開き直せば未着手", () => {
     expect(foldTaskState([acquired("l1"), released("l1", "closed"), ev("task.cancelled")])).toBe(
       "cancelled",
@@ -327,109 +292,6 @@ describe("タスクの状態機械", () => {
   });
 });
 
-describe("症状の受け取り (docs/design/task-state.md 2.2)", () => {
-  const sym = (id: string) => ev("task.symptom_added", { symptom_id: id });
-  const drop = (id: string) => ev("task.symptom_dropped", { symptom_id: id });
-  const accepted = ev("task.accepted");
-
-  it("開いた症状のあるタスクは、Worker の済みの報告でも受け取るまで進行中に留める", () => {
-    const events = [sym("sym_a"), acquired("l1"), doc(), worker("l1", "finished")];
-    expect(foldTaskStateDetail(events)).toEqual({
-      state: "in_progress",
-      reason: "awaiting_acceptance",
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
-    });
-    expect(foldTaskState([...events, accepted])).toBe("done");
-  });
-
-  it("受け取りの後に作業を渡し直すと、次の報告でまた受け取りを待つ", () => {
-    const events = [
-      sym("sym_a"),
-      acquired("l1"),
-      doc(),
-      worker("l1", "finished"),
-      accepted,
-      worker("l1", "working"),
-      worker("l1", "finished"),
-    ];
-    expect(foldTaskState(events)).toBe("in_progress");
-    expect(foldTaskState([...events, accepted])).toBe("done");
-  });
-
-  it("済みで閉じたときも受け取りを待ち、開いた PR があればレビューは受け取ってから", () => {
-    expect(foldTaskState([sym("sym_a"), acquired("l1"), doc(), released("l1", "closed")])).toBe(
-      "in_progress",
-    );
-    const withPr = [sym("sym_a"), acquired("l1"), pr("o/r#1", "open"), worker("l1", "finished")];
-    expect(foldTaskState(withPr)).toBe("in_progress");
-    expect(foldTaskState([...withPr, accepted])).toBe("review");
-  });
-
-  it("受け取り待ちの間の人間のマージは通す", () => {
-    const events = [sym("sym_a"), acquired("l1"), pr("o/r#1", "open"), worker("l1", "finished")];
-    expect(foldTaskState([...events, pr("o/r#1", "merged")])).toBe("done");
-  });
-
-  it("症状をすべて取り下げたら、受け取り待ちを解く", () => {
-    const events = [sym("sym_a"), acquired("l1"), doc(), worker("l1", "finished"), drop("sym_a")];
-    expect(foldTaskState(events)).toBe("done");
-  });
-
-  it("成果物の URL が無ければ、受け取り待ちより先に URL の関門で中断にする", () => {
-    expect(foldTaskStateDetail([sym("sym_a"), acquired("l1"), worker("l1", "finished")])).toEqual({
-      state: "interrupted",
-      reason: "no_deliverable",
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
-    });
-  });
-
-  it("症状の無いタスクはいままでどおり報告で完了にする", () => {
-    expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
-  });
-
-  it("受け取り待ちの間に人間への頼みが入っても、答えの後は受け取り待ちに戻り、受け取りで完了", () => {
-    const events = [
-      sym("sym_a"),
-      acquired("l1"),
-      doc(),
-      worker("l1", "finished"),
-      ev("task.human_request"),
-      accepted,
-    ];
-    expect(foldTaskState(events)).toBe("waiting");
-    expect(foldTaskState([...events, ev("task.human_answered")])).toBe("done");
-  });
-});
-
-describe("human_done (人の手の作業の済みの記録)", () => {
-  const humanDone = (ref = "con_0123456789abcdef"): TaskStateEvent => ({
-    type: "artifact",
-    lease_id: null,
-    payload: { kind: "human_done", ref },
-  });
-
-  it("human_done が付いたら、待ち・未着手・条件待ちの途中でも完了にする", () => {
-    expect(foldTaskState([ev("task.human_request"), humanDone()])).toBe("done");
-    expect(foldTaskState([humanDone("evt_42")])).toBe("done");
-    // 人間が済んだと伝えてボールが移った後 (human_answered の後) でも完了にする
-    expect(foldTaskState([ev("task.human_request"), ev("task.human_answered"), humanDone()])).toBe(
-      "done",
-    );
-  });
-
-  it("human_done は完了の関門の成果物として数え、開いた PR があればレビューにする", () => {
-    expect(foldTaskState([acquired("l1"), humanDone(), released("l1", "closed")])).toBe("done");
-    expect(foldTaskState([pr("o/r#1", "open"), humanDone()])).toBe("review");
-  });
-
-  it("取り消したタスクは human_done で戻さない。開き直したら未着手に戻る", () => {
-    expect(foldTaskState([ev("task.cancelled"), humanDone()])).toBe("cancelled");
-    expect(foldTaskState([humanDone(), ev("task.reopened")])).toBe("open");
-  });
-});
-
 describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
   const commit = (
     sha: string,
@@ -513,7 +375,7 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
     expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
   });
 
-  it("レビュー・取り消し・進行中・中断にはかけない。人間待ちの裏側はデプロイ待ちになる", () => {
+  it("レビュー・取り消し・進行中・中断にはかけない", () => {
     const base = [acquired("l1"), commit(shaA, ["console"])];
     expect(foldTaskState([...base, pr("o/r#1", "open"), worker("l1", "finished")])).toBe("review");
     expect(foldTaskState([...base, worker("l1", "finished"), ev("task.cancelled")])).toBe(
@@ -522,20 +384,6 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
     expect(foldTaskState(base)).toBe("in_progress");
     // 成果物が付いた後の stopped は済みと同じ扱いなので、済まずに外れた理由で見る
     expect(foldTaskState([...base, released("l1", "start_failed: x")])).toBe("interrupted");
-    const asked = [...base, worker("l1", "finished"), ev("task.human_request")];
-    expect(foldTaskState(asked)).toBe("waiting");
-    expect(foldTaskState([...asked, ev("task.human_answered")])).toBe("deploy_waiting");
-  });
-
-  it("受け取り待ちの後に受け取っても、デプロイ待ちが残れば完了にしない", () => {
-    const events = [
-      ev("task.symptom_added", { symptom_id: "sym_a" }),
-      acquired("l1"),
-      commit(shaA, ["hub"]),
-      worker("l1", "finished"),
-    ];
-    expect(foldTaskState(events)).toBe("in_progress");
-    expect(foldTaskState([...events, ev("task.accepted")])).toBe("deploy_waiting");
   });
 
   it("一度含まれたコミットは、後の記録が含む一覧から外れても待ちに戻らない", () => {
@@ -669,21 +517,5 @@ describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
     ];
     expect(foldTaskState([...stacked, deployed("hub", [shaB])])).toBe("deploy_waiting");
     expect(foldTaskState([...stacked, deployed("hub", [shaA, shaB])])).toBe("done");
-  });
-
-  it("human_done で閉じた人の手の作業は、面を変えたコミットがあってもデプロイ待ちにしない", () => {
-    const humanDone: TaskStateEvent = {
-      type: "artifact",
-      lease_id: null,
-      payload: { kind: "human_done", ref: "evt_42" },
-    };
-    expect(foldTaskState([commit(shaA, ["console"]), humanDone])).toBe("done");
-    expect(
-      foldTaskState([ev("task.human_request"), commit(shaA, ["hub", "console"]), humanDone]),
-    ).toBe("done");
-    // 開いた PR があれば human_done でもレビュー (デプロイ待ちにはしない)
-    expect(foldTaskState([commit(shaA, ["console"]), pr("o/r#1", "open"), humanDone])).toBe(
-      "review",
-    );
   });
 });

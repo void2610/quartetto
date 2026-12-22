@@ -1,5 +1,4 @@
 // タスクの状態は 出来事を古い順にたどって Hub が決める (docs/design/task-state.md)
-import { isHumanDoneArtifact } from "./deliverable.js";
 import { DEPLOY_SURFACE_NAMES, type DeploySurface, isDeploySurface } from "./deploy.js";
 
 import { WORKER_TEXT_ARTIFACT_EVENT } from "./report.js";
@@ -7,7 +6,6 @@ import { WORKER_TEXT_ARTIFACT_EVENT } from "./report.js";
 export type TaskState =
   | "open"
   | "in_progress"
-  | "waiting"
   | "review"
   | "deploy_waiting"
   | "done"
@@ -21,14 +19,9 @@ export const TASK_STATE_EVENT_TYPES = [
   "worker.status",
   "artifact",
   WORKER_TEXT_ARTIFACT_EVENT,
-  "task.human_request",
-  "task.human_answered",
   "task.cancelled",
   "task.reopened",
   "task.state_seed",
-  "task.symptom_added",
-  "task.symptom_dropped",
-  "task.accepted",
   "deploy.recorded",
   "deploy.satisfied",
 ] as const;
@@ -48,7 +41,7 @@ function str(v: unknown): string | null {
 
 export interface FoldTaskStateResult {
   state: TaskState;
-  /** 完了の関門で中断にしたときは "no_deliverable"、症状の受け取り待ちで進行中に留めたときは "awaiting_acceptance"、デプロイ待ちは "awaiting_deploy" */
+  /** 完了の関門で中断にしたときは "no_deliverable"、デプロイ待ちは "awaiting_deploy" */
   reason: string | null;
   /** デプロイ待ちで残っている面。待ちでなければ空 */
   deploy_surfaces: DeploySurface[];
@@ -64,7 +57,6 @@ export function foldTaskState(events: readonly TaskStateEvent[]): TaskState {
 /** foldTaskState に、中断の理由 (成果物の URL が無いための完了の関門) も返す版 */
 export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTaskStateResult {
   let state: TaskState = "open";
-  let beforeHuman: TaskState | null = null;
   const active = new Set<string>();
   // 報告して終えたが、使い回しのため lease は開いたままの Worker
   const finishedOpen = new Set<string>();
@@ -84,38 +76,11 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
     gated = true;
     return "interrupted";
   };
-  // 人間の言った症状のうち取り下げていないもの。残るうちは、依頼元の受け取りまで完了・レビューに移さない
-  const openSymptoms = new Set<string>();
-  let accepted = false;
-  // 受け取りを待って進行中に留めたとき、受け取ったら移る先
-  let awaiting: TaskState | null = null;
-  const gateAcceptance = (after: TaskState): TaskState => {
-    if ((after !== "done" && after !== "review") || openSymptoms.size === 0 || accepted) {
-      awaiting = null;
-      return after;
-    }
-    awaiting = after;
-    return "in_progress";
-  };
-  // 受け取り待ちを解く。待ちの間なら、答えの後に移る先を差し替える
-  const releaseAwaiting = () => {
-    if (awaiting === null || active.size > 0) return;
-    if (state === "in_progress") state = awaiting;
-    else if (state === "waiting" && beforeHuman === "in_progress") beforeHuman = awaiting;
-    awaiting = null;
-  };
-  // 新しい作業が始まったら、前の受け取りは次の報告に効かない
-  const resetAcceptance = () => {
-    accepted = false;
-    awaiting = null;
-  };
   // デプロイの面を変えたコミット (sha -> 面。null は判定できなかったもので、両面待ちとして扱う。
   // satisfied は、登録時に git を持つ側が記録の祖先だと判定した面) と、
   // 面ごとの最新のデプロイの記録が含むコミット。記録は面ごとに最新の1件だけが効く (ロールバックで待ちに戻る)。
   // 記録の sha 自身も含むものとして数える。includes はそのとき待っていたコミットの分だけが渡るため、
   // デプロイ済みの版そのものを後から付けても待ちに入らないようにする
-  // human_done で閉じた人の手の作業は、コミットの成果物を持っていてもデプロイ待ちにかけない
-  let humanDoneClosed = false;
   const deployCommits = new Map<
     string,
     { surfaces: DeploySurface[] | null; satisfied: Set<DeploySurface> }
@@ -165,9 +130,6 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           workStartedAt.set(ev.lease_id, index);
         }
         state = "in_progress";
-        beforeHuman = null;
-        humanDoneClosed = false;
-        resetAcceptance();
         break;
       }
       case "worker.status": {
@@ -181,20 +143,14 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           active.delete(lease);
           finishedOpen.add(lease);
           if (active.size > 0) break;
-          const after: TaskState = gateAcceptance(gateDone(hasOpenPr() ? "review" : "done"));
-          if (state === "waiting") {
-            beforeHuman = after;
-            break;
-          }
-          state = after;
+          state = gateDone(hasOpenPr() ? "review" : "done");
         } else if (str(ev.payload.state) === "working") {
           workStartedAt.set(lease, index);
           if (!finishedOpen.has(lease)) break;
           // 終えた Worker にまた作業を渡すと、ふたたび作業中に戻る
           finishedOpen.delete(lease);
           active.add(lease);
-          resetAcceptance();
-          if (state !== "waiting") state = "in_progress";
+          state = "in_progress";
         }
         break;
       }
@@ -211,16 +167,11 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           (reason === "stopped" && startedAt !== undefined && deliverableAt > startedAt);
         // 済まずに外れても、開いた PR があれば Worker のいない PR の決まりと同じくレビューにする
         const after: TaskState = finished
-          ? gateAcceptance(gateDone(hasOpenPr() ? "review" : "done"))
+          ? gateDone(hasOpenPr() ? "review" : "done")
           : hasOpenPr()
-            ? gateAcceptance("review")
+            ? "review"
             : "interrupted";
         if (after === "interrupted" && !finished) gated = false;
-        // 人間への頼みは答えが来るまで残す。Worker が外れた結果は答えの後に移る先として覚える
-        if (state === "waiting") {
-          beforeHuman = after;
-          break;
-        }
         state = after;
         break;
       }
@@ -246,19 +197,6 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
           });
         }
         const anyRef = str(ev.payload.ref);
-        // 人の手の作業の済みの記録 (human_done) は、Hub が人の手の作業のタスクにだけ
-        // 登録を認める。付いた時点で完了にする (条件待ちの間でも。開いた PR があればレビュー)
-        if (isHumanDoneArtifact({ kind: ev.payload.kind, ref: anyRef })) {
-          hasDeliverable = true;
-          deliverableAt = index;
-          if (state !== "cancelled") {
-            humanDoneClosed = true;
-            state = gateAcceptance(hasOpenPr() ? "review" : "done");
-            beforeHuman = null;
-            gated = false;
-          }
-          break;
-        }
         const hasRef = anyRef !== null && /^https?:\/\//.test(anyRef);
         const hasPrivateText =
           ev.type === WORKER_TEXT_ARTIFACT_EVENT &&
@@ -270,12 +208,8 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         }
         // 関門で中断したタスクに後から成果物の URL が付いたら、関門が無ければ移っていた先へ移す
         if ((hasRef || hasPrivateText) && gated && active.size === 0 && state !== "cancelled") {
-          const after: TaskState = gateAcceptance(hasOpenPr() ? "review" : "done");
           if (state === "interrupted") {
-            state = after;
-            gated = false;
-          } else if (state === "waiting" && beforeHuman === "interrupted") {
-            beforeHuman = after;
+            state = hasOpenPr() ? "review" : "done";
             gated = false;
           }
         }
@@ -285,69 +219,22 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
         if (!ref || !to) break;
         prs.set(ref, to);
         if (active.size > 0 || state === "cancelled") break;
-        // 受け取り待ちの間に PR が動いても、レビューへは受け取ってから移す。人間のマージは通す
-        if (state === "waiting") {
-          const fromPr = fromPrs();
-          if (fromPr && awaiting !== null && fromPr === "review") awaiting = fromPr;
-          else if (fromPr) {
-            beforeHuman = fromPr;
-            awaiting = null;
-            gated = false;
-          }
-          break;
+        const fromPr = fromPrs();
+        if (fromPr) {
+          state = fromPr;
+          gated = false;
         }
-        {
-          const fromPr = fromPrs();
-          if (fromPr && awaiting !== null && fromPr === "review") awaiting = fromPr;
-          else if (fromPr) {
-            state = fromPr;
-            awaiting = null;
-            gated = false;
-          }
-        }
-        break;
-      }
-      case "task.human_request": {
-        if (state === "cancelled" || state === "waiting") break;
-        beforeHuman = state;
-        state = "waiting";
-        break;
-      }
-      case "task.human_answered": {
-        if (state !== "waiting") break;
-        state = active.size > 0 ? "in_progress" : (beforeHuman ?? "open");
-        beforeHuman = null;
         break;
       }
       case "task.cancelled": {
         state = "cancelled";
-        beforeHuman = null;
         break;
       }
       case "task.reopened": {
         // 報告して終えた後も lease を持っている Worker は付いたままで、次の報告でまた状態を決める
         for (const lease of finishedOpen) active.add(lease);
         finishedOpen.clear();
-        humanDoneClosed = false;
-        resetAcceptance();
         state = active.size > 0 ? "in_progress" : "open";
-        break;
-      }
-      case "task.symptom_added": {
-        const id = str(ev.payload.symptom_id);
-        if (id) openSymptoms.add(id);
-        accepted = false;
-        break;
-      }
-      case "task.symptom_dropped": {
-        const id = str(ev.payload.symptom_id);
-        if (id) openSymptoms.delete(id);
-        if (openSymptoms.size === 0) releaseAwaiting();
-        break;
-      }
-      case "task.accepted": {
-        accepted = true;
-        releaseAwaiting();
         break;
       }
       case "deploy.recorded": {
@@ -386,10 +273,7 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
   // デプロイの関門: 完了に移るところで、面を変えたコミットを本番のデプロイの記録が含むまで
   // デプロイ待ちに留める。レビュー・取り消し・進行中・中断にはかけない
   const pending = pendingDeploySurfaces();
-  if (pending.length > 0 && !humanDoneClosed) {
-    if (state === "done") state = "deploy_waiting";
-    else if (state === "waiting" && beforeHuman === "done") beforeHuman = "deploy_waiting";
-  }
+  if (pending.length > 0 && state === "done") state = "deploy_waiting";
   if (state === "deploy_waiting") {
     return {
       state,
@@ -400,14 +284,6 @@ export function foldTaskStateDetail(events: readonly TaskStateEvent[]): FoldTask
   }
   if (gated && state === "interrupted") {
     return { state, reason: "no_deliverable", deploy_surfaces: [], deploy_newly_satisfied: [] };
-  }
-  if (awaiting !== null && state === "in_progress") {
-    return {
-      state,
-      reason: "awaiting_acceptance",
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
-    };
   }
   return { state, reason: null, deploy_surfaces: [], deploy_newly_satisfied: newlySatisfied() };
 }

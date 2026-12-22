@@ -17,7 +17,6 @@ const snapshotBody = JSON.stringify({
   pools: [],
   leases: [],
   events: [],
-  agenda: [{ id: "a1" }],
   tasks: [{ id: "tsk_1" }],
 });
 
@@ -39,7 +38,6 @@ describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
       "leases (稼働状況)",
       "events (履歴)",
       "tasks (タスク)",
-      "agenda (判断待ち)",
       "task detail (タスク詳細)",
     ]);
     expect(result.checks.find((c) => c.name.startsWith("task detail"))?.url).toBe(
@@ -77,7 +75,7 @@ describe("デプロイ後のスモーク (runConsoleSmoke)", () => {
     const result = await runConsoleSmoke({
       baseUrl: BASE,
       fetchFn: fakeFetch({
-        "/api/snapshot": { status: 200, body: JSON.stringify({ agenda: [], tasks: [] }) },
+        "/api/snapshot": { status: 200, body: JSON.stringify({ tasks: [] }) },
       }),
     });
     expect(result.ok).toBe(false);

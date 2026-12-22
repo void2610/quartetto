@@ -26,7 +26,6 @@
 }
 .ov-card,
 .ov-metrics,
-.ov-shortcuts a,
 .qt-action-block {
   border: 1px solid var(--line-2);
   background: var(--card);
@@ -58,7 +57,6 @@
 }
 .ov-metrics span,
 .ov-heading :is(a, button),
-.ov-shortcuts a,
 .ov-mobile-update button,
 .qt-question header > *,
 .qt-question-answered button,
@@ -97,13 +95,11 @@
   color: var(--amber);
 }
 .ov-card a,
-.ov-metrics a,
-.ov-shortcuts a {
+.ov-metrics a {
   text-decoration: none;
 }
 .ov-metrics > :is(a, button):hover,
-.ov-card :is(.ov-task, .ov-row):hover,
-.ov-shortcuts a:hover {
+.ov-card :is(.ov-task, .ov-row):hover {
   background: var(--surface);
 }
 .ov-heading {
@@ -195,8 +191,7 @@
   font-size: 13px;
 }
 .ov-row > svg,
-.ov-task > svg,
-.ov-shortcuts a > svg:last-child {
+.ov-task > svg {
   color: var(--faint);
   flex-shrink: 0;
 }
@@ -300,24 +295,6 @@
 .ov-state.chip-violet {
   color: var(--violet);
   background: var(--violet-bg);
-}
-.ov-shortcuts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.ov-shortcuts a {
-  border-radius: 12px;
-  padding: 15px 17px;
-  color: var(--text);
-  font-size: 13px;
-  gap: 9px;
-}
-.ov-shortcuts a > svg {
-  color: var(--muted);
-}
-.ov-shortcuts a > :last-child {
-  margin-left: auto;
 }
 .ov-filter,
 .qt-choices {
@@ -574,14 +551,6 @@
   .ov-task > svg {
     grid-row: 1 / 3;
     grid-column: 3;
-  }
-  .ov-shortcuts {
-    gap: 8px;
-  }
-  .ov-shortcuts a {
-    padding: 12px 11px;
-    gap: 5px;
-    font-size: 12px;
   }
   .qt-choices button,
   .qt-manual button {

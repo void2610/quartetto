@@ -28,12 +28,12 @@
 | `leftover-work` | 前回中断した作業の変更を確認する |
 | `worker-plugin` | Claude Code の Worker 用プラグインを準備する |
 | `muse-thread-words`・`recording`・`brief-rules` | 引き継いだ依頼、録画の報告方法、プロジェクトの規則を指示書に含める |
-| `symptom-acceptance`・`research-follow-up`・`unpushed-work` | 対象タスクの検収、調べ物の続き、未送信の変更を確認する |
+| `unpushed-work` | 未送信の変更を確認する |
 | `companion-processes` | 作業フォルダに結びついた [関連プロセス](worker-reuse.md#4-一体プロセスcompanion-processes) を終了する |
 | `muse-thread`・`muse-unity` | 対象のスレッドをアーカイブし、Muse が作業に使った Unity の後片付けをする |
-| `codex-thread` | Codex の会話を App Server の `thread/archive` でアーカイブし、Codex の一覧に残さない。人が使うタスクの会話は残す。再利用で続きを送る前に、アーカイブ済みなら `thread/unarchive` で戻す |
+| `codex-thread` | Codex の会話を App Server の `thread/archive` でアーカイブし、Codex の一覧に残さない。再利用で続きを送る前に、アーカイブ済みなら `thread/unarchive` で戻す |
 
-Muse はタスクごとに新しいスレッドを使う。アーカイブしたスレッドは URL で経緯を確認できる。人が引き続き使う `waiting_on` が `human` または `hold` の作業は保持する。
+Muse はタスクごとに新しいスレッドを使う。アーカイブしたスレッドは URL で経緯を確認できる。
 
 ## 作業フォルダの選択
 

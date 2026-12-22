@@ -1,26 +1,19 @@
 import {
-  HUMAN_DONE_KIND,
-  agendaCreateSchema,
-  agendaPatchSchema,
   artifactFileSegment,
   artifactPutSchema,
   eventCreateSchema,
   generateId,
   isServiceOnlyUrl,
   normalizeArtifactKind,
-  validateHumanQuestion,
 } from "@quartetto/core";
 import { WORKER_TEXT_ARTIFACT_EVENT, WORKER_TEXT_ARTIFACT_KIND } from "@quartetto/core/pure/report";
 import { Hono } from "hono";
-import { type AgendaStaleRef, staleRefsForAgenda } from "../agenda-stale.js";
-import { attachmentMetasFor, decodeAttachments, insertAttachments } from "../attachments.js";
 import { notifyConsoleView } from "../console-inbox.js";
 import { artifactInsert } from "../db/artifact-insert.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import { recomputeTaskState, registerHumanDoneArtifact, syncHumanWait } from "../task-state.js";
-import { writeWaiting } from "../waiting-write.js";
+import { recomputeTaskState } from "../task-state.js";
 import { recomputeDeployCandidates } from "./deployments.js";
 import { type VerifyJob, verifyStatusOf } from "./github.js";
 
@@ -35,72 +28,7 @@ function deploymentTouchedShas(data: Record<string, unknown> | undefined): strin
   return shas;
 }
 
-interface AgendaRow {
-  id: string;
-  kind: string;
-  content: string;
-  ref: string | null;
-  due_at: string | null;
-  status: string;
-  options?: string;
-  created_at: string;
-  updated_at: string;
-  resolved_at: string | null;
-  resolution?: string | null;
-}
-
-const RULE_FIX_COMMIT =
-  /^https:\/\/(github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}|app\.diversion\.dev\/repo\/[^/\s]+\/commit\/dv\.commit\.\d+)\b/i;
-const TASK_ID = /^tsk_[0-9a-f]{16}$/;
 const MUSE_FILE_PREFIX = "https://muse.ai/files/";
-
-/** 人間の訂正の done は直しのコミットかタスク、dropped は理由が要る */
-async function ruleCandidateResolution(
-  db: D1Database,
-  status: string,
-  fix: string | undefined,
-  reason: string | undefined,
-): Promise<Record<string, string> | null> {
-  if (status === "done") {
-    if (fix && RULE_FIX_COMMIT.test(fix)) return { fix };
-    if (fix && TASK_ID.test(fix)) {
-      const task = await db.prepare("SELECT id FROM tasks WHERE id = ?").bind(fix).first();
-      if (task) return { fix };
-    }
-    throw new ApiError(
-      "validation_failed",
-      "人間の訂正 (rule_candidate) を done にするには、fix に仕組みの直しのコミットの URL か、直すタスクの id が要ります。仕組みにしないなら dropped と reason で閉じてください",
-    );
-  }
-  if (status === "dropped") {
-    if (reason?.trim()) return { reason: reason.trim() };
-    throw new ApiError(
-      "validation_failed",
-      "人間の訂正 (rule_candidate) を dropped にするには、仕組みにしない理由を reason に書いてください",
-    );
-  }
-  return null;
-}
-
-export const agendaOut = (
-  r: AgendaRow,
-  attachments: { id: string; mime: string; size: number }[] = [],
-  staleRefs?: AgendaStaleRef[],
-) => ({
-  id: r.id,
-  kind: r.kind,
-  content: r.content,
-  ref: r.ref,
-  due_at: r.due_at,
-  status: r.status,
-  options: parseJson<string[]>(r.options ?? "[]", []),
-  created_at: r.created_at,
-  updated_at: r.updated_at,
-  resolved_at: r.resolved_at,
-  resolution: r.resolution ? parseJson<Record<string, string> | null>(r.resolution, null) : null,
-  attachments,
-  ...(staleRefs?.length ? { stale_refs: staleRefs } : {}),
-});
 
 export const NEEDS_ATTENTION_STATES = ["ci_failing", "changes_requested", "approved"];
 
@@ -137,7 +65,6 @@ const artifactOut = (r: ArtifactRow) => ({
   updated_at: r.updated_at,
 });
 const eventOut = (r: EventRow) => ({
-  // human_done の ref に使う出来事の id
   id: `evt_${r.seq}`,
   seq: r.seq,
   task_id: r.task_id,
@@ -149,110 +76,6 @@ const eventOut = (r: EventRow) => ({
 
 export function recordRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
-
-  // --- agenda ---
-  app.post("/agenda", async (c) => {
-    const input = agendaCreateSchema.parse(await c.req.json());
-    const questionErrors = validateHumanQuestion(input);
-    if (questionErrors.length > 0) {
-      throw new ApiError("validation_failed", questionErrors.join("; "), {
-        issues: questionErrors,
-      });
-    }
-    const decoded = decodeAttachments(input.attachments);
-    const id = generateId("agenda");
-    const ts = now();
-    // カードの作成とタスクの状態の再計算を1つの writeWaiting に入れ、知らせは最後に1回だけ出す
-    // (タスクの状態が変わらなくても、カードが増えたことを Console へ知らせる)
-    const metas = await writeWaiting(c.env, async (writeRow) => {
-      await writeRow({
-        kind: "agenda-insert",
-        id,
-        agendaKind: input.kind,
-        content: input.content,
-        ref: input.ref ?? null,
-        dueAt: input.due_at ?? null,
-        options: JSON.stringify(input.options ?? []),
-        createdAt: ts,
-        updatedAt: ts,
-      });
-      const inserted = await insertAttachments(c.env.DB, "agenda", id, decoded, ts);
-      await syncHumanWait({ DB: c.env.DB }, input.ref);
-      return inserted;
-    });
-    const row = await c.env.DB.prepare("SELECT * FROM agenda WHERE id = ?")
-      .bind(id)
-      .first<AgendaRow>();
-    return c.json(agendaOut(row as AgendaRow, metas), 201);
-  });
-
-  app.get("/agenda", async (c) => {
-    const url = new URL(c.req.url);
-    const status = url.searchParams.get("status");
-    const refsParam = url.searchParams.get("refs");
-    const conditions: string[] = [];
-    const binds: unknown[] = [];
-    if (status) {
-      conditions.push("status = ?");
-      binds.push(status);
-    }
-    if (refsParam !== null) {
-      // ref の数が D1 の値の数の上限を超えても1文で済むよう、JSON の1値で渡す
-      conditions.push("ref IN (SELECT value FROM json_each(?))");
-      binds.push(JSON.stringify(refsParam.split(",").filter((r) => r.length > 0)));
-    }
-    const where = conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "";
-    const { results } = await c.env.DB.prepare(
-      `SELECT * FROM agenda${where} ORDER BY due_at, created_at`,
-    )
-      .bind(...binds)
-      .all<AgendaRow>();
-    const metas = await attachmentMetasFor(
-      c.env.DB,
-      results.map((r) => r.id),
-    );
-    const stale = await staleRefsForAgenda(
-      c.env.DB,
-      results.filter((r) => r.status === "open"),
-    );
-    return c.json({
-      items: results.map((r) => agendaOut(r, metas.get(r.id) ?? [], stale.get(r.id))),
-      next_cursor: null,
-    });
-  });
-
-  app.patch("/agenda/:id", async (c) => {
-    const db = c.env.DB;
-    const row = await db
-      .prepare("SELECT * FROM agenda WHERE id = ?")
-      .bind(c.req.param("id"))
-      .first<AgendaRow>();
-    if (!row) throw notFound("agenda");
-    const input = agendaPatchSchema.parse(await c.req.json());
-    const resolvedAt = input.status === "done" || input.status === "dropped" ? now() : null;
-    const resolution =
-      row.kind === "rule_candidate"
-        ? await ruleCandidateResolution(db, input.status, input.fix, input.reason)
-        : null;
-    // カードの答え・取り消しとタスクの状態の再計算を1つの writeWaiting に入れ、知らせは最後に1回だけ出す
-    await writeWaiting(c.env, async (writeRow) => {
-      await writeRow({
-        kind: "agenda-update",
-        id: row.id,
-        status: input.status,
-        resolvedAt,
-        resolution: resolution ? stringifyJson(resolution) : null,
-        updatedAt: now(),
-      });
-      await syncHumanWait({ DB: db }, row.ref);
-    });
-    const updated = await db
-      .prepare("SELECT * FROM agenda WHERE id = ?")
-      .bind(row.id)
-      .first<AgendaRow>();
-    const metas = await attachmentMetasFor(db, [row.id]);
-    return c.json(agendaOut(updated as AgendaRow, metas.get(row.id) ?? []));
-  });
 
   // --- events (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
   app.post("/events", async (c) => {
@@ -323,17 +146,6 @@ export function recordRoutes() {
       );
     }
     const input = { ...parsed, kind: normalizeArtifactKind(parsed.kind, parsed.ref) };
-    // 人の手の作業の済みは、記録の実在とタスクの見分けを確かめてから登録する
-    if (input.kind === HUMAN_DONE_KIND) {
-      const row = await registerHumanDoneArtifact(c.env, {
-        taskId: input.task_id,
-        ref: input.ref,
-        leaseId: input.lease_id,
-        state: input.state,
-        data: input.data,
-      });
-      return c.json(artifactOut(row));
-    }
     const existing = await db
       .prepare("SELECT * FROM artifacts WHERE kind = ? AND ref = ?")
       .bind(input.kind, input.ref)

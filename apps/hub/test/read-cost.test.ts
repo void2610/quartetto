@@ -122,17 +122,6 @@ describe("読み取り行数を抑えた問い合わせが、直す前と同じ�
       expect(l.latest_worker_status_at).toBe(latest?.created_at ?? null);
     }
   });
-
-  it("GET /v1/agenda?refs= は ref が一致する agenda だけを、全件と同じ順で返す", async () => {
-    const refs = ["u1960", "u1964", "u1996", "u-none"];
-    const got = ((await req(`/v1/agenda?refs=${refs.join(",")}`)).items as { id: string }[]).map(
-      (a) => a.id,
-    );
-    const all = (await req("/v1/agenda")).items as { id: string; ref: string | null }[];
-    expect(got).toEqual(all.filter((a) => a.ref && refs.includes(a.ref)).map((a) => a.id));
-    expect(got.length).toBeGreaterThan(0);
-    expect((await req("/v1/agenda?refs=")).items).toEqual([]);
-  });
 });
 
 describe("snapshot の読み取り行数", () => {

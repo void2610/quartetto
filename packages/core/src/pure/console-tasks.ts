@@ -44,80 +44,10 @@ export function isStalled(updatedAt: string, now: Date): boolean {
   return Number.isFinite(t) && now.getTime() - t >= STALLED_AFTER_MS;
 }
 
-/** CN-04 (2) の判断待ちに当たるタスクか (status が waiting で data.waiting_on が human) */
-export function isWaitingOnHuman(task: ConsoleTaskItem): boolean {
-  return task.status === "waiting" && task.data?.waiting_on === "human";
-}
-
-/**
- * 「要対応」の作業の節に載せるタスク。入口・タブの数 (consoleCounts) と
- * 一覧 (Console の view model) は、どちらもこの1つの選び方で snapshot.tasks から選ぶ。
- * 親子 (parent_id)・プロジェクト・表示の絞り込みなど、ほかの条件はかけない
- */
-export function waitingOnHumanTasks(tasks: readonly ConsoleTaskItem[]): ConsoleTaskItem[] {
-  return tasks.filter(isWaitingOnHuman);
-}
-
-/** CN-21: 判断待ちの要約 (data.summary) の上限 */
-export const WAITING_SUMMARY_MAX_LENGTH = 100;
-
 /** CN-21: タスクの data.summary。文字列でなければ null */
 export function taskSummary(data: Record<string, unknown> | null | undefined): string | null {
   const summary = data?.summary;
   return typeof summary === "string" && summary.length > 0 ? summary : null;
-}
-
-/** CN-21: waiting_on が human のタスクは data.summary (100 字以内の要約) が要る。問題があれば理由を返す */
-export function validateTaskWaitingSummary(task: {
-  data?: Record<string, unknown> | null;
-}): string[] {
-  if (task.data?.waiting_on !== "human") return [];
-  const summary = task.data?.summary;
-  if (typeof summary !== "string" || summary.trim().length === 0) {
-    return ["data.summary: 判断待ちのタスクには何を決めてほしいかの要約が要る"];
-  }
-  if ([...summary].length > WAITING_SUMMARY_MAX_LENGTH) {
-    return [`data.summary: 要約は ${WAITING_SUMMARY_MAX_LENGTH} 字以内にしてください`];
-  }
-  return [];
-}
-
-/** data.after_task は条件待ち (waiting_on: condition) の中でしか読まれないので、それ以外に付けたら断る。問題があれば理由を返す */
-export function validateAfterTask(data: Record<string, unknown> | null | undefined): string[] {
-  if (!data?.after_task || data.waiting_on === "condition") return [];
-  return [
-    "data.after_task: 別のタスクの済みを待つなら data.waiting_on を condition にし、data.condition に条件を書く (condition でないと after_task は読まれず、未着手として配るよう起こされる)",
-  ];
-}
-
-/** 判断待ちで人間にしてほしいことの1行 (data.human_action)。文字列でなければ null */
-export function taskHumanAction(data: Record<string, unknown> | null | undefined): string | null {
-  const action = data?.human_action;
-  return typeof action === "string" && action.trim().length > 0 ? action : null;
-}
-
-/** 人間にしかできない理由の1行 (data.why_human)。文字列でなければ null */
-export function taskWhyHuman(data: Record<string, unknown> | null | undefined): string | null {
-  const why = data?.why_human;
-  return typeof why === "string" && why.trim().length > 0 ? why : null;
-}
-
-/**
- * 人がどこで作業するかのチップの文 (data.human_where)。
- * "browser" は「ブラウザ／SSH で」、"machine" は「マシンの前で」。
- * 作業の文 (human_action) が「場所 で…」で始まれば場所を前に付ける
- * (例:「作業機・ ブラウザ／SSH で」)。human_where が無ければ null
- */
-export function taskHumanWhereLabel(
-  data: Record<string, unknown> | null | undefined,
-  text?: string | null,
-): string | null {
-  const where = data?.human_where;
-  if (typeof where !== "string" || where.trim().length === 0) return null;
-  const how =
-    where === "browser" ? "ブラウザ／SSH で" : where === "machine" ? "マシンの前で" : where.trim();
-  const place = text?.match(/^([^\s、。・]{1,24}) で/)?.[1];
-  return place ? `${place}・ ${how}` : how;
 }
 
 /** PR の artifact の ref (owner/repo#123) から番号を取る */
@@ -186,10 +116,6 @@ export function taskNowLine(
     case "review":
       if (prs) return `PR ${prs} のマージ待ちです${working ? "" : "（Worker の作業は済み）"}`;
       return "あなたのレビュー待ちです";
-    case "waiting": {
-      const action = taskHumanAction(task.data);
-      return action ? `要対応: ${action}` : "人の返事か、外の出来事を待っています";
-    }
     case "interrupted":
       return "Worker が作業を終える前に切断されました";
   }
@@ -248,15 +174,11 @@ export function askingLeases(leases: readonly ConsoleLeaseItem[]): ConsoleLeaseI
   return leases.filter((l) => l.status === "active" && l.asking);
 }
 
-/** 帯の数 (CN-19)。要対応 = 返事を待つ担当 + open の question_to_human + human 待ちのタスク、稼働中 = active な lease の数 */
+/** 帯の数 (CN-19)。要対応 = 返事を待つ担当、稼働中 = active な lease の数 */
 export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
-  const questions = snapshot.agenda.filter(
-    (a) => a.status === "open" && a.kind === "question_to_human",
-  ).length;
-  const waitingTasks = waitingOnHumanTasks(snapshot.tasks).length;
   return {
     // マージ可の PR は作業パネルのレビュー待ちに出すので、要対応には数えない
-    waiting: askingLeases(snapshot.leases).length + questions + waitingTasks,
+    waiting: askingLeases(snapshot.leases).length,
     running: snapshot.leases.filter((l) => l.status === "active").length,
   };
 }
@@ -265,7 +187,6 @@ export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
 export const TASK_STATUS_LABELS: Record<string, string> = {
   open: "未着手",
   in_progress: "進行中",
-  waiting: "待ち",
   review: "レビュー",
   deploy_waiting: "デプロイ待ち",
   done: "完了",

@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   deliverableUrls,
-  humanDoneEventSeq,
-  isHumanActionTask,
-  isHumanDoneArtifact,
   isServiceOnlyUrl,
   normalizeArtifactKind,
 } from "../src/pure/deliverable.js";
@@ -129,36 +126,5 @@ describe("deliverableUrls", () => {
     expect(report).not.toBeNull();
     expect(report?.artifacts).toEqual([{ kind: "doc", ref: "https://muse.ai/s/abc123" }]);
     expect(deliverableUrls(report)).toEqual([{ kind: "doc", ref: "https://muse.ai/s/abc123" }]);
-  });
-});
-
-describe("human_done (人の手の作業の済みの記録)", () => {
-  it("ref は人間の発言 con_… か出来事 evt_<seq> の形だけを認める", () => {
-    expect(isHumanDoneArtifact({ kind: "human_done", ref: "con_0123456789abcdef" })).toBe(true);
-    expect(isHumanDoneArtifact({ kind: "human_done", ref: "evt_42" })).toBe(true);
-    expect(humanDoneEventSeq("evt_42")).toBe(42);
-    expect(humanDoneEventSeq("con_0123456789abcdef")).toBeNull();
-    expect(isHumanDoneArtifact({ kind: "human_done", ref: "cor_0123456789abcdef" })).toBe(false);
-    expect(isHumanDoneArtifact({ kind: "human_done", ref: "https://example.com" })).toBe(false);
-    expect(isHumanDoneArtifact({ kind: "doc", ref: "con_0123456789abcdef" })).toBe(false);
-  });
-
-  it("人の手の作業のタスクは、waiting_on が human だったことがあり human_action か why_human を持つもの", () => {
-    expect(
-      isHumanActionTask({ waiting_on: "human", human_action: "実機で見る", why_human: "人の目" }),
-    ).toBe(true);
-    // 古いタスク: human_action が無く why_human だけ。済んだ後は waiting_on も移る
-    expect(isHumanActionTask({ waiting_on: "worker", why_human: "人の目" }, true)).toBe(true);
-    expect(isHumanActionTask({ waiting_on: "condition", why_human: "人の目" }, true)).toBe(true);
-    expect(isHumanActionTask({ waiting_on: "worker", human_action: "実機で見る" }, true)).toBe(
-      true,
-    );
-    // human だったことが無い、または理由も作業も無いものは人の手の作業ではない
-    expect(isHumanActionTask({ waiting_on: "worker", why_human: "人の目" })).toBe(false);
-    expect(isHumanActionTask({ waiting_on: "human" }, true)).toBe(false);
-    expect(isHumanActionTask({ waiting_on: "human", human_action: " ", why_human: "" })).toBe(
-      false,
-    );
-    expect(isHumanActionTask(null, true)).toBe(false);
   });
 });

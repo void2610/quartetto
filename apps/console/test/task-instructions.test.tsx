@@ -49,7 +49,6 @@ const snapshot = {
   projects: [],
   tasks: [task],
   leases: [lease],
-  agenda: [],
   events: [],
   prs: [],
   agents: ["claude", "codex", "antigravity", "muse", "claude-api"].map((kind) => ({

@@ -1,7 +1,6 @@
 import { type LeaseWithContext, leaseConfigString } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
 import { runShellOnHost, shellQuote, shellQuoteHomePath } from "../host-shell.js";
-import { preservesWorkspace } from "../task-waiting.js";
 import { hostOf } from "./cli-common.js";
 
 // App Server を一度だけ起こし、1件の会話に1つの操作を送って結果を1行の JSON で返す
@@ -80,9 +79,6 @@ export async function archiveCodexThread(
 ): Promise<string | null> {
   const dir = lease.lease.external_ref?.run_dir;
   if (typeof dir !== "string" || !dir) return null;
-  // 人がその会話で続ける (人が止めた・人を待つ) タスクは一覧に残す
-  if (lease.task && preservesWorkspace(lease.task as Parameters<typeof preservesWorkspace>[0]))
-    return "Codex の会話は人が使うタスクのものなので残しました";
   const { result } = await runShellOnHost(
     caps,
     hostOf(lease),

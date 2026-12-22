@@ -29,6 +29,7 @@ import * as React from "react";
 import { taskMenuItems } from "./action-menus.js";
 import type { AppProps } from "./app-props.js";
 import { type CtxMenuItem, CtxTarget, NavMoreButton, copyWithToast } from "./context-menu.js";
+import { ProjectChip } from "./project-chip.js";
 import type { PanelTab } from "./swipe.js";
 import { recentEventIconNode } from "./timeline.js";
 import {
@@ -41,7 +42,7 @@ import {
   recentEventCount,
   relativeText,
 } from "./view.js";
-import { ProjectChip, WaitingSections } from "./waiting.js";
+import { WorkerQuestion } from "./worker-question.js";
 
 /** 作業パネルの「稼働中」の1件 */
 function PanelLeaseItem({
@@ -247,7 +248,6 @@ export function RightPanelContent({
   vm,
   snapshot,
   now,
-  onAnswerQuestion,
   onSubmitInstruction,
   tab,
   onTabChange,
@@ -255,7 +255,6 @@ export function RightPanelContent({
   vm: ConsoleViewModel;
   snapshot: ConsoleSnapshot;
   now: Date;
-  onAnswerQuestion?: AppProps["onAnswerQuestion"];
   onSubmitInstruction?: AppProps["onSubmitInstruction"];
   /** タブの状態は AppView が持ち、スワイプでのタブ移動と共有する */
   tab: PanelTab;
@@ -349,13 +348,14 @@ export function RightPanelContent({
                 <span>対応が必要な項目はありません</span>
               </div>
             ) : null}
-            <WaitingSections
-              snapshot={snapshot}
-              now={now}
-              vm={vm}
-              onAnswerQuestion={onAnswerQuestion}
-              onSubmitInstruction={onSubmitInstruction}
-            />
+            {vm.asking.map((lease) => (
+              <WorkerQuestion
+                key={lease.id}
+                lease={lease}
+                snapshot={snapshot}
+                onSubmit={onSubmitInstruction}
+              />
+            ))}
           </>
         ) : tab === "running" ? (
           <>

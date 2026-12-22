@@ -317,7 +317,7 @@ describe("Worker の設定はエージェントと台の行から引く (docs/de
 
 describe("ids (6.2)", () => {
   it("prefix + 16進16桁の ID を生成する", () => {
-    for (const kind of ["task", "lease", "artifact", "agenda", "utterance"] as const) {
+    for (const kind of ["task", "lease", "artifact", "utterance"] as const) {
       const id = generateId(kind);
       expect(isValidId(kind, id)).toBe(true);
     }

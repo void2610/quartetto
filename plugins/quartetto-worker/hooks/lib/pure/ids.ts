@@ -8,13 +8,11 @@ export const ID_PREFIXES = {
   task: "tsk_",
   lease: "lse_",
   artifact: "art_",
-  agenda: "agd_",
   console: "con_",
   reply: "cor_",
   utterance: "utt_",
   attachment: "att_",
   museKey: "mky_",
-  symptom: "sym_",
   media: "med_",
 } as const;
 

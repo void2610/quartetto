@@ -17,14 +17,9 @@ vi.mock("../src/workspace-settings.js", () => ({ changeWorkspace: async () => "c
 
 const id = "fixture";
 const settings = { id, enabled: true, max_concurrency: 1 };
-const agenda = { id, updated_at: "2026-01-12T00:00:00.000Z" };
 const order = (resource: string) => ["reorder", { resource, ids: [id] }] as const;
 const cases = {
   summary: ["summary"],
-  agenda: ["agenda"],
-  agendaList: ["agenda_list", { status: "open" }],
-  answerQuestion: ["answer_question", { ...agenda, answer: "test" }],
-  changeAgenda: ["reminder", { ...agenda, at: "now" }],
   tasks: ["tasks"],
   finishedTasks: ["finished_tasks", { project_id: null }],
   leases: ["leases"],
@@ -54,11 +49,9 @@ const cases = {
   updateAgentSettings: ["agent_settings", settings],
   updateProviderSettings: ["provider_settings", settings],
   updateHostSettings: ["host_settings", settings],
-  attachment: ["attachment", { id }],
   media: ["media", { id: "med_1234567890abcdef", offset: 0 }],
   waitForChange: ["wait", { timeout_ms: 1 }],
-  reopenTask: ["reopen_task", { id, expected_updated_at: agenda.updated_at }],
-  completeHumanTask: ["complete_human_task", { id, expected_updated_at: agenda.updated_at }],
+  reopenTask: ["reopen_task", { id, expected_updated_at: "2026-01-12T00:00:00.000Z" }],
   cancelTask: ["cancel_task", { id }],
   artifacts: ["artifacts", { group: "report" }],
   runnerDevices: ["runners"],
@@ -74,7 +67,6 @@ it("routes every Console method and rejects each tool without an explicit grant"
   } as unknown as Env;
   for (const [method, [name, args = {}]] of [
     ...Object.entries(cases),
-    ["changeAgenda", ["delete_agenda", { ...agenda, status: "open" }]],
     ["updateAgentSettings", ["primary_agent", { id }]],
   ] as [string, readonly [string, object?]][]) {
     const tool = `console_${name}`;

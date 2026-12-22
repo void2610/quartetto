@@ -101,7 +101,6 @@ Hub に次の形式の `MCP_READ_OAUTH` を設定する。例の値は実際の 
 
 - `list_projects` は認証で許可された進行中のプロジェクト ID だけを返す。
 - `list_tasks` は明示したプロジェクト内を更新時刻・ID の降順に並べ、任意の状態で絞る。最大 50 件で、続きは同じプロジェクト・状態のカーソルを渡す。ページ間の更新で並びが変わることがある。
-- `list_agenda` は許可されたプロジェクトの実在タスクに直接紐づく確認事項だけを返す。状態（既定は open）・種別・タスクで絞れ、期限ありを昇順、期限なしを最後に並べる。最大 50 件で、カーソルは同じ絞り込みにのみ使える。本文・選択肢・添付や、プロジェクトに直接紐づかない会話・共通の確認事項は返さない。通知時刻変更や解決はこのツールでは行わない。
 - `get_task` はプロジェクトとタスクの ID を照合し、状態・作成時刻・更新時刻だけを返す。タスクの件名には依頼文が入ることもあるため、一覧と詳細のどちらにも件名・指示文・メモ・設定・ローカルパスを含めない。
 - `get_task_status` と `list_task_artifacts` は許可されたプロジェクトの状態と成果物の種別等だけを返す。ローカルパス、署名付き URL、会話、作業指示は返さない。
 - この読み取り権限ではタスクを作成・更新しない。起動許可を持たない主体には起動ツールも出さない。
@@ -263,20 +262,18 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 マネージド OAuth では、`MCP_EVENTS_OAUTH` を書き換えずに、既存の利用者 1 人へ `MCP_ACCESS_CONSOLE` で同じ許可を足せる。`sub` は `MCP_EVENTS_OAUTH` に登録済みのメールで、登録のない利用者には何も付かない。同じ利用者のすべての MCP クライアントに適用される。
 
 ```json
-{"sub":"owner@example.com","console_tools":["console_snapshot","console_answer_question"]}
+{"sub":"owner@example.com","console_tools":["console_snapshot","console_worker_instruction"]}
 ```
 
-一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な参加コードを発行する。録画、添付、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
+一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な参加コードを発行する。録画、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
 
-- `console_answer_question` に質問の `id`、`updated_at`、選択肢と一致する `answer` を渡す。回答を取り消すときは最新の版で `answer: null` を指定する。
-- `console_complete_human_task` は、人が作業完了を確認したときに使う。`console_reopen_task` は担当のいない中断タスクを未着手に戻す。どちらもタスクの `id` と最新の `updated_at` を `expected_updated_at` として渡す。新しい Worker の起動は別途依頼する。
+- `console_reopen_task` は担当のいない中断タスクを未着手に戻す。タスクの `id` と最新の `updated_at` を `expected_updated_at` として渡す。新しい Worker の起動は別途依頼する。
 - 版が古い場合は最新の状態を読み直し、操作がまだ必要か確認する。
 
 | 機能 | ツール名（先頭に `console_` を付ける） |
 | --- | --- |
 | 全体・進捗 | `summary`, `snapshot`, `wait`, `events`, `leases`, `prs`, `artifacts` |
-| プロジェクト・タスク | `projects`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `worker_instruction` |
-| 確認・判断 | `agenda`, `agenda_list`, `reminder`, `delete_agenda`, `answer_question`, `complete_human_task`, `reopen_task`, `attachment`, `media` |
+| プロジェクト・タスク | `projects`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `reopen_task`, `worker_instruction`, `media` |
 | 実行環境 | `agents`, `agent`, `hosts`, `host`, `providers`, `pools`, `runners`, `connection_keys`, `invite_runner`, `runner_settings`, `workspace`, `reorder`, `agent_settings`, `primary_agent`, `host_settings`, `provider_settings` |
 
 対応表のテストは `apps/hub/test/mcp-console-coverage.test.ts`。Console API に操作を追加した場合、対応先をテストに加えるまで型検査は通らない。

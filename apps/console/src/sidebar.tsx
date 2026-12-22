@@ -429,18 +429,6 @@ export function SidebarContent({
           })}
         </output>
       </a>
-      <a
-        className={`nav-item${route.kind === "agenda" ? " is-active" : ""}`}
-        data-nav="agenda"
-        href="#/agenda"
-        aria-current={route.kind === "agenda" ? "page" : undefined}
-      >
-        <ClipboardList size={18} strokeWidth={1.8} />
-        <span style={{ flex: 1 }}>確認事項</span>
-        {(snapshot.agenda_open_count ?? 0) > 0 ? (
-          <span className="count-num">{snapshot.agenda_open_count}</span>
-        ) : null}
-      </a>
     </nav>
   );
 }

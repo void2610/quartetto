@@ -78,16 +78,12 @@ export function TaskDetailView({
   now,
   onSubmitInstruction,
   onReopenTask,
-  onCompleteHumanTask,
-  onAnswerQuestion,
 }: {
   detail: ConsoleTaskDetail;
   snapshot: ConsoleSnapshot;
   now: Date;
   onSubmitInstruction?: AppProps["onSubmitInstruction"];
   onReopenTask?: AppProps["onReopenTask"];
-  onCompleteHumanTask?: AppProps["onCompleteHumanTask"];
-  onAnswerQuestion?: AppProps["onAnswerQuestion"];
 }) {
   const { task } = detail;
   // FIX-61 (14): 要約があれば先に出し、メモの全文は「全文を見る」で開く
@@ -195,15 +191,12 @@ export function TaskDetailView({
         </header>
         <TaskActions
           task={task}
-          snapshot={snapshot}
           running={activeLeases.length > 0}
           onReopenTask={
             detail.start?.status === "queued" || detail.start?.status === "starting"
               ? undefined
               : onReopenTask
           }
-          onCompleteHumanTask={onCompleteHumanTask}
-          onAnswerQuestion={onAnswerQuestion}
         />
         <div className="detail-grid">
           <div className="detail-left">

@@ -9,7 +9,6 @@ import {
   consoleCounts,
   filterConsoleEvents,
   routeHash,
-  waitingOnHumanTasks,
 } from "@quartetto/core/pure/console";
 import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
 
@@ -66,10 +65,6 @@ export function projectEmoji(project: { emoji?: string | null }): string | null 
 
 export interface ConsoleViewModel {
   counts: { waiting: number; running: number };
-  questions: ConsoleSnapshot["agenda"];
-  /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
-  decidedQuestions: ConsoleSnapshot["agenda"];
-  waitingTasks: ConsoleTaskItem[];
   /** 返事や承認を待って止まっている担当 */
   asking: ConsoleSnapshot["leases"];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
@@ -120,14 +115,6 @@ export function mergeFinishedTasks(
 }
 
 export function buildViewModel(snapshot: ConsoleSnapshot, _now?: Date): ConsoleViewModel {
-  const questions = snapshot.agenda.filter(
-    (a) => a.status === "open" && a.kind === "question_to_human",
-  );
-  const decidedQuestions = (snapshot.decided_agenda ?? [])
-    .filter((a) => a.status === "done" && a.kind === "question_to_human")
-    .slice()
-    .sort((a, b) => (a.resolved_at ?? "").localeCompare(b.resolved_at ?? ""));
-  const waitingTasks = waitingOnHumanTasks(snapshot.tasks);
   const byProject = new Map<string, ConsoleTaskItem[]>();
   for (const task of snapshot.tasks) {
     const key = task.project_id ?? "(プロジェクトなし)";
@@ -156,9 +143,6 @@ export function buildViewModel(snapshot: ConsoleSnapshot, _now?: Date): ConsoleV
   });
   return {
     counts: consoleCounts(snapshot),
-    questions,
-    decidedQuestions,
-    waitingTasks,
     asking: askingLeases(snapshot.leases),
     tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
     events: filterConsoleEvents(snapshot.events),

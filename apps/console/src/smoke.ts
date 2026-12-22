@@ -1,6 +1,6 @@
 // デプロイ直後のスモーク (本番の Console が読めるかの確かめ)。
 // 2026-11-30 に snapshot が D1 の上限で 400 になり Console が読めなくなった事故を受け、
-// snapshot 本体だけでなく、その中身 (マシン・AI・稼働状況・判断待ち) とタスク詳細まで 200 で読めるかを見る。
+// snapshot 本体だけでなく、その中身 (マシン・AI・稼働状況) とタスク詳細まで 200 で読めるかを見る。
 // fetch は差し替え可能にしてテストする (実物は tools/console-smoke が wrangler dev 経由で渡す)。
 export interface SmokeCheck {
   name: string;
@@ -68,7 +68,6 @@ export async function runConsoleSmoke(opts: {
     pools?: unknown;
     leases?: unknown;
     events?: unknown;
-    agenda?: unknown;
     tasks?: { id?: unknown }[];
   }
   let snap: SnapshotLike | null = null;
@@ -87,7 +86,6 @@ export async function runConsoleSmoke(opts: {
     ["leases (稼働状況)", "leases"],
     ["events (履歴)", "events"],
     ["tasks (タスク)", "tasks"],
-    ["agenda (判断待ち)", "agenda"],
   ] as const) {
     const value = snap?.[key];
     checks.push({

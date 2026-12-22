@@ -12,10 +12,8 @@
   --faint: #9a9da1;
   --line: #ecedee;
   --line-2: #e3e4e6;
-  --line-3: #e6e7e9;
   --accent: #0064d4;
   --accent-text: #0b5cbf;
-  --accent-dark-text: #0b4a99;
   --blue-bg: #e6f0fb;
   --green: #1a7f45;
   --green-bg: #e5f4ea;
@@ -26,7 +24,6 @@
   --gray: #5e6166;
   --gray-label: #3f4247;
   --pressed: #e3e4e6;
-  --avatar-fg: #ffffff;
   --panel-faint: #80838a;
   --panel-tinted: #f7f8f9;
   --panel-on-accent: #ffffff;
@@ -35,8 +32,6 @@
   --red-text: #b42318;
   --violet: #5b3fd1;
   --violet-bg: #eeeafd;
-  --teal: #0f766e;
-  --teal-bg: #e3f4f1;
   --claude: #d97757;
   --claude-bg: #fbefe9;
   --muse-bg: #e9f2ff;
@@ -60,15 +55,9 @@
   --scrim: rgba(17, 17, 18, 0.32);
   --scrim-soft: rgba(17, 17, 18, 0.28);
   /* 画像ビューアーは画像を見せるため、ライトとダークのどちらでも暗い幕と白い操作にする */
-  --viewer-scrim: rgba(0, 0, 0, 0.82);
-  --viewer-control: rgba(255, 255, 255, 0.16);
   --toast-undo-bg: rgba(255, 255, 255, 0.14);
-  --viewer-fg: #ffffff;
-  --accent-soft-line: #c9dcf5;
-  --radio-line: #b8bbbf;
   --table-head: #f8f9fa;
   --grabber: #d7d9dc;
-  --decided-divider: rgba(0, 100, 212, 0.35);
   --tint-hover: rgba(17, 17, 18, 0.04);
   /* セグメント (タブの帯): 選択中は帯より一段明るいピルで示す */
   --segment-track: var(--sel);
@@ -168,10 +157,8 @@
     --faint: rgba(255, 255, 255, 0.38);
     --line: rgba(255, 255, 255, 0.08);
     --line-2: rgba(255, 255, 255, 0.12);
-    --line-3: rgba(255, 255, 255, 0.12);
     --accent: #4d9bff;
     --accent-text: #4d9bff;
-    --accent-dark-text: #4d9bff;
     --blue-bg: #1d3a5f;
     --green: #4caf7d;
     --green-bg: #173325;
@@ -182,7 +169,6 @@
     --gray: rgba(255, 255, 255, 0.7);
     --gray-label: #f2f2f3;
     --pressed: #2a2b2e;
-    --avatar-fg: #111112;
     --panel-faint: rgba(255, 255, 255, 0.45);
     --panel-tinted: #18191b;
     --panel-on-accent: #0b1220;
@@ -191,8 +177,6 @@
     --red-text: #ff9a9d;
     --violet: #a48ff2;
     --violet-bg: #2c2350;
-    --teal: #4fd1c0;
-    --teal-bg: #123330;
     --claude: #e08664;
     --claude-bg: #3a241b;
     --muse-bg: #182540;
@@ -533,25 +517,6 @@ body,
   border-radius: var(--radius-full);
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg);
-}
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-6);
-  height: 32px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: inherit;
-  font-size: var(--fs-13);
-  font-weight: var(--fw-medium);
-  cursor: pointer;
-}
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .btn-secondary {
   display: inline-flex;
@@ -1431,7 +1396,7 @@ a.chip-project-link:hover {
 .panel-card.is-recent.is-active .panel-card-label {
   color: var(--gray-label);
 }
-/* あなた待ち・稼働中の1件 */
+/* 要対応・稼働中の1件 */
 .panel-item {
   display: flex;
   gap: var(--space-12);
@@ -1441,24 +1406,7 @@ a.chip-project-link:hover {
 .panel-item.tinted {
   background: var(--tinted);
 }
-/* あなた待ちの作業の1件は枠で囲んだカード */
-.waiting-task-card {
-  border: 1px solid var(--line);
-  background: var(--card);
-}
 /* 人がどこで作業するか (human_where) の灰色のチップ */
-.panel-where-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--radius-full);
-  background: var(--surface);
-  font-size: var(--fs-12);
-  font-weight: var(--fw-medium);
-  color: var(--muted);
-  white-space: nowrap;
-}
 .panel-item-main {
   flex: 1;
   min-width: 0;
@@ -1522,63 +1470,6 @@ a.panel-item-title:hover {
   font-size: var(--fs-12);
   line-height: var(--lh-16);
   color: var(--muted);
-}
-.panel-ask {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: 8px 10px;
-  border-radius: var(--radius-12);
-  background: var(--surface);
-}
-.panel-ask-label {
-  font-size: var(--fs-11);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-16);
-  color: var(--muted);
-}
-.panel-ask-text {
-  font-size: var(--fs-13);
-  line-height: var(--lh-20);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* あなた待ちの作業の「なぜあなたか」 */
-.panel-why {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.panel-why-label {
-  font-size: var(--fs-11);
-  font-weight: var(--fw-semibold);
-  line-height: var(--lh-16);
-  color: var(--muted);
-}
-.panel-why-text {
-  font-size: var(--fs-13);
-  line-height: var(--lh-20);
-  overflow-wrap: anywhere;
-}
-/* あなた待ちの入口の内訳チップと、判断・作業の節の見出し */
-.waiting-section-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  margin-top: var(--space-4);
-}
-.waiting-section-icon {
-  display: inline-flex;
-  color: var(--amber);
-}
-.waiting-section-label {
-  font-size: var(--fs-13);
-  font-weight: var(--fw-semibold);
-}
-.waiting-section-count {
-  font-size: var(--fs-12);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 /* 最近の出来事を20件まで増やすボタン */
 .panel-more-btn {
@@ -1802,7 +1693,7 @@ a.panel-item-title:hover {
 .lease-activity-time {
   font-size: var(--fs-12);
 }
-/* 判断待ちの要約は 2 行で省略する (CN-21, FIX-50) */
+/* タスクの要約は 2 行で省略する (CN-21, FIX-50) */
 .activity-summary {
   font-size: var(--fs-13);
   line-height: var(--lh-20);
@@ -1829,7 +1720,6 @@ a.panel-item-title:hover {
   gap: var(--space-8);
   margin-top: 4px;
 }
-.activity-actions .btn-primary,
 .activity-actions .btn-secondary {
   flex: none;
   white-space: nowrap;
@@ -2592,184 +2482,6 @@ a.art-link:hover {
   }
   .art-error {
     padding: 0 16px;
-  }
-}
-/* 確認事項の画面 */
-.page-wrap.agenda-page {
-  padding-top: 28px;
-}
-.page-inner.agenda-inner {
-  max-width: 760px;
-  gap: var(--space-14);
-}
-.agenda-heading {
-  font-size: var(--fs-22);
-  line-height: var(--lh-28);
-}
-.agenda-tools {
-  display: flex;
-  align-items: center;
-}
-.agenda-list {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-}
-.agenda-group {
-  display: flex;
-  flex-direction: column;
-}
-.agenda-group-label {
-  margin: 0;
-  padding: 12px 12px 2px;
-  font-size: var(--fs-12);
-  line-height: var(--lh-16);
-  font-weight: var(--fw-medium);
-  color: var(--muted);
-}
-.agenda-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-14);
-  padding: 10px 12px;
-  border-radius: var(--radius-14);
-  cursor: pointer;
-}
-.agenda-entry:hover,
-.agenda-entry:has(.agenda-row.is-open, .agenda-more[aria-expanded="true"]) {
-  background: var(--tinted);
-}
-.agenda-icon {
-  flex: 0 0 36px;
-  height: 36px;
-  border-radius: var(--radius-full);
-  background: var(--surface);
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.agenda-icon.is-red {
-  background: var(--red-bg);
-  color: var(--red);
-}
-.agenda-icon.is-blue {
-  background: var(--blue-bg);
-  color: var(--accent-text);
-}
-.agenda-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.agenda-body {
-  font-size: var(--fs-14);
-  line-height: var(--lh-20);
-  font-weight: var(--fw-semibold);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.agenda-row.is-open .agenda-body {
-  display: block;
-  -webkit-line-clamp: unset;
-  font-weight: var(--fw-medium);
-  white-space: pre-wrap;
-}
-.agenda-meta {
-  display: flex;
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-  align-items: center;
-  column-gap: var(--space-6);
-  min-width: 0;
-  white-space: nowrap;
-  font-size: var(--fs-12);
-  line-height: var(--lh-16);
-  color: var(--muted);
-}
-.agenda-meta a {
-  color: var(--accent);
-  text-decoration: none;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.agenda-meta-phone,
-.agenda-meta-phone-link {
-  display: none;
-}
-.agenda-chip {
-  flex: none;
-  margin-top: 6px;
-}
-.agenda-chip::before,
-.agenda-chip-phone::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: currentColor;
-}
-.agenda-time {
-  flex: 0 0 52px;
-  text-align: right;
-  font-size: var(--fs-12);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  margin-top: 8px;
-}
-@media (max-width: 767px) {
-  .page-wrap.agenda-page {
-    padding: 0 8px 24px;
-  }
-  /* スマホは見出しを出さず (見出し行の「確認事項」だけ)、タブと一覧を積む */
-  .page-inner.agenda-inner {
-    display: block;
-  }
-  .agenda-heading {
-    display: none;
-  }
-  .agenda-tools {
-    padding: 12px 8px 2px;
-  }
-  .agenda-tools .art-seg {
-    display: inline-flex;
-  }
-  .agenda-tools .art-seg-item {
-    height: 32px;
-    padding: 0 16px;
-  }
-  .agenda-error {
-    padding: 0 8px;
-  }
-}
-@container (max-width: 620px) {
-  .agenda-row {
-    gap: var(--space-12);
-    padding: 10px 8px;
-  }
-  .agenda-meta-desktop,
-  .agenda-chip,
-  .agenda-time {
-    display: none;
-  }
-  .agenda-meta-phone {
-    display: flex;
-  }
-  .agenda-meta-phone-link {
-    display: flex;
-  }
-  .agenda-chip-phone {
-    flex: none;
-    height: 20px;
-    padding: 0 8px;
-    font-size: var(--fs-11);
   }
 }
 .task-row {
@@ -4264,7 +3976,7 @@ a.rd-row-name:hover {
 .page-wrap {
   animation: qt-screen-in var(--dur-280) var(--ease-out);
 }
-/* (7) 判断待ちの「全文を見る」 */
+/* (7) メモの「全文を見る」 */
 .notes-fold {
   display: grid;
   animation: qt-notes-open var(--dur-200) var(--ease-out);
@@ -4276,7 +3988,6 @@ a.rd-row-name:hover {
 /* (8) ボタン: 押すと 0.97、載せたときの色は短く */
 .pl-save,
 .pl-cancel,
-.btn-primary,
 .btn-secondary,
 .btn-pill-surface,
 .icon-button,
@@ -4293,7 +4004,6 @@ a.rd-row-name:hover {
 }
 .pl-save:not(:disabled):active,
 .pl-cancel:not(:disabled):active,
-.btn-primary:active,
 .btn-secondary:active,
 .btn-pill-surface:active,
 .icon-button:active,
@@ -4331,7 +4041,6 @@ a.rd-row-name:hover {
 .activity-list .activity-item {
   animation: qt-item-in var(--dur-240) var(--ease-out) both;
 }
-.agenda-entry,
 .res-pool,
 .task-row,
 .exec-card,
@@ -4369,7 +4078,7 @@ a.rd-row-name:hover {
     animation-duration: var(--dur-200);
   }
 }
-/* (16) 判断待ちカードの「…」は NavMoreButton (右クリックと同じメニュー) なので、
+/* (16) カードの「…」は NavMoreButton (右クリックと同じメニュー) なので、
    サイドバー外でも常に見える大きさにする */
 .activity-actions .nav-more {
   opacity: 1;
@@ -4616,7 +4325,6 @@ a.rd-row-name:hover {
   .exec-scrim[data-state="closed"] {
     animation: qt-fade-out var(--dur-100) linear;
   }
-  .agenda-entry,
   .res-pool,
   .exec-menu,
   .exec-scrim,
@@ -4649,7 +4357,6 @@ a.rd-row-name:hover {
   .spin {
     animation: none;
   }
-  .btn-primary:active,
   .btn-secondary:active,
   .btn-pill-surface:active,
   .icon-button:active,
@@ -4658,7 +4365,6 @@ a.rd-row-name:hover {
   .nav-more:active {
     scale: none;
   }
-  .btn-primary,
   .btn-secondary,
   .btn-pill-surface,
   .icon-button,
@@ -4857,68 +4563,6 @@ a.rd-row-name:hover {
 /* (9) スマホ (pointer: coarse) では載せたときの操作の列を出さない */
 
 /* 添付画像の小さい見本は、押すとページの中の画像ビューアーで開く */
-.attachment-thumb {
-  display: block;
-  padding: 0;
-  border: none;
-  background: none;
-  border-radius: var(--radius-12);
-  cursor: zoom-in;
-}
-.attachment-thumb:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.image-viewer {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  box-sizing: border-box;
-  z-index: calc(var(--z-toast) + 10);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
-    max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
-  background: var(--viewer-scrim);
-  cursor: zoom-out;
-}
-.image-viewer-backdrop {
-  position: absolute;
-  inset: 0;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  cursor: zoom-out;
-}
-.image-viewer img {
-  position: relative;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-  border-radius: var(--radius-8);
-  cursor: default;
-}
-.image-viewer-close {
-  position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  right: calc(env(safe-area-inset-right, 0px) + 12px);
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: var(--viewer-control);
-  color: var(--viewer-fg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
 
 .memory-check {
   font-size: var(--fs-13);
@@ -4974,105 +4618,9 @@ a.rd-row-name:hover {
 .memory-result a {
   text-decoration: underline;
 }
-
-.agenda-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  border-radius: var(--radius-14);
-  transition: background-color var(--dur-120);
-}
-.agenda-more {
-  margin-right: var(--space-8);
-}
-.agenda-actions {
-  border: none;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-  font-size: var(--fs-13);
-  line-height: var(--lh-20);
-}
-.agenda-options {
-  padding: var(--space-8);
-  display: grid;
-  gap: var(--space-10);
-}
-.agenda-options p {
-  color: var(--muted);
-  margin: 0;
-  font-size: var(--fs-12);
-  line-height: var(--lh-16);
-}
-.agenda-subject {
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.agenda-buttons,
-.agenda-schedule,
-.agenda-action-title {
-  display: flex;
-  gap: var(--space-8);
-  align-items: center;
-}
-.agenda-buttons button {
-  flex: 1;
-  justify-content: center;
-}
-.agenda-action-title {
-  font-size: var(--fs-14);
-  font-weight: var(--fw-semibold);
-}
-.agenda-schedule {
-  align-items: flex-end;
-}
-.agenda-schedule label {
-  display: grid;
-  flex: 1;
-  gap: var(--space-4);
-  min-width: 0;
-  font-size: var(--fs-12);
-  color: var(--muted);
-}
-.agenda-schedule input {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  height: 32px;
-  padding: 0 var(--space-8);
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-8);
-  font: inherit;
-  font-size: var(--fs-13);
-}
-.agenda-actions [role="alert"] {
-  padding: var(--space-8);
-  color: var(--red-text);
-}
-.agenda-confirmation {
-  animation: qt-fade-in var(--dur-100) var(--ease-out);
-}
-.agenda-confirm {
-  background: var(--red);
-  color: white;
-}
 @media (max-width: 767px) {
   body:has(.exec-menu) .ctx-toast {
     top: max(12px, env(safe-area-inset-top));
     bottom: auto;
-  }
-  .agenda-more {
-    width: 40px;
-    height: 40px;
-    margin-right: 0;
-  }
-  .agenda-actions button,
-  .agenda-schedule input {
-    min-height: 44px;
   }
 }

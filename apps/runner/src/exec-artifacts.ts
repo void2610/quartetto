@@ -2,12 +2,11 @@ import { isServiceOnlyUrl, normalizeArtifactKind } from "@quartetto/core/pure/de
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import type { Caps } from "./caps.js";
 import { artifactDataWithDeploy, supersedeReplacedCommits } from "./deploy-gate.js";
-import { hubGet, hubPost, hubPut } from "./hub-client.js";
+import { hubGet, hubPut } from "./hub-client.js";
 import { linkReportedVideos, reportKeyOf } from "./report-videos.js";
 
 /** PR-01: EX-05 で確かめた報告の PR を Hub の artifact に結びつける。
- *  webhook の artifact が先にあれば task_id と lease_id を足し、無いままなら
- *  App の設定漏れを疑って question_to_human を登録する */
+ *  webhook の artifact が先にあれば task_id と lease_id を足す */
 export async function linkReportedPr(
   caps: Caps,
   hubUrl: string,
@@ -17,23 +16,6 @@ export async function linkReportedPr(
   if (status.state !== "finished" || !status.report?.pr) return;
   const fetch = caps.fetch;
   const ref = status.report.pr;
-  const prs = (await hubGet(fetch, hubUrl, "/v1/prs", { ref }).catch(() => null)) as {
-    items?: { ref: string }[];
-  } | null;
-  if (prs?.items && !prs.items.some((p) => p.ref === ref)) {
-    await hubPost(
-      fetch,
-      hubUrl,
-      "/v1/agenda",
-      {
-        kind: "question_to_human",
-        content: `PR ${ref} が Hub に記録されていません。GitHub App の設定 (webhook の配信先と対象リポジトリ) を確認してください`,
-        ref: ctx.lease.task_id ?? ref,
-        options: ["GitHub App の設定を確認しました", "この PR は連携の対象外です"],
-      },
-      `missing-pr:${ctx.lease.id}:${reportKeyOf({ pr: ref })}`,
-    ).catch(() => undefined);
-  }
   await hubPut(fetch, hubUrl, "/v1/artifacts", {
     kind: "pr",
     ref,

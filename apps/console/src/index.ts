@@ -1,9 +1,5 @@
 import type { ArtifactGroup } from "@quartetto/core/pure/artifact-view";
-import type {
-  ConsoleAgendaChange,
-  ConsoleAgendaListStatus,
-  ConsoleApiShape,
-} from "@quartetto/core/pure/console";
+import type { ConsoleApiShape } from "@quartetto/core/pure/console";
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
 // Console は HUB_TOKEN を持たない。
@@ -102,19 +98,6 @@ export async function handleConsoleRequest(
     if (request.method === "GET" && hostMatch) {
       return Response.json(await env.HUB.host(decodeURIComponent(hostMatch[1] ?? "")));
     }
-    const attachmentMatch = /^\/api\/attachments\/(.+)$/.exec(url.pathname);
-    if (request.method === "GET" && attachmentMatch) {
-      const found = await env.HUB.attachment(decodeURIComponent(attachmentMatch[1] ?? ""));
-      if (!found) {
-        return Response.json({ error: { message: "添付がありません" } }, { status: 404 });
-      }
-      const bin = atob(found.data_base64);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new Response(bytes, {
-        headers: { "Content-Type": found.mime, "Cache-Control": "private, max-age=3600" },
-      });
-    }
     // Worker の録画: ブラウザの再生画面が Range で少しずつ読むので、そのまま Hub へ渡す
     const mediaMatch = /^\/api\/media\/(med_[0-9a-f]{16})$/.exec(url.pathname);
     if (request.method === "GET" && mediaMatch) {
@@ -156,39 +139,14 @@ export async function handleConsoleRequest(
       );
     }
     // 表示時の更新時刻を照合してから操作する。
-    const question = /^\/api\/agenda\/([^/]+)\/answer$/.exec(url.pathname);
-    const manual = /^\/api\/tasks\/([^/]+)\/(complete-human|reopen)$/.exec(url.pathname);
-    if (request.method === "POST" && (question || manual)) {
+    const reopenMatch = /^\/api\/tasks\/([^/]+)\/reopen$/.exec(url.pathname);
+    if (request.method === "POST" && reopenMatch) {
       if (!consoleJson(request, url)) return forbidden("Console から操作してください");
-      const { updated_at, answer } = await request.json<{
-        updated_at?: unknown;
-        answer?: unknown;
-      }>();
+      const { updated_at } = await request.json<{ updated_at?: unknown }>();
       if (typeof updated_at !== "string" || !Number.isFinite(Date.parse(updated_at)))
         throw new Error("表示したときの更新時刻が必要です。");
-      if (question) {
-        if (answer !== null && (typeof answer !== "string" || !answer))
-          throw new Error("選択肢が不正です。");
-        return Response.json(
-          await env.HUB.answerQuestion(decodeURIComponent(question[1] ?? ""), updated_at, answer),
-        );
-      }
-      const id = decodeURIComponent(manual?.[1] ?? "");
       return Response.json(
-        manual?.[2] === "reopen"
-          ? await env.HUB.reopenTask(id, updated_at)
-          : await env.HUB.completeHumanTask(id, updated_at),
-      );
-    }
-    if (request.method === "POST" && url.pathname === "/api/agenda") {
-      return Response.json(await env.HUB.changeAgenda(await request.json<ConsoleAgendaChange>()));
-    }
-    if (request.method === "GET" && url.pathname === "/api/agenda") {
-      return Response.json(
-        await env.HUB.agendaList({
-          status: (url.searchParams.get("status") ?? "open") as ConsoleAgendaListStatus,
-          cursor: url.searchParams.get("cursor"),
-        }),
+        await env.HUB.reopenTask(decodeURIComponent(reopenMatch[1] ?? ""), updated_at),
       );
     }
     // 検索のパレット: タスクは Hub の searchTasks (GET /v1/tasks?q= 相当) で探す

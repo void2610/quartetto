@@ -3,7 +3,6 @@ import { Menu, PanelRight, RefreshCw } from "lucide-react";
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import * as React from "react";
 import type { AppProps } from "./app-props.js";
-import { ImageViewerHost } from "./attachments.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { CtxMenuHost, SheetMenuLayer, keepSheetForCtxMenu } from "./context-menu.js";
 import { ProjectLabelDialog } from "./project-label.js";
@@ -36,12 +35,6 @@ export {
   taskMenuItems,
   projectMenuItems,
 } from "./action-menus.js";
-export {
-  openImageViewer,
-  AttachmentThumb,
-  ImageViewerHost,
-  AttachmentImages,
-} from "./attachments.js";
 export { LeaseActivity } from "./lease-activity.js";
 export { FinishedTasksSection } from "./project-view.js";
 export { TaskDetailView } from "./task-detail.js";
@@ -68,8 +61,6 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
     case "agent":
     case "host":
       return "リソース";
-    case "agenda":
-      return "確認事項";
     case "artifacts":
       return "成果物";
   }
@@ -78,7 +69,7 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const route = resolveRoute(props.route);
-  const hasPanelButton = route.kind !== "agenda" && route.kind !== "artifacts";
+  const hasPanelButton = route.kind !== "artifacts";
   // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる
   // 作業パネルのタブはここで持ち、パネル内スワイプでのタブ移動とボタンでの切り替えで共有する
   const [panelTab, setPanelTab] = React.useState<PanelTab>("waiting");
@@ -119,7 +110,6 @@ export function AppView(props: AppProps) {
             : route.kind;
   return (
     <CtxMenuHost>
-      <ImageViewerHost />
       <div className="app-shell">
         <div className="mobile-header">
           <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
@@ -128,7 +118,7 @@ export function AppView(props: AppProps) {
           <div className="mh-center">
             <span className="mh-name">{screenName(snapshot, route)}</span>
           </div>
-          {route.kind === "artifacts" || route.kind === "agenda" ? (
+          {route.kind === "artifacts" ? (
             <span className="mh-spacer" aria-hidden="true" />
           ) : (
             <button
@@ -220,7 +210,6 @@ export function AppView(props: AppProps) {
                 vm={vm}
                 snapshot={snapshot}
                 now={now}
-                onAnswerQuestion={props.onAnswerQuestion}
                 onSubmitInstruction={props.onSubmitInstruction}
                 tab={panelTab}
                 onTabChange={setPanelTab}

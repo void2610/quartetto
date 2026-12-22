@@ -15,8 +15,6 @@ export function statusIcon(status: string): React.ReactNode {
     case "in_progress":
       // FIX-61: 進行中は CN-28 (9) のとおり1回転1秒で回す
       return <LoaderCircle size={16} className="spin" />;
-    case "waiting":
-      return <CircleHelp size={16} />;
     case "review":
       return <Eye size={16} />;
     case "deploy_waiting":
@@ -41,7 +39,6 @@ export function statusTone(status: string): string {
   switch (status) {
     case "in_progress":
       return "blue";
-    case "waiting":
     case "deploy_waiting":
       return "amber";
     case "review":

@@ -1,5 +1,4 @@
 import { HUMAN_ARTIFACT_KINDS } from "@quartetto/core/pure/artifact-view";
-import { HUMAN_DONE_KIND } from "@quartetto/core/pure/deliverable";
 import { QT_REPORT_STATUSES, WORKER_TEXT_ARTIFACT_KIND } from "@quartetto/core/pure/report";
 import { z } from "zod";
 import { parseJson } from "./db/helpers.js";
@@ -125,7 +124,6 @@ const activityTypes = [
 const artifactKinds = new Set([
   ...HUMAN_ARTIFACT_KINDS,
   WORKER_TEXT_ARTIFACT_KIND,
-  HUMAN_DONE_KIND,
   "verify_check",
   "deployment",
 ]);

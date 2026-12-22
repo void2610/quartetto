@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Env } from "./env.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
 
-type ReadName = "list_projects" | "list_tasks" | "get_task" | "list_agenda";
+type ReadName = "list_projects" | "list_tasks" | "get_task";
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,96}$/);
 const status = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 const limit = z.number().int().min(1).max(50).default(20);
@@ -47,25 +47,6 @@ export const taskMetadataTools = [
     ]),
     annotations: readOnly,
   },
-  {
-    name: "list_agenda",
-    description:
-      "List task-linked Hub agenda dates and state in one authorized project; no reminder text or options.",
-    inputSchema: schema(
-      {
-        ...pageProperties,
-        project_id: projectId,
-        task_id: { type: "string" },
-        status: { type: "string", enum: ["open", "done", "dropped"], default: "open" },
-        kind: {
-          type: "string",
-          enum: ["question_to_human", "waiting_on", "followup", "rule_candidate"],
-        },
-      },
-      ["project_id"],
-    ),
-    annotations: readOnly,
-  },
 ] as const satisfies ReadonlyArray<{
   name: ReadName;
   description: string;
@@ -77,20 +58,6 @@ export function isTaskMetadataTool(name: string): name is ReadName {
   return taskMetadataTools.some((tool) => tool.name === name);
 }
 
-const agendaStatus = z.enum(["open", "done", "dropped"]);
-const agendaKind = z.enum(["question_to_human", "waiting_on", "followup", "rule_candidate"]);
-const date = z.string().datetime({ offset: true });
-const agendaInput = z
-  .object({
-    project_id: id,
-    task_id: id.optional(),
-    status: agendaStatus.default("open"),
-    kind: agendaKind.optional(),
-    limit,
-    cursor,
-  })
-  .strict();
-
 const marker = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("projects"), id }).strict(),
   z
@@ -100,18 +67,6 @@ const marker = z.discriminatedUnion("kind", [
       project: id,
       status: status.optional(),
       updated: z.string().datetime({ offset: true }),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal("agenda"),
-      project: id,
-      task: id.optional(),
-      status: agendaStatus,
-      agendaKind: agendaKind.optional(),
-      due: date.nullable(),
-      created: date,
-      id,
     })
     .strict(),
 ]);
@@ -147,74 +102,6 @@ export async function readTaskMetadata(
   name: ReadName,
   args: unknown,
 ): Promise<MetadataResult> {
-  if (name === "list_agenda") {
-    const input = agendaInput.parse(args);
-    if (!principal.projects.includes(input.project_id)) return { error: "denied" };
-    const active = await env.DB.prepare("SELECT id FROM projects WHERE id=? AND status='active'")
-      .bind(input.project_id)
-      .first();
-    if (!active) return { error: "denied" };
-    const after = input.cursor ? decode(input.cursor) : undefined;
-    if (
-      input.cursor &&
-      (after?.kind !== "agenda" ||
-        after.project !== input.project_id ||
-        after.task !== input.task_id ||
-        after.status !== input.status ||
-        after.agendaKind !== input.kind)
-    )
-      return { error: "cursor" };
-    // Real task linkage only. Global/unlinked/conversation agenda has no trustworthy project boundary.
-    const conditions = ["p.id=?", "p.status='active'", "a.status=?"];
-    const params: (string | number)[] = [input.project_id, input.status];
-    if (input.task_id) {
-      conditions.push("t.id=?");
-      params.push(input.task_id);
-    }
-    if (input.kind) {
-      conditions.push("a.kind=?");
-      params.push(input.kind);
-    }
-    if (after?.kind === "agenda") {
-      conditions.push(
-        "(a.due_at IS NULL, COALESCE(a.due_at,''), a.created_at, a.id) > (?, ?, ?, ?)",
-      );
-      params.push(after.due === null ? 1 : 0, after.due ?? "", after.created, after.id);
-    }
-    const { results } = await env.DB.prepare(
-      `SELECT a.id AS agenda_id, t.id AS task_id, p.id AS project_id, a.kind, a.status,
-              a.due_at, a.created_at, a.updated_at, a.resolved_at
-       FROM projects p JOIN tasks t ON t.project_id=p.id JOIN agenda a ON a.ref=t.id
-       WHERE ${conditions.join(" AND ")}
-       ORDER BY a.due_at IS NULL, a.due_at, a.created_at, a.id LIMIT ?`,
-    )
-      .bind(...params, input.limit + 1)
-      .all<{
-        agenda_id: string;
-        due_at: string | null;
-        created_at: string;
-      }>();
-    const page = results.slice(0, input.limit);
-    const last = results.length > input.limit ? page.at(-1) : null;
-    return {
-      data: {
-        agenda: page,
-        next_cursor: last
-          ? encode({
-              kind: "agenda",
-              project: input.project_id,
-              task: input.task_id,
-              status: input.status,
-              agendaKind: input.kind,
-              due: last.due_at,
-              created: last.created_at,
-              id: last.agenda_id,
-            })
-          : null,
-      },
-    };
-  }
-
   if (name === "list_projects") {
     const input = z.object({ limit, cursor }).strict().parse(args);
     const after = input.cursor ? decode(input.cursor) : undefined;

@@ -2,7 +2,6 @@
 // RPC の入出力の型は Hub と Console がここで共有する (CN-09)。
 export * from "./console-content.js";
 export * from "./console-types.js";
-export * from "./console-validation.js";
 export * from "./console-tasks.js";
 export * from "./console-events.js";
 
@@ -15,7 +14,6 @@ export type ConsoleRoute =
   | { kind: "resources" }
   | { kind: "agent"; agentId: string }
   | { kind: "host"; hostId: string }
-  | { kind: "agenda" }
   | { kind: "artifacts" };
 
 /** CN-23: # を読む。未指定・未知の URL では稼働状況を開く */
@@ -39,7 +37,6 @@ function readRoute(hash: string): ConsoleRoute {
   if (agent) return { kind: "agent", agentId: decodeURIComponent(agent[1] ?? "") };
   const host = /^\/resources\/hosts\/(.+)$/.exec(h);
   if (host) return { kind: "host", hostId: decodeURIComponent(host[1] ?? "") };
-  if (h === "/agenda") return { kind: "agenda" };
   if (h === "/artifacts") return { kind: "artifacts" };
   return { kind: "overview" };
 }
@@ -61,8 +58,6 @@ export function routeHash(route: ConsoleRoute): string {
       return `#/resources/agents/${encodeURIComponent(route.agentId)}`;
     case "host":
       return `#/resources/hosts/${encodeURIComponent(route.hostId)}`;
-    case "agenda":
-      return "#/agenda";
     case "artifacts":
       return "#/artifacts";
   }

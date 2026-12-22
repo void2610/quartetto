@@ -41,7 +41,7 @@ it("examines stale entries in order, grants once under concurrent claims, and le
   const own = await call(`leases/${grant.lease_id}?runner_task=1`, undefined, "relay");
   expect(own.status).toBe(200);
   expect(own.body.runner_task).toMatchObject({ id: grant.task_id, project_id: "game" });
-  for (const field of ["artifacts", "leases", "recent_events", "worker_start", "symptoms"]) {
+  for (const field of ["artifacts", "leases", "recent_events", "worker_start"]) {
     expect(own.body.runner_task).not.toHaveProperty(field);
   }
   const normal = await call(`leases/${grant.lease_id}`, undefined, "relay");

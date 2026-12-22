@@ -24,27 +24,9 @@ export interface SummaryPr {
   updated_at: string;
 }
 
-/** 開いた agenda が指す閉じた lease・済んだタスク。古い可能性の印 */
-export interface AgendaStaleRef {
-  id: string;
-  state: string;
-}
-
-export interface SummaryDue {
-  id: string;
-  kind: string;
-  content: string;
-  ref?: string | null;
-  due_at: string;
-  stale_refs?: AgendaStaleRef[];
-}
-
 export interface SummaryResponse {
   tasks_by_status: Record<string, number>;
   active_leases: SummaryLease[];
   pools: SummaryPool[];
   prs_needing_attention: SummaryPr[];
-  agenda: { open_questions: number; due: SummaryDue[] };
-  /** 未処理の依頼 (open な followup で ref が発言) の件数 */
-  unprocessed_instructions?: number;
 }

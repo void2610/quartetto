@@ -1,11 +1,7 @@
 // Hub が export する ConsoleApi (CN-03)。サービスバインディングの RPC だけで呼ばれ、
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
-import type {
-  ConsoleAgendaChange,
-  ConsoleAgendaListQuery,
-  ConsoleArtifactQuery,
-} from "@quartetto/core/pure/console";
+import type { ConsoleArtifactQuery } from "@quartetto/core/pure/console";
 import type {
   RunnerChange,
   RunnerConsole,
@@ -36,19 +32,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   }
   async summary() {
     return this.service().summary();
-  }
-  async agenda() {
-    return this.service().agenda();
-  }
-  /** 確認事項の画面の1ページ (判断のカード以外、30件ずつ) */
-  async agendaList(query: ConsoleAgendaListQuery) {
-    return this.service().agendaList(query);
-  }
-  async answerQuestion(id: string, updatedAt: string, answer: string | null) {
-    return this.service().answerQuestion(id, updatedAt, answer);
-  }
-  async changeAgenda(change: ConsoleAgendaChange) {
-    return this.service().changeAgenda(change);
   }
   async tasks() {
     return this.service().tasks();
@@ -169,11 +152,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
     return this.service().reorderHosts(ids);
   }
 
-  /** CN-26: 添付の実体 (Console の画像表示と mod の取得の両方が使う) */
-  async attachment(id: string) {
-    return this.service().attachment(id);
-  }
-
   async media(id: string, range: string | null) {
     if (!/^med_[0-9a-f]{16}$/.test(id) || !this.env.MEDIA_STORE) {
       return { status: 404, headers: {}, body: null };
@@ -205,9 +183,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ) */
   async reopenTask(id: string, expectedUpdatedAt: string) {
     return this.service().reopenTask(id, expectedUpdatedAt);
-  }
-  async completeHumanTask(id: string, expectedUpdatedAt: string) {
-    return this.service().completeHumanTask(id, expectedUpdatedAt);
   }
   async cancelTask(id: string) {
     return this.service().cancelTask(id);

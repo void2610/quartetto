@@ -19,7 +19,6 @@ import type { Caps } from "../caps.js";
 import { runArgvOnHost } from "../host-shell.js";
 import { resolveHubUrl } from "../hub-url.js";
 import { state } from "../state.js";
-import { preservesWorkspace } from "../task-waiting.js";
 import { InstructionRejected } from "./instruction-error.js";
 import type { ThreadControl } from "./registry.js";
 import { verifyFinished } from "./verify.js";
@@ -424,9 +423,6 @@ export async function archiveMuseThread(
 ): Promise<string | null> {
   const url = lease.lease.external_ref?.task_url;
   if (typeof url !== "string" || !url) return null;
-  // 人間がそのスレッドで直接続けている (人間が止めた・人間を待つタスク) ので一覧から外さない
-  if (lease.task && preservesWorkspace(lease.task as Parameters<typeof preservesWorkspace>[0]))
-    return `Muse のサブチャットは人間が使うタスクのものなので残しました (${url})`;
   let out = await runQtMuse(caps, lease, ["archive", "--task", url]);
   // 一覧の読み込みが遅いと押した後に消えたかを見届けられず落ちるが、やり直すと通る
   if (out.archived !== true && out.archived !== false)

@@ -1,18 +1,14 @@
-import { generateId } from "@quartetto/core";
 // Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
 import type {
   ConsoleApiShape,
-  ConsoleAttachmentData,
   ConsoleEventItem,
   ConsolePrItem,
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
 import type { RunnerConsole } from "@quartetto/core/pure/runner-setup";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
-import { getConsoleAttachment } from "./attachments.js";
 import { listDevices } from "./connection-keys.js";
-import { agendaQueries } from "./console-agenda.js";
 import { type EventRow, eventOut } from "./console-events.js";
 import { resourceQueries } from "./console-resources.js";
 import { settingsActions } from "./console-settings.js";
@@ -21,17 +17,9 @@ import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { buildSummary } from "./routes/system.js";
 import { getTask } from "./routes/tasks.js";
-import { recomputeTaskState, syncHumanWait } from "./task-state.js";
+import { recomputeTaskState } from "./task-state.js";
 import { writeTask } from "./task-write.js";
 import { enqueueInstruction } from "./worker-instructions.js";
-export {
-  attachmentMetasFor,
-  base64ToBytes,
-  bytesToBase64,
-  decodeAttachments,
-  getConsoleAttachment,
-  insertAttachments,
-} from "./attachments.js";
 
 interface ConsoleOptions {
   runners?: string[] | (() => Promise<import("./runner-hosts.js").RunnerSelection>);
@@ -47,8 +35,6 @@ export function createConsoleService(
 ): Omit<ConsoleApiShape, "media" | keyof RunnerConsole> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
-  const { agenda, decidedAgenda, agendaList, answerQuestion, changeAgenda, agendaOpenCount } =
-    agendaQueries(db, notifyInbox, scheduleTaskEvent);
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
   const { projects, pools, hosts, agents, providers, agent, host } = resourceQueries(db, leasesFor);
   const {
@@ -98,9 +84,6 @@ export function createConsoleService(
     return results.map(eventOut);
   };
 
-  const attachment = async (id: string): Promise<ConsoleAttachmentData | null> =>
-    getConsoleAttachment(db, id);
-
   // CN-25: Console の長い待ち受け。最大25秒で空 (false) を返す
   const waitForChange = async (timeoutMs: number): Promise<boolean> => {
     if (!waitInbox) return false;
@@ -114,7 +97,7 @@ export function createConsoleService(
     const task = await getTask(db, id);
     if (task.status !== "cancelled") {
       await addEvent(db, { taskId: task.id }, "task.cancelled", {});
-      await syncHumanWait({ DB: db, scheduleTaskEvent }, task.id);
+      await recomputeTaskState({ DB: db, scheduleTaskEvent }, task.id);
     }
     if (notifyInbox) await notifyInbox().catch(() => undefined);
     return { ok: true };
@@ -124,8 +107,6 @@ export function createConsoleService(
   const snapshot = async (): Promise<ConsoleSnapshot> => {
     const [
       summaryR,
-      agendaR,
-      decidedR,
       tasksR,
       leasesR,
       prsR,
@@ -135,11 +116,8 @@ export function createConsoleService(
       agentsR,
       hostsR,
       providersR,
-      agendaOpenCountR,
     ] = await Promise.all([
       summary(),
-      agenda(),
-      decidedAgenda(),
       tasks(),
       leases(),
       prs(),
@@ -149,12 +127,9 @@ export function createConsoleService(
       agents(),
       hosts(),
       providers(),
-      agendaOpenCount(),
     ]);
     return {
       summary: summaryR,
-      agenda: agendaR,
-      decided_agenda: decidedR,
       tasks: tasksR,
       leases: leasesR,
       prs: prsR,
@@ -164,16 +139,11 @@ export function createConsoleService(
       agents: agentsR,
       hosts: hostsR,
       providers: providersR,
-      agenda_open_count: agendaOpenCountR,
     };
   };
 
   return {
     summary,
-    agenda,
-    agendaList,
-    answerQuestion,
-    changeAgenda,
     tasks,
     finishedTasks,
     leases,
@@ -204,7 +174,6 @@ export function createConsoleService(
     updateAgentSettings,
     updateHostSettings,
     updateProviderSettings,
-    attachment,
     waitForChange,
     async reopenTask(id, expectedUpdatedAt) {
       await writeTask({ DB: db }, (write) =>
@@ -215,21 +184,6 @@ export function createConsoleService(
           updatedAt: new Date().toISOString(),
         }),
       );
-      if (notifyInbox) await notifyInbox().catch(() => undefined);
-      return { ok: true };
-    },
-    async completeHumanTask(id, expectedUpdatedAt) {
-      const env = { DB: db, scheduleTaskEvent };
-      await writeTask(env, async (write) => {
-        await write({
-          kind: "complete-human",
-          id,
-          expectedUpdatedAt,
-          updatedAt: new Date().toISOString(),
-          artifactId: generateId("artifact"),
-        });
-        await recomputeTaskState(env, id, write);
-      });
       if (notifyInbox) await notifyInbox().catch(() => undefined);
       return { ok: true };
     },

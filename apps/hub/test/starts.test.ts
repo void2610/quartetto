@@ -88,13 +88,6 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
       )
     ).status,
   ).toBe(200);
-  const question = {
-    kind: "question_to_human",
-    content: "GitHub App の設定を確認してください",
-    options: ["確認済み", "対象外"],
-  };
-  expect((await call("agenda", { ...question, ref: ordinary.body.id }, key)).status).toBe(403);
-  expect((await call("agenda", { ...question, ref: a.task_id }, key)).status).toBe(201);
   const artifact = { kind: "url", ref: "https://example.org/check" };
   expect(
     (await call("artifacts", { ...artifact, task_id: ordinary.body.id }, "hub", "PUT")).status,
@@ -137,7 +130,7 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await claim()).body.start).toBeNull();
   expect((await call(`leases/${lease_id}`)).body.status).toBe("active");
   expect((await report("failed", version + 3)).status).toBe(200);
-  expect((await detail()).task.status).toBe("waiting");
+  expect((await detail()).task.status).toBe("interrupted");
   expect((await detail()).start).toEqual({ status: "failed", kind: "codex", reason: null });
   expect((await detail()).events.find((e) => e.type === "lease.released")?.payload).toEqual({
     reason: "failed",

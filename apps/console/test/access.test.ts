@@ -115,39 +115,21 @@ describe("Console Worker の 403 (CN-02)", () => {
         rpcCalls.push("keys");
         return [];
       },
-      snapshot: async () =>
-        ({ summary: {}, agenda: [], tasks: [], leases: [], prs: [], events: [] }) as never,
+      snapshot: async () => ({ summary: {}, tasks: [], leases: [], prs: [], events: [] }) as never,
       task: async (id: string) => ({ task: { id } }) as never,
       agent: async (id: string) => ({ agent: { id } }) as never,
       submitWorkerInstruction: async (input: unknown) => {
         rpcCalls.push({ instruction: input });
         return { ...(input as object), state: "queued" };
       },
-      answerQuestion: async (...args: unknown[]) => {
-        rpcCalls.push({ question: args });
-        return { ok: true };
-      },
       reopenTask: async (...args: unknown[]) => {
         rpcCalls.push({ reopen: args });
-        return { ok: true };
-      },
-      completeHumanTask: async (...args: unknown[]) => {
-        rpcCalls.push({ manual: args });
         return { ok: true };
       },
       updateProjectLabel: async (id: string, input: unknown) => {
         rpcCalls.push({ label: id, ...(input as object) });
         return { ok: true } as never;
       },
-      attachment: async (id: string) =>
-        id === "att_0123456789abcdef"
-          ? ({
-              id,
-              mime: "image/webp",
-              size: 5,
-              data_base64: Buffer.from([1, 2, 3, 4, 5]).toString("base64"),
-            } as never)
-          : null,
       waitForChange: async () => true,
       memoryData: async () => ({ memories: [], reviews: [] }) as never,
       runDreaming: async () => {
@@ -339,23 +321,6 @@ describe("Console Worker の 403 (CN-02)", () => {
       { label: "proj-a", emoji: "🧪", display_name: "粒子培養" },
     ]);
   });
-  it("CN-26: 質問への添付画像はバイナリで返る", async () => {
-    const token = await sign(validPayload);
-    const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
-    const headers = { "Cf-Access-Jwt-Assertion": token };
-    const img = await handleConsoleRequest(
-      new Request("https://console.example/api/attachments/att_0123456789abcdef", { headers }),
-      e,
-    );
-    expect(img.status).toBe(200);
-    expect(img.headers.get("Content-Type")).toBe("image/webp");
-    expect(Array.from(new Uint8Array(await img.arrayBuffer()))).toEqual([1, 2, 3, 4, 5]);
-    const missing = await handleConsoleRequest(
-      new Request("https://console.example/api/attachments/att_0000000000000000", { headers }),
-      e,
-    );
-    expect(missing.status).toBe(404);
-  });
   it("CN-25: /api/wait は Hub の waitForChange の結果を返す", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
@@ -457,7 +422,7 @@ describe("Console Worker の 403 (CN-02)", () => {
     const body = (await res.json()) as { error: { message: string } };
     expect(body.error.message).toBe(reason);
   });
-  it("確認の操作は同一オリジン・JSON・版の確認を経て対象の RPC へ届く", async () => {
+  it("タスクの再開は同一オリジン・JSON・版の確認を経て対象の RPC へ届く", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" };
@@ -472,27 +437,11 @@ describe("Console Worker の 403 (CN-02)", () => {
         e,
       );
     const updated_at = "2026-01-01T00:00:00.000Z";
-    const task = "tasks/tsk_A/complete-human";
-    const question = "agenda/agd_Q/answer";
-    expect(
-      (await post("tasks/tsk_A/reopen", { updated_at }, "https://elsewhere.example")).status,
-    ).toBe(403);
-    expect((await post("tasks/tsk_A/reopen", { updated_at })).status).toBe(200);
+    const task = "tasks/tsk_A/reopen";
     expect((await post(task, {})).status).toBe(400);
-    expect((await post(question, { updated_at })).status).toBe(400);
-    expect((await post(task, { updated_at }, "https://example.org")).status).toBe(403);
-    expect((await post(question, { updated_at, answer: null }, "https://example.org")).status).toBe(
-      403,
-    );
+    expect((await post(task, { updated_at }, "https://elsewhere.example")).status).toBe(403);
     expect((await post(task, { updated_at })).status).toBe(200);
-    expect((await post(question, { updated_at, answer: "A" })).status).toBe(200);
-    expect((await post(question, { updated_at, answer: null })).status).toBe(200);
-    expect(rpcCalls.slice(before)).toEqual([
-      { reopen: ["tsk_A", updated_at] },
-      { manual: ["tsk_A", updated_at] },
-      { question: ["agd_Q", updated_at, "A"] },
-      { question: ["agd_Q", updated_at, null] },
-    ]);
+    expect(rpcCalls.slice(before)).toEqual([{ reopen: ["tsk_A", updated_at] }]);
     expect((await post("messages", {})).status).toBe(404);
   });
 });

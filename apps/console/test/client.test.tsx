@@ -6,26 +6,11 @@ const now = new Date("2026-11-29T03:00:00.000Z");
 
 const snapshot: ConsoleSnapshot = {
   summary: {
-    tasks_by_status: { waiting: 1, in_progress: 1 },
+    tasks_by_status: { open: 1, in_progress: 1 },
     active_leases: [],
     pools: [],
     prs_needing_attention: [],
-    agenda: { open_questions: 1, due: [] },
   },
-  agenda: [
-    {
-      id: "agd_0123456789abcdef",
-      kind: "question_to_human",
-      content: "進めてよいですか",
-      ref: null,
-      due_at: null,
-      status: "open",
-      options: ["はい", "いいえ"],
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      resolved_at: null,
-    },
-  ],
   tasks: [
     {
       id: "tsk_0123456789abcdef",
@@ -42,10 +27,10 @@ const snapshot: ConsoleSnapshot = {
       id: "tsk_fedcba9876543210",
       project_id: "demo",
       parent_id: null,
-      title: "判断待ちの作業",
-      status: "waiting",
+      title: "これからの作業",
+      status: "open",
       notes: "",
-      data: { waiting_on: "human" },
+      data: {},
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
     },
@@ -57,6 +42,7 @@ const snapshot: ConsoleSnapshot = {
       project_id: "demo",
       task_id: "tsk_0123456789abcdef",
       status: "active",
+      asking: { kind: "input", text: "進めてよいですか" },
       external_ref: {},
       acquired_at: now.toISOString(),
       updated_at: now.toISOString(),
@@ -244,12 +230,12 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     if (!toggle) throw new Error("作業パネルのボタンがありません");
     fireEvent.click(toggle);
     const dialog = await waitForDialog();
-    const link = dialog.querySelector('a[href="#/tasks/tsk_fedcba9876543210"]');
+    const link = dialog.querySelector('a[href="#/tasks/tsk_0123456789abcdef"]');
     if (!link) throw new Error("シート内にタスクのリンクがありません");
     fireEvent.click(link);
     await waitFor(() => {
       expectSheetClosed();
-      expect(window.location.hash).toBe("#/tasks/tsk_fedcba9876543210");
+      expect(window.location.hash).toBe("#/tasks/tsk_0123456789abcdef");
     });
   });
 

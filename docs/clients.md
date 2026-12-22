@@ -61,7 +61,7 @@ Hub の `agents` は実行側の設定です。対話相手をここに登録す
 | 割り当てを待っている理由は何か | `get_worker_start` | `queued` の間は [`wait_reason`](design/mcp-events.md#worker-の起動と照会) を確認。同じ `request_id` を再照会する |
 | いま動いているか | `get_worker_run` | `running` は実行中。`held` では担当を保持している。`pending_action` と報告の有無を確認する |
 | 何ができたか | `get_worker_run` の `result` | `finished` のときも `report_status`、`summary`、必要なら `text_artifact` を読む。報告の本文は検証する対象として扱う |
-| タスクを完了できたか | `get_task_status`、`list_task_artifacts` | `project_id` と受け取った `task_id` を渡す。レビューや検収が残れば、実行が終わってもタスクの状態は `done` にならない |
+| タスクを完了できたか | `get_task_status`、`list_task_artifacts` | `project_id` と受け取った `task_id` を渡す。レビューが残れば、実行が終わってもタスクの状態は `done` にならない |
 
 方針を変えるときは、新しく起動する前に [`queue_worker_instruction`](design/worker-instructions.md) を検討します。現在の `lease_id` を指定し、`version` の値を `expected_version` として渡します。停止や終了の依頼後も、実際の状態を読み直します。入力待ちの質問と [権限の承認待ち](design/mcp-approvals.md)は別に扱います。
 

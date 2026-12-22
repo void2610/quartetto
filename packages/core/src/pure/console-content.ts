@@ -1,32 +1,3 @@
-/** 作業記録への画像の添付。実体は Hub の D1 に置き、一覧にはメタだけを載せる */
-export interface ConsoleAttachmentMeta {
-  id: string;
-  mime: string;
-  size: number;
-}
-
-/** 添付の入力 (Console から Hub へ送る形) */
-export interface ConsoleAttachmentInput {
-  mime: string;
-  data_base64: string;
-}
-
-/** 添付の実体 (取得の応答) */
-export interface ConsoleAttachmentData extends ConsoleAttachmentMeta {
-  data_base64: string;
-}
-
-/** CN-26: 伝言1件に付けられる画像の数と1枚の大きさの上限 */
-export const MAX_ATTACHMENTS_PER_MESSAGE = 4;
-
-export const MAX_ATTACHMENT_BYTES = 1_572_864;
-
-/** base64 の文字列から元のバイト数を出す (パディング込み) */
-export function base64ByteLength(data: string): number {
-  const padding = data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0;
-  return Math.max(0, Math.floor((data.length * 3) / 4) - padding);
-}
-
 /** GFM の自動リンクは空白まで URL とみなし、直後の全角の文字までリンクにするので、その境目で URL を <> で閉じる (コードの中は触らない) */
 export function closeBareUrls(text: string): string {
   return text

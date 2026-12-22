@@ -46,18 +46,12 @@ describe.skipIf(!OUT)("読み取り行数の計測", () => {
     const workload: [string, () => Promise<unknown>][] = [
       ["snapshot", () => svc.snapshot()],
       ["GET /v1/summary", () => get("/v1/summary")],
-      ["GET /v1/agenda?status=open", () => get("/v1/agenda?status=open")],
-      ["GET /v1/agenda", () => get("/v1/agenda")],
       ["GET /v1/tasks", () => get("/v1/tasks")],
       ["GET /v1/tasks?status=open", () => get("/v1/tasks?status=open")],
       ["GET /v1/tasks/t003", () => get("/v1/tasks/t003")],
       ["GET /v1/events?after=4990", () => get("/v1/events?after=4990")],
       ["GET /v1/events?lease_id=l199", () => get("/v1/events?lease_id=l199")],
       ["GET /v1/leases?status=active", () => get("/v1/leases?status=active")],
-      [
-        "GET /v1/agenda?refs",
-        () => get(`/v1/agenda?refs=${["u1960", "u1964", "u1996"].join(",")}`),
-      ],
       ["GET /v1/projects", () => get("/v1/projects")],
       ["GET /v1/agents", () => get("/v1/agents")],
       ["GET /v1/pools", () => get("/v1/pools")],

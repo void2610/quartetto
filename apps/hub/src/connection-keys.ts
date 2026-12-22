@@ -213,18 +213,6 @@ async function runnerAllows(env: Env, key: ConnectionKey, req: Request) {
   )
     return true;
   if (req.method === "POST" && path === "/v1/media") return owns(searchParams.get("task_id"));
-  if (req.method === "POST" && path === "/v1/agenda") {
-    const body = await req
-      .clone()
-      .json<{ kind?: unknown; ref?: unknown; attachments?: unknown }>()
-      .catch(() => null);
-    return (
-      body?.kind === "question_to_human" &&
-      typeof body.ref === "string" &&
-      !body.attachments &&
-      (await owns(body.ref))
-    );
-  }
   if (req.method === "PUT" && path === "/v1/artifacts") {
     const body = await req
       .clone()
@@ -233,7 +221,6 @@ async function runnerAllows(env: Env, key: ConnectionKey, req: Request) {
     return (
       typeof body?.task_id === "string" &&
       typeof body.lease_id === "string" &&
-      body.kind !== "human_done" &&
       (await owns(body.task_id, body.lease_id))
     );
   }

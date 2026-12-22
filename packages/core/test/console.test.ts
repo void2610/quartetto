@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   activityLine,
-  agendaCreateSchema,
-  base64ByteLength,
   closeBareUrls,
   consoleCounts,
   describeRecentEvent,
@@ -13,74 +11,17 @@ import {
   isStalled,
   isTaskStalled,
   isValidId,
-  isWaitingOnHuman,
-  parseAgendaOptions,
   parseRoute,
   routeHash,
   splitBareUrls,
-  taskHumanAction,
-  taskHumanWhereLabel,
   taskNowLine,
   taskStatusLabel,
   truncateLines,
-  validateAgendaOptions,
-  validateHumanAction,
-  validateHumanQuestion,
-  validateQuestionOptions,
-  validateTaskWaitingSummary,
-  waitingOnHumanTasks,
   withCurrentStatusRow,
   workerStatusLabel,
 } from "../src/index.js";
 import type { ConsoleSnapshot } from "../src/pure/console.js";
 import { leaseActivityFor } from "../src/pure/worker-progress.js";
-
-describe("agenda の options (CN-07)", () => {
-  it("zod スキーマは options を受け付け、空文字列を弾く", () => {
-    expect(
-      agendaCreateSchema.safeParse({
-        kind: "question_to_human",
-        content: "どちらにしますか",
-        options: ["A", "B"],
-      }).success,
-    ).toBe(true);
-    expect(
-      agendaCreateSchema.safeParse({
-        kind: "question_to_human",
-        content: "どちらにしますか",
-        options: [""],
-      }).success,
-    ).toBe(false);
-    expect(agendaCreateSchema.safeParse({ kind: "followup", content: "x" }).success).toBe(true);
-  });
-  it("pure の検証と parse が揃う", () => {
-    expect(validateAgendaOptions(["A", "B"])).toEqual([]);
-    expect(validateAgendaOptions("A")).toHaveLength(1);
-    expect(validateAgendaOptions([1])).toHaveLength(1);
-    expect(parseAgendaOptions(["A"])).toEqual(["A"]);
-    expect(parseAgendaOptions("A")).toEqual([]);
-    expect(parseAgendaOptions(undefined)).toEqual([]);
-  });
-  it("CN-29: question_to_human は選択肢が2〜4個要る", () => {
-    expect(validateQuestionOptions("question_to_human", undefined)).toHaveLength(1);
-    expect(validateQuestionOptions("question_to_human", ["だけ"])).toHaveLength(1);
-    expect(validateQuestionOptions("question_to_human", ["1", "2", "3", "4", "5"])).toHaveLength(1);
-    expect(validateQuestionOptions("question_to_human", ["A", "B"])).toEqual([]);
-    expect(validateQuestionOptions("question_to_human", ["A", "B", "C", "D"])).toEqual([]);
-    expect(validateQuestionOptions("followup", undefined)).toEqual([]);
-    expect(
-      agendaCreateSchema.safeParse({ kind: "question_to_human", content: "x", options: ["だけ"] })
-        .success,
-    ).toBe(false);
-    expect(
-      agendaCreateSchema.safeParse({
-        kind: "question_to_human",
-        content: "x",
-        options: ["A", "B"],
-      }).success,
-    ).toBe(true);
-  });
-});
 
 const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
   summary: {
@@ -88,9 +29,7 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
     active_leases: [],
     pools: [],
     prs_needing_attention: [],
-    agenda: { open_questions: 0, due: [] },
   },
-  agenda: [],
   tasks: [],
   leases: [],
   prs: [],
@@ -103,22 +42,8 @@ const snapshot = (over: Partial<ConsoleSnapshot> = {}): ConsoleSnapshot => ({
 
 describe("画面の数と停止中判定 (CN-04)", () => {
   const now = new Date("2026-11-29T03:00:00.000Z");
-  it("判断待ちは質問 + human 待ちタスクで、マージ可の PR は数えない", () => {
+  it("マージ可の PR は要対応に数えない", () => {
     const s = snapshot({
-      agenda: [
-        {
-          id: "agd_0123456789abcdef",
-          kind: "question_to_human",
-          content: "q",
-          ref: null,
-          due_at: null,
-          status: "open",
-          options: [],
-          created_at: now.toISOString(),
-          updated_at: now.toISOString(),
-          resolved_at: null,
-        },
-      ],
       prs: [
         {
           id: "art_0123456789abcdef",
@@ -136,24 +61,8 @@ describe("画面の数と停止中判定 (CN-04)", () => {
           ci: "passed",
         },
       ],
-      tasks: [
-        {
-          id: "tsk_0123456789abcdef",
-          project_id: "demo",
-          parent_id: null,
-          title: "t",
-          status: "waiting",
-          notes: "",
-          data: { waiting_on: "human" },
-          created_at: now.toISOString(),
-          updated_at: new Date(now.getTime() - 40 * 60_000).toISOString(),
-        },
-      ],
     });
-    // CN-19: lease の無い waiting タスクは止まっておらず、稼働中は active な lease の数 (0)
-    expect(consoleCounts(s)).toEqual({ waiting: 2, running: 0 });
-    const task = s.tasks[0];
-    expect(task && isWaitingOnHuman(task)).toBe(true);
+    expect(consoleCounts(s)).toEqual({ waiting: 0, running: 0 });
   });
   it("返事や承認を待つ担当を要対応に数え、返した担当は数えない", () => {
     const lease = {
@@ -180,146 +89,9 @@ describe("画面の数と停止中判定 (CN-04)", () => {
     });
     expect(consoleCounts(s)).toEqual({ waiting: 1, running: 2 });
   });
-  it("parent_id を持つ human 待ちタスクも、要対応の作業と数に入る", () => {
-    const parent = {
-      id: "tsk_parent0000000000",
-      project_id: "demo",
-      parent_id: null,
-      title: "親の作業",
-      status: "in_progress",
-      notes: "",
-      data: {},
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-    };
-    const child = {
-      id: "tsk_child00000000000",
-      project_id: "demo",
-      parent_id: parent.id,
-      title: "codex にログイン",
-      status: "waiting",
-      notes: "",
-      data: {
-        waiting_on: "human",
-        human_action: "作業機 で codex のログインを通してください",
-        why_human: "認証は人の手でしか通せないため",
-        human_where: "browser",
-      },
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-    };
-    const s = snapshot({ tasks: [parent, child] });
-    // 一覧と数は同じ waitingOnHumanTasks で選ぶ。親子で絞らない
-    expect(waitingOnHumanTasks(s.tasks).map((t) => t.id)).toEqual([child.id]);
-    expect(consoleCounts(s)).toEqual({ waiting: 1, running: 0 });
-    expect(consoleCounts(s).waiting).toBe(waitingOnHumanTasks(s.tasks).length);
-    // human_where のチップは、作業の文の場所と出し方を並べる。無ければ出さない
-    expect(taskHumanWhereLabel(child.data, child.data.human_action)).toBe(
-      "作業機・ ブラウザ／SSH で",
-    );
-    expect(taskHumanWhereLabel({ human_where: "machine" }, "実機で聞いてください")).toBe(
-      "マシンの前で",
-    );
-    expect(taskHumanWhereLabel({}, "作業機 で通してください")).toBeNull();
-  });
   it("30分未満は止まっていない", () => {
     expect(isStalled(new Date(now.getTime() - 29 * 60_000).toISOString(), now)).toBe(false);
     expect(isStalled(new Date(now.getTime() - 30 * 60_000).toISOString(), now)).toBe(true);
-  });
-});
-
-describe("判断待ちの要約 (CN-21, FIX-50)", () => {
-  it("waiting_on を human にするなら human_action が要り、マージを待つだけのものは通らない", () => {
-    expect(validateHumanAction({ waiting_on: "human", summary: "s" })).not.toEqual([]);
-    expect(validateHumanAction({ waiting_on: "human", human_action: "  " })).not.toEqual([]);
-    expect(validateHumanAction({ waiting_on: "human", human_action: "1行目\n2行目" })).not.toEqual(
-      [],
-    );
-    expect(
-      validateHumanAction({ waiting_on: "human", human_action: "PR #377 をマージしてください" }),
-    ).not.toEqual([]);
-    expect(
-      validateHumanAction({ waiting_on: "human", human_action: "実機で音が出るか聞いてください" }),
-    ).not.toEqual([]);
-    expect(
-      validateHumanAction({
-        waiting_on: "human",
-        human_action: "実機で音が出るか聞いてください",
-        why_human: "実機の音は人が耳で聞くしかない",
-      }),
-    ).toEqual([]);
-    expect(
-      validateHumanAction({
-        waiting_on: "human",
-        human_action: "実機で直し方の効きを聞いてください",
-        why_human: "実機の音は人が耳で聞くしかない",
-        summary: "A がおすすめ",
-      }),
-    ).toEqual([]);
-    // 判断 (選ぶ・可否を返す) は作業待ちにせず、判断のカードで聞く
-    for (const action of [
-      "直し方を A・B・C から選ぶ",
-      "この形で入れてよいか返事をする",
-      "デザインの案を承認する",
-    ]) {
-      expect(
-        validateHumanAction({ waiting_on: "human", human_action: action, why_human: "人が決める" }),
-      ).not.toEqual([]);
-    }
-    expect(
-      validateHumanQuestion({
-        kind: "question_to_human",
-        content: "どれにしますか",
-        options: ["A（おすすめ）", "B"],
-      }),
-    ).toEqual([]);
-    expect(
-      validateHumanQuestion({
-        kind: "question_to_human",
-        content: "どれにしますか",
-        options: ["A", " A "],
-      }),
-    ).not.toEqual([]);
-    expect(validateHumanAction({ waiting_on: "worker" })).toEqual([]);
-    expect(validateHumanAction(undefined)).toEqual([]);
-    expect(taskHumanAction({ human_action: "聞いてください" })).toBe("聞いてください");
-    expect(taskHumanAction({})).toBeNull();
-  });
-  it("作業場所を検査し、実機とブラウザのいずれでも依頼できる", () => {
-    const machine = {
-      waiting_on: "human",
-      human_action: "win-a のランチャーでエンジンを入れる",
-      why_human: "ランチャーの画面でしか入れられない",
-    };
-    expect(validateHumanAction(machine)).toEqual([]);
-    expect(validateHumanAction({ ...machine, human_where: "machine" })).toEqual([]);
-    expect(validateHumanAction({ ...machine, human_where: "browser" })).toEqual([]);
-    expect(validateHumanAction({ ...machine, human_where: "desk" })).not.toEqual([]);
-  });
-  it("waiting_on が human のタスクは summary が無い・空・100 字超だと通らない", () => {
-    expect(validateTaskWaitingSummary({ data: { waiting_on: "human" } })).not.toEqual([]);
-    expect(validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "" } })).not.toEqual(
-      [],
-    );
-    expect(
-      validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "  " } }),
-    ).not.toEqual([]);
-    expect(
-      validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "あ".repeat(101) } }),
-    ).not.toEqual([]);
-    expect(
-      validateTaskWaitingSummary({ data: { waiting_on: "human", summary: "あ".repeat(100) } }),
-    ).toEqual([]);
-    expect(
-      validateTaskWaitingSummary({
-        data: { waiting_on: "human", summary: "進めてよいか決めてください" },
-      }),
-    ).toEqual([]);
-  });
-  it("ほかのタスクは summary 無しで通る", () => {
-    expect(validateTaskWaitingSummary({ data: {} })).toEqual([]);
-    expect(validateTaskWaitingSummary({ data: { waiting_on: "worker" } })).toEqual([]);
-    expect(validateTaskWaitingSummary({})).toEqual([]);
   });
 });
 
@@ -360,7 +132,7 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
         now,
       ),
     ).toBe(false);
-    expect(isTaskStalled(task({ status: "waiting" }), [], now)).toBe(false);
+    expect(isTaskStalled(task({ status: "review" }), [], now)).toBe(false);
   });
   it("lease があって最新の worker.status から30分以上変化が無ければ付く (CN-19)", () => {
     const old = lease({
@@ -429,7 +201,7 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
   it("状態の値は日本語の名前で出し、表に無い値はそのまま出す (CN-20)", () => {
     expect(taskStatusLabel("open")).toBe("未着手");
     expect(taskStatusLabel("in_progress")).toBe("進行中");
-    expect(taskStatusLabel("waiting")).toBe("待ち");
+    expect(taskStatusLabel("open")).toBe("未着手");
     expect(taskStatusLabel("review")).toBe("レビュー");
     expect(taskStatusLabel("deploy_waiting")).toBe("デプロイ待ち");
     expect(taskStatusLabel("done")).toBe("完了");
@@ -707,7 +479,6 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       { kind: "resources" } as const,
       { kind: "agent", agentId: "claude" } as const,
       { kind: "host", hostId: "mac-a" } as const,
-      { kind: "agenda" } as const,
       { kind: "artifacts" } as const,
     ]) {
       expect(parseRoute(routeHash(r))).toEqual(r);
@@ -733,15 +504,7 @@ describe("タスクがいま何を待っているか", () => {
       "あなたのレビュー待ちです",
     );
   });
-  it("待ちは人間にしてほしいことを出し、動いている Worker は名前で出す", () => {
-    expect(
-      taskNowLine(
-        { status: "waiting", data: { human_action: "win-a で claude にログインする" } },
-        [],
-        [],
-        null,
-      ),
-    ).toBe("要対応: win-a で claude にログインする");
+  it("動いている Worker は名前と状態で出す", () => {
     for (const [state, message] of [
       ["usage_limited", "利用上限に達しました"],
       ["needs_input", "返事を待っています"],

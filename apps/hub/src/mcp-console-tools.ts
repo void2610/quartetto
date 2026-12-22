@@ -1,6 +1,6 @@
 // Console は Hub 全体の操作。project の権限からは導かず、明示された操作だけを登録する。
 import { z } from "zod/v4";
-import { bytesToBase64 } from "./attachments.js";
+import { bytesToBase64 } from "./base64.js";
 import { consoleInboxClient, notifyConsoleView } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
@@ -22,7 +22,6 @@ const settings = {
   enabled: z.boolean(),
   max_concurrency: z.number().int().min(1).max(99).nullable(),
 };
-const agenda = { id, updated_at: z.string().datetime() };
 
 function operation<T extends z.ZodRawShape>(
   name: string,
@@ -117,14 +116,6 @@ const operations = [
     },
     (s, a) => s.artifacts(a),
   ),
-  operation("agenda", "Read open questions and reminders.", {}, (s) => s.agenda()),
-  operation(
-    "agenda_list",
-    "Page through reminders.",
-    { status: z.enum(["open", "done"]), cursor: z.string().max(1024).optional() },
-    (s, a) => s.agendaList(a),
-  ),
-  operation("attachment", "Read an attachment by ID.", { id }, (s, a) => s.attachment(a.id)),
   operation("agents", "List agents.", {}, (s) => s.agents()),
   operation("agent", "Read agent details.", { id }, (s, a) => s.agent(a.id)),
   operation("hosts", "List hosts.", {}, (s) => s.hosts()),
@@ -139,20 +130,6 @@ const operations = [
     (s) => s.connectionKeys(),
   ),
   operation(
-    "answer_question",
-    "Record the user's choice from a question's options, or pass null to reopen the answered question. Use its current updated_at.",
-    { ...agenda, answer: z.string().min(1).nullable() },
-    (s, a) => s.answerQuestion(a.id, a.updated_at, a.answer),
-    true,
-  ),
-  operation(
-    "complete_human_task",
-    "Record explicit user confirmation of a manual task. Requires its current updated_at, no active Worker and no unanswered questions.",
-    { id, expected_updated_at: z.string().datetime() },
-    (s, a) => s.completeHumanTask(a.id, a.expected_updated_at),
-    true,
-  ),
-  operation(
     "reopen_task",
     "Return an interrupted, unassigned task to open. Requires its current updated_at. Starting another Worker requires a separate MCP request.",
     { id, expected_updated_at: z.string().datetime() },
@@ -160,21 +137,6 @@ const operations = [
     true,
   ),
   operation("cancel_task", "Cancel a task.", { id }, (s, a) => s.cancelTask(a.id), true),
-  operation(
-    "reminder",
-    "Set a reminder to now or an ISO timestamp. Pass null to clear.",
-    { ...agenda, at: z.union([z.literal("now"), z.string().datetime()]).nullable() },
-    (s, { at, ...a }) =>
-      s.changeAgenda(at === null ? { ...a, action: "clear" } : { ...a, at, action: "remind" }),
-    true,
-  ),
-  operation(
-    "delete_agenda",
-    "Delete a versioned reminder.",
-    { ...agenda, status: z.enum(["open", "done"]) },
-    (s, a) => s.changeAgenda({ ...a, action: "delete" }),
-    true,
-  ),
   operation(
     "project_label",
     "Update the project label.",

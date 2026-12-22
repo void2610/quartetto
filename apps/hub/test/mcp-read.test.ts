@@ -226,7 +226,6 @@ it("isolates the two read tools, rejects all other operations, leaves the existi
     expect((await invoke(headers, method)).body.error?.code).toBe(-32601);
   for (const name of [
     "list_projects",
-    "list_agenda",
     "get_task",
     "add_task",
     "submit_worker_start",

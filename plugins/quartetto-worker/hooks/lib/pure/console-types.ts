@@ -1,66 +1,9 @@
 import type { ArtifactGroup } from "./artifact-view.js";
 import type { ConnectionKeyInfo } from "./connection.js";
-import type { ConsoleAttachmentData, ConsoleAttachmentMeta } from "./console-content.js";
 import type { RunnerConsole } from "./runner-setup.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
 import type { InstructionInput, WorkerInstruction } from "./worker-instruction.js";
-
-/** agenda の1件 (CN-05)。options は question_to_human の選択肢 (CN-07) */
-export interface ConsoleAgendaItem {
-  id: string;
-  kind: string;
-  content: string;
-  ref: string | null;
-  due_at: string | null;
-  status: string;
-  options: string[];
-  created_at: string;
-  updated_at: string;
-  resolved_at: string | null;
-  resolution?: Record<string, string> | null;
-  /** 添付のメタ。古い Hub では届かないので任意 */
-  attachments?: ConsoleAttachmentMeta[];
-}
-
-/** 確認事項の画面で読む状態。open は開いているもの、done は直近7日に済んだもの */
-export type ConsoleAgendaListStatus = "open" | "done";
-
-export type ConsoleAgendaChange = { id: string; updated_at: string } & (
-  | { action: "delete"; status: ConsoleAgendaListStatus }
-  | { action: "remind"; at: string }
-  | { action: "clear" }
-);
-
-/** 確認事項の画面の1行。判断のカード (question_to_human) は含まない */
-export interface ConsoleAgendaListItem {
-  id: string;
-  kind: string;
-  content: string;
-  ref: string | null;
-  due_at: string | null;
-  status: string;
-  created_at: string;
-  updated_at: string;
-  resolved_at: string | null;
-  /** ref が tsk_… のときのタスクの題。引けなければ null */
-  ref_title: string | null;
-}
-
-/** 確認事項の画面の読み取り。cursor は前回の next_cursor をそのまま渡す */
-export interface ConsoleAgendaListQuery {
-  status: ConsoleAgendaListStatus;
-  cursor?: string | null;
-}
-
-/** 確認事項の画面の1ページ (30件)。続きがあれば next_cursor が付く */
-export interface ConsoleAgendaListPage {
-  items: ConsoleAgendaListItem[];
-  next_cursor: string | null;
-}
-
-/** 確認事項の画面の1ページの件数 */
-export const AGENDA_LIST_PAGE_SIZE = 30;
 
 /** 担当のいないタスクの、最後の起動依頼。開始を待つ理由と、始められなかった理由を出すために使う */
 export interface ConsoleTaskLastStart {
@@ -369,9 +312,6 @@ export interface ConsoleEventItem {
 
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
-  agenda: ConsoleAgendaItem[];
-  /** 直近の回答済みの質問（最大20件）。最後の回答も訂正できる */
-  decided_agenda?: ConsoleAgendaItem[];
   tasks: ConsoleTaskItem[];
   leases: ConsoleLeaseItem[];
   prs: ConsolePrItem[];
@@ -383,8 +323,6 @@ export interface ConsoleSnapshot {
   hosts?: ConsoleHostItem[];
   /** API 提供先 (リソース画面)。古い Hub では届かない */
   providers?: ConsoleProviderItem[];
-  /** 未完了の確認事項 (判断のカード以外) の件数。左の一覧の「確認事項」に出す。古い Hub では届かない */
-  agenda_open_count?: number;
 }
 
 /** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */
@@ -408,11 +346,6 @@ export interface ConsoleMediaRead {
 
 export interface ConsoleApiShape extends RunnerConsole {
   summary(): Promise<SummaryResponse>;
-  agenda(): Promise<ConsoleAgendaItem[]>;
-  /** 確認事項の画面: 判断のカード以外の控えを状態ごとに30件ずつ返す */
-  answerQuestion(id: string, updatedAt: string, answer: string | null): Promise<{ ok: true }>;
-  changeAgenda(change: ConsoleAgendaChange): Promise<{ ok: true }>;
-  agendaList(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaListPage>;
   tasks(): Promise<ConsoleTaskItem[]>;
   /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
   finishedTasks(
@@ -466,15 +399,12 @@ export interface ConsoleApiShape extends RunnerConsole {
     id: string,
     input: { enabled?: unknown; max_concurrency?: unknown },
   ): Promise<{ ok: boolean }>;
-  /** CN-26: 添付の実体を取る。無ければ null */
-  attachment(id: string): Promise<ConsoleAttachmentData | null>;
   /** Worker の録画を Range に応えて取る (docs/design/worker-recordings.md)。無ければ status 404 */
   media(id: string, range: string | null): Promise<ConsoleMediaRead>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
   waitForChange(timeoutMs: number): Promise<boolean>;
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
   reopenTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;
-  completeHumanTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;
   cancelTask(id: string): Promise<{ ok: boolean }>;
   /** 成果物の画面: 人間向けの成果物を作った順の新しい順に1ページ返す */
   artifacts(query: ConsoleArtifactQuery): Promise<ConsoleArtifactPage>;

@@ -73,7 +73,6 @@ it("publishes callable strict schemas and delegates Console operations to D1", a
     "hosts",
     "leases",
     "pools",
-    "agenda",
     "events",
     "prs",
     "runners",

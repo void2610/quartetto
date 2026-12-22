@@ -28,7 +28,7 @@ printf '%s\\n' "$call" >> "$HOME/calls"
 ${fail ? `echo '{"jsonrpc":"2.0","id":2,"error":{"message":"no rollout found"}}'` : `echo '{"jsonrpc":"2.0","id":2,"result":{}}'`}
 `;
 
-function setup(fail = false, waitingOn: string | null = null) {
+function setup(fail = false) {
   const home = mkdtempSync(join(tmpdir(), "qt-codex-thread-"));
   homes.push(home);
   writeFileSync(join(home, "codex"), fakeCodex(fail), { mode: 0o700 });
@@ -54,7 +54,7 @@ function setup(fail = false, waitingOn: string | null = null) {
       config: { ...AGENT_CONFIG.codex, cli_path: join(home, "codex"), platform: "linux" },
     },
     project: { id: "test", repo: "example/test", config: PROJECT_CONFIG },
-    task: { data: waitingOn ? { waiting_on: waitingOn } : {} },
+    task: { data: {} },
   } as unknown as LeaseWithContext;
   const calls = () =>
     readFileSync(join(home, "calls"), "utf8")
@@ -95,10 +95,7 @@ it("終わった会話を App Server でアーカイブし、再利用の前に�
   ]);
 });
 
-it("人が使うタスクの会話は残し、アーカイブの失敗は理由を付けて返す", async () => {
-  const kept = setup(false, "human");
-  writeFileSync(join(kept.home, "session_id"), "019a-thread-01");
-  await expect(archiveCodexThread(kept.caps, kept.lease)).resolves.toContain("残しました");
+it("アーカイブの失敗は理由を付けて返す", async () => {
   const failing = setup(true);
   writeFileSync(join(failing.home, "session_id"), "019a-thread-01");
   mkdirSync(join(failing.home, ".codex/sessions"), { recursive: true });

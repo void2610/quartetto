@@ -15,7 +15,7 @@
 - 地と面: `--bg` `--card` `--surface` `--sel` `--surface-strong` `--tinted`
 - 文字: `--text` `--muted` `--faint`、面に載る文字 `--on-accent`
 - 線: `--line` `--line-2` `--line-3`
-- 強調: `--accent` `--accent-text` `--accent-dark-text` `--blue-bg`
+- 強調: `--accent` `--accent-text` `--blue-bg`
 - 状態: `--green` / `--green-bg`、`--amber` / `--amber-bg` / `--amber-label`、
   `--red` / `--red-bg` / `--red-strong`、`--violet` / `--violet-bg`
 - エージェントのロゴ（リソースのアイコン。サービスの実物の色）: `--claude` / `--claude-bg`（Claude・Claude API）、
@@ -26,7 +26,6 @@
 - 特殊: `--glass`（メニューの半透明の地）、`--scrim` / `--scrim-soft`（暗幕）、
   `--tint-hover`（hover の薄い塗り）、`--sk` / `--sk-2`（スケルトン）、
   `--code-bg`、`--table-head`、`--grabber`（シートの掴みの棒）、
-  `--accent-soft-line`、`--radio-line`、`--decided-divider`（決めた判断の区切り）、
   `--pill-dark`（暗いピル型の知らせ）、`--logo-dot`（ロゴ右下の点。favicon と同値）
 - `-fixed`（`--accent-fixed` `--blue-bg-fixed` `--green-fixed`）は**ダークでも同値**の
   ブランド/状態色。プロジェクトの目印の色（`view.ts` の `PROJECT_COLORS`）も同じ組で、

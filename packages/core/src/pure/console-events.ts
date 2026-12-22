@@ -341,14 +341,7 @@ function workerStatusValue(event: ConsoleEventItem): string {
   return shownWorkerState(state, typeof report === "string" ? report : null);
 }
 
-const STATUS_ROW_STATES = new Set([
-  "review",
-  "waiting",
-  "deploy_waiting",
-  "done",
-  "cancelled",
-  "interrupted",
-]);
+const STATUS_ROW_STATES = new Set(["review", "deploy_waiting", "done", "cancelled", "interrupted"]);
 
 /**
  * タスクの経過 (新しい順) のいちばん上を全体の状態に揃える。状態の変化の出来事が無い (古いタスク)、

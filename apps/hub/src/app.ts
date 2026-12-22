@@ -155,7 +155,7 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
         throw new ApiError("forbidden", "この用途またはホストの鍵では使えません");
       c.set("principal", key);
       // 権限の広い呼び出しの冪等キーから応答を取り出させない。
-      if (key.role !== "hub" && path !== "/v1/agenda") return next();
+      if (key.role !== "hub") return next();
     }
     const principal =
       c.get("principal") ?? (await authenticate(auth, c.env, d1MuseKeyLookup(c.env.DB)));

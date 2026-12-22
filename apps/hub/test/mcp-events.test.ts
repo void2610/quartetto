@@ -574,50 +574,6 @@ it("the Worker schedules callback work after a real task transition, not an unre
   }
 });
 
-it("also immediately delivers an authoritative human completion through Console RPC", async () => {
-  const mock = transport();
-  const subscription = subscribe("task.completed");
-  await rpc("events/subscribe", subscription, mock.fetch);
-  const { body: task } = await call("tasks", {
-    project_id: "quartetto",
-    title: "human completion",
-    data: {
-      waiting_on: "human",
-      summary: "要約",
-      human_action: "実機で音を聞いてください",
-      why_human: "実機の音は人が耳で聞くしかない",
-      human_where: "browser",
-    },
-  });
-  const waiting: Promise<unknown>[] = [];
-  const service = createConsoleService(env.DB, {
-    scheduleTaskEvent: createTaskEventScheduler(env, {
-      waitUntil(promise) {
-        waiting.push(promise);
-      },
-    }),
-  });
-  vi.stubGlobal("fetch", mock.fetch);
-  try {
-    await service.completeHumanTask(task.id, task.updated_at);
-    expect(waiting).toHaveLength(1);
-    await Promise.all(waiting);
-    expect(mock.bodies).toEqual([
-      expect.objectContaining({
-        name: "task.completed",
-        data: { project_id: "quartetto", task_id: task.id },
-      }),
-    ]);
-  } finally {
-    vi.unstubAllGlobals();
-    await rpc(
-      "events/unsubscribe",
-      { ...subscription, delivery: { mode: "webhook", url }, cursor: undefined },
-      mock.fetch,
-    );
-  }
-});
-
 it("rotates verified signing keys with limited overlap and accepts without consuming the callback body", async () => {
   const nextKey = Buffer.alloc(32, 8).toString("base64");
   const create = subscribe("task.completed");

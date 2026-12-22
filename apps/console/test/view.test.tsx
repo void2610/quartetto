@@ -27,26 +27,11 @@ const now = new Date("2026-11-29T03:00:00.000Z");
 
 const snapshot: ConsoleSnapshot = {
   summary: {
-    tasks_by_status: { waiting: 1, in_progress: 1 },
+    tasks_by_status: { open: 1, in_progress: 1 },
     active_leases: [],
     pools: [],
     prs_needing_attention: [],
-    agenda: { open_questions: 1, due: [] },
   },
-  agenda: [
-    {
-      id: "agd_0123456789abcdef",
-      kind: "question_to_human",
-      content: "進めてよいですか",
-      ref: null,
-      due_at: null,
-      status: "open",
-      options: ["はい", "いいえ"],
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
-      resolved_at: null,
-    },
-  ],
   tasks: [
     {
       id: "tsk_0123456789abcdef",
@@ -63,10 +48,10 @@ const snapshot: ConsoleSnapshot = {
       id: "tsk_fedcba9876543210",
       project_id: "demo",
       parent_id: null,
-      title: "判断待ちの作業",
-      status: "waiting",
+      title: "これからの作業",
+      status: "open",
       notes: "",
-      data: { waiting_on: "human" },
+      data: {},
       created_at: now.toISOString(),
       updated_at: now.toISOString(),
     },
@@ -174,10 +159,18 @@ const snapshot: ConsoleSnapshot = {
   ],
 };
 
+/** 担当が返事を待っている状態 */
+const askingSnapshot: ConsoleSnapshot = {
+  ...snapshot,
+  leases: snapshot.leases.map((lease) => ({
+    ...lease,
+    asking: { kind: "input" as const, text: "進めてよいですか" },
+  })),
+};
+
 // リソース画面 の値。台の名前は mac-a・mac-b・win-a とクラウド
 const resourcesSnapshot: ConsoleSnapshot = {
   ...snapshot,
-  agenda: [],
   tasks: [
     {
       id: "tsk_res1",
@@ -431,10 +424,8 @@ describe("画面の描画 (CN-11, CN-24)", () => {
   });
   it("view model の数が帯と一致する", () => {
     const vm = buildViewModel(snapshot, now);
-    // CN-19: 稼働中は active な lease の数 (1)。マージ可の PR は数えない
-    expect(vm.counts).toEqual({ waiting: 2, running: 1 });
-    expect(vm.questions).toHaveLength(1);
-    expect(vm.waitingTasks).toHaveLength(1);
+    // CN-19: 稼働中は active な lease の数 (1)。マージ可の PR は要対応に数えない
+    expect(vm.counts).toEqual({ waiting: 0, running: 1 });
   });
   it("PR の URL は ref から作る", () => {
     expect(prUrl("sample-team/demo#12")).toBe("https://github.com/sample-team/demo/pull/12");
@@ -468,7 +459,7 @@ describe("FIX-42 / CN-24: 一覧と詳細", () => {
     expect(header?.querySelector(".mh-name")?.textContent).toBe("稼働状況");
   });
   it("サイドバーが 稼働状況・プロジェクト・リソースの3つで、件数は数字だけで0は出ない", () => {
-    const { container } = render(<AppView snapshot={snapshot} now={now} />);
+    const { container } = render(<AppView snapshot={askingSnapshot} now={now} />);
     const sidebar = container.querySelector("[data-sidebar]");
     expect(sidebar?.querySelector('[data-nav="overview"]')).not.toBeNull();
     expect(sidebar?.querySelector('[href="#/"]')).not.toBeNull();
@@ -484,7 +475,7 @@ describe("FIX-42 / CN-24: 一覧と詳細", () => {
     const none = sidebar?.querySelector('[href="#/projects/none"]');
     expect(none?.textContent?.trim()).toBe("未分類");
     const overviewItem = sidebar?.querySelector('[data-nav="overview"]');
-    expect(overviewItem?.querySelector(".count-badge")?.textContent?.trim()).toBe("2");
+    expect(overviewItem?.querySelector(".count-badge")?.textContent?.trim()).toBe("1");
     expect(sidebar?.querySelector(".badge")).toBeNull();
   });
   it("# で開くものが決まり、中央は選んだもの1つだけを見せる", () => {
@@ -499,9 +490,8 @@ describe("FIX-42 / CN-24: 一覧と詳細", () => {
   it("状態の値が日本語の名前で出る (CN-20)", () => {
     const page = html(snapshot, { route: "#/projects/demo" });
     expect(page).toContain("進行中");
-    expect(page).toContain("待ち");
+    expect(page).toContain("未着手");
     expect(page).not.toContain("in_progress");
-    expect(page).not.toContain("(waiting)");
   });
   it("「最近」は出来事の種類でなく人間の文とエージェント・プロジェクトで出る", () => {
     const task = snapshot.tasks[0] as ConsoleSnapshot["tasks"][number];
@@ -565,68 +555,10 @@ describe("FIX-42 / CN-24: 一覧と詳細", () => {
   });
 
   it("重ねて開くパネルは Sheet で出る (CN-09, CN-24)", () => {
-    render(<AppView snapshot={snapshot} now={now} panelOpen />);
-    // 右のパネル (aside) と Sheet の両方に判断待ちが出る
+    render(<AppView snapshot={askingSnapshot} now={now} panelOpen />);
+    // 右のパネル (aside) と Sheet の両方に返事待ちが出る
     expect(screen.getAllByText("進めてよいですか").length).toBeGreaterThanOrEqual(2);
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-  it("判断待ちのタスクに、してほしいことが出て notes は畳まれ、「全文を見る」で開閉できる (CN-21, FIX-50)", () => {
-    const withNotes: ConsoleSnapshot = {
-      ...snapshot,
-      tasks: snapshot.tasks.map((t) =>
-        t.id === "tsk_fedcba9876543210"
-          ? {
-              ...t,
-              notes: "判断材料の1行目\n判断材料の2行目",
-              data: { waiting_on: "human", summary: "進めてよいか決めてください" },
-            }
-          : t,
-      ),
-    };
-    const { container } = renderPanel(withNotes);
-    const panelEl = container;
-    const panel = panelEl.innerHTML;
-    expect(panel).toContain("あなたにしてほしいこと");
-    expect(panel).toContain("進めてよいか決めてください");
-    // notes の全文は最初は畳まれている
-    expect(panel).not.toContain("判断材料の1行目");
-    expect(panel).toContain("全文を見る");
-    const showButton = container.querySelector(
-      '[data-show-notes="tsk_fedcba9876543210"]',
-    ) as HTMLElement;
-    fireEvent.click(showButton);
-    expect(panelEl.textContent).toContain("判断材料の1行目");
-    expect(panelEl.textContent).toContain("判断材料の2行目");
-    expect(showButton.textContent).toContain("閉じる");
-    fireEvent.click(showButton);
-    expect(panelEl.textContent).not.toContain("判断材料の1行目");
-    expect(showButton.textContent).toContain("全文を見る");
-  });
-  it("判断待ちのタスクは題名と、人間にしてほしいこと (human_action) の面を出す", () => {
-    const withAction: ConsoleSnapshot = {
-      ...snapshot,
-      // 判断 (agenda) があるとカードの2行目は先頭の問いになるので外す
-      agenda: [],
-      tasks: snapshot.tasks.map((t) =>
-        t.id === "tsk_fedcba9876543210"
-          ? {
-              ...t,
-              title: "PlayMode の失敗を直す",
-              data: {
-                waiting_on: "human",
-                summary: "直し終えた。実機の確認だけ残る",
-                human_action: "実機で起動して音が出るか確かめてください",
-              },
-            }
-          : t,
-      ),
-    };
-    const { container } = renderPanel(withAction);
-    const item = container.querySelector("[data-panel] [data-waiting-task]") as HTMLElement;
-    expect(item.querySelector(".panel-item-title")?.textContent).toBe("PlayMode の失敗を直す");
-    expect(item.querySelector(".panel-ask-text")?.textContent).toBe(
-      "実機で起動して音が出るか確かめてください",
-    );
   });
   it("右のパネルの「稼働中」タブに active な lease が動きの有無によらず出る (CN-24)", () => {
     const lease = snapshot.leases[0] as ConsoleSnapshot["leases"][number];
@@ -1294,8 +1226,8 @@ describe("検索のパレット", () => {
       />,
     );
     const input = screen.getByPlaceholderText("タスク・プロジェクト・エージェントを探す");
-    fireEvent.change(input, { target: { value: "判断" } });
-    await screen.findAllByText("判断待ちの作業");
+    fireEvent.change(input, { target: { value: "これから" } });
+    await screen.findAllByText("これからの作業");
     expect(document.querySelector("[cmdk-list]")?.textContent).not.toContain("シナリオの直し");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(window.location.hash).toBe("#/tasks/tsk_fedcba9876543210");
@@ -2941,80 +2873,6 @@ describe("Worker のいまの作業と最後の動き", () => {
   });
 });
 
-describe("稼働状況からの判断", () => {
-  const makeQuestions = (n: number) =>
-    Array.from({ length: n }, (_, i) => ({
-      id: `agd_q${String(i + 1).padStart(2, "0")}`,
-      kind: "question_to_human",
-      content: `質問 ${i + 1}`,
-      ref: null,
-      due_at: null,
-      status: "open",
-      options: ["はい", "いいえ"],
-      created_at: new Date(now.getTime() + i * 1000).toISOString(),
-      updated_at: new Date(now.getTime() + i * 1000).toISOString(),
-      resolved_at: null,
-    }));
-  const snapWith = (n: number): ConsoleSnapshot => ({
-    ...snapshot,
-    agenda: makeQuestions(n) as never,
-    summary: {
-      ...snapshot.summary,
-      agenda: { open_questions: n, due: [] },
-    },
-  });
-  it("トップに2件、作業パネルには全件を表示し、選択した質問だけを版付きで回答する", async () => {
-    const snap = snapWith(15);
-    const answer = vi.fn(async () => {});
-    const view = render(<AppView snapshot={snap} now={now} panelOpen onAnswerQuestion={answer} />);
-    expect(view.container.querySelectorAll(".ov-attention .qt-question")).toHaveLength(2);
-    const cards = document.querySelectorAll(".panel-sheet .qt-question");
-    expect(cards).toHaveLength(15);
-    await act(async () => fireEvent.click(cards[4]?.querySelector("button") as HTMLElement));
-    expect(answer).toHaveBeenCalledWith(snap.agenda[4]?.id, snap.agenda[4]?.updated_at, "はい");
-    expect(answer).toHaveBeenCalledTimes(1);
-  });
-
-  it("送信中の再操作を止め、エラー後にもう一度回答できる", async () => {
-    let reject!: (reason: Error) => void;
-    const answer = vi.fn(
-      () =>
-        new Promise<void>((_, r) => {
-          reject = r;
-        }),
-    );
-    const { container } = render(
-      <AppView snapshot={snapWith(1)} now={now} onAnswerQuestion={answer} />,
-    );
-    const button = container.querySelector<HTMLButtonElement>(".qt-choices button");
-    if (!button) throw new Error("選択肢がありません");
-    fireEvent.click(button);
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-    expect(answer).toHaveBeenCalledTimes(1);
-    await act(async () => reject(new Error("更新済みです")));
-    expect(container.querySelector("[role=alert]")?.textContent).toContain("更新済みです");
-    expect(button.disabled).toBe(false);
-  });
-
-  it("回答済みの質問は履歴から現在の版で取り消せる", async () => {
-    const snap = snapWith(1);
-    snap.decided_agenda = snap.agenda.map((item) => ({
-      ...item,
-      status: "done",
-      resolution: { answer: "はい" },
-      resolved_at: item.updated_at,
-    }));
-    snap.agenda = [];
-    const answer = vi.fn(async () => {});
-    render(<AppView snapshot={snap} now={now} panelOpen onAnswerQuestion={answer} />);
-    await act(async () =>
-      fireEvent.click(document.querySelector(".qt-question-answered button") as HTMLElement),
-    );
-    expect(answer).toHaveBeenCalledWith("agd_q01", snap.decided_agenda[0]?.updated_at, null);
-  });
-});
-
 describe("プロジェクトの並び替え (FIX-66)", () => {
   const proj = (id: string, sort_order: number) => ({
     id,
@@ -4125,136 +3983,5 @@ describe("成果物", () => {
     expect(items[0]?.querySelector(".art-meta .proj-swatch")).toBeNull();
     expect(items[1]?.querySelector(".art-meta .proj-mark-emoji")).toBeNull();
     expect(items[1]?.querySelector(".art-meta .proj-swatch")).not.toBeNull();
-  });
-});
-
-describe("確認事項の画面", () => {
-  const item = (over: Record<string, unknown>) => ({
-    id: "agd_x",
-    kind: "followup",
-    content: "フォローアップの本文",
-    ref: null,
-    due_at: null,
-    status: "open",
-    created_at: new Date(now.getTime() - 20 * 60_000).toISOString(),
-    updated_at: now.toISOString(),
-    resolved_at: null,
-    ref_title: null,
-    ...over,
-  });
-  it("左の一覧の「確認事項」から開き、区切り・チップ・関わるものを出す。行を押すと開閉する", async () => {
-    const onLoad = vi.fn(async (q: { status: string; cursor?: string | null }) => ({
-      items:
-        q.status === "done"
-          ? [
-              item({
-                id: "agd_done1",
-                kind: "waiting_on",
-                content: "完了した確認事項",
-                status: "done",
-                resolved_at: new Date(now.getTime() - 60 * 60_000).toISOString(),
-              }),
-            ]
-          : q.cursor
-            ? [item({ id: "agd_more", content: "続きの確認事項" })]
-            : [
-                item({
-                  id: "agd_over",
-                  content: "期限超過確認事項",
-                  ref: "tsk_0123456789abcdef",
-                  ref_title: "シナリオの直し",
-                  due_at: new Date(now.getTime() - 36 * 60 * 60_000).toISOString(),
-                  created_at: new Date(now.getTime() - 2 * 24 * 60 * 60_000).toISOString(),
-                }),
-                item({
-                  id: "agd_soon",
-                  content: "期限が近い確認事項",
-                  due_at: new Date(now.getTime() + 12 * 60 * 60_000).toISOString(),
-                }),
-                item({
-                  id: "agd_rule",
-                  kind: "rule_candidate",
-                  content: "直して（要約: 要約の文）",
-                }),
-              ],
-      next_cursor: q.status === "open" && !q.cursor ? "cursor-1" : null,
-    }));
-    const withCount: ConsoleSnapshot = { ...snapshot, agenda_open_count: 7 };
-    const { container, findByText } = render(
-      <AppView snapshot={withCount} now={now} route="#/agenda" onLoadAgenda={onLoad} />,
-    );
-    const nav = container.querySelector('[data-nav="agenda"]');
-    expect(nav?.classList.contains("is-active")).toBe(true);
-    expect(nav?.textContent).toContain("確認事項");
-    expect(nav?.textContent).toContain("7");
-    expect(container.querySelector(".center-header")).toBeNull();
-    expect(container.querySelector(".mobile-header [data-panel-toggle]")).toBeNull();
-    await findByText("期限超過確認事項");
-    expect(onLoad).toHaveBeenCalledWith({ status: "open" });
-    expect(
-      [...container.querySelectorAll(".agenda-group-label")].map((g) => g.textContent),
-    ).toEqual(["期限超過", "期限あり", "期限なし"]);
-    expect([...container.querySelectorAll("[data-agenda-tab]")].map((t) => t.textContent)).toEqual([
-      "未完了 7",
-      "完了",
-    ]);
-    const rows = [...container.querySelectorAll<HTMLElement>("[data-agenda-item]")];
-    // 期限のチップは日本時間で、過ぎたものは赤・24時間を切るものは琥珀
-    expect(rows[0]?.querySelector(".agenda-chip")?.textContent).toContain("1日超過");
-    expect(rows[0]?.querySelector(".agenda-chip")?.classList.contains("chip-red")).toBe(true);
-    expect(rows[0]?.querySelector(".agenda-meta-desktop a")?.getAttribute("href")).toBe(
-      "#/tasks/tsk_0123456789abcdef",
-    );
-    expect(rows[0]?.querySelector(".agenda-meta-desktop a")?.textContent).toBe("シナリオの直し");
-    expect(rows[0]?.querySelector(".agenda-time")?.textContent).toBe("2日前");
-    expect(rows[1]?.querySelector(".agenda-chip")?.textContent).toContain("あと12時間");
-    expect(rows[1]?.querySelector(".agenda-chip")?.classList.contains("chip-amber")).toBe(true);
-    expect(rows[2]?.querySelector(".agenda-body")?.textContent).toBe("直して（要約: 要約の文）");
-    expect(rows[2]?.querySelector(".agenda-meta-desktop")?.textContent).toContain("ルール候補");
-    // 行を押すと全文が開き、もう一度押すと閉じる
-    fireEvent.click(rows[2] as HTMLElement);
-    expect(rows[2]?.classList.contains("is-open")).toBe(true);
-    expect(rows[2]?.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(rows[2] as HTMLElement);
-    expect(rows[2]?.classList.contains("is-open")).toBe(false);
-    // 続きは cursor で引く
-    fireEvent.click(container.querySelector("[data-agenda-more]") as HTMLElement);
-    await findByText("続きの確認事項");
-    expect(onLoad).toHaveBeenLastCalledWith({ status: "open", cursor: "cursor-1" });
-    expect(container.querySelector("[data-agenda-more]")).toBeNull();
-    // 「完了」は区切らず、チップを出さず、閉じた時刻を出す
-    fireEvent.click(container.querySelector('[data-agenda-tab="done"]') as HTMLElement);
-    await findByText("完了した確認事項");
-    expect(onLoad).toHaveBeenLastCalledWith({ status: "done" });
-    expect(container.querySelector(".agenda-group-label")).toBeNull();
-    const doneRow = container.querySelector("[data-agenda-item]");
-    expect(doneRow?.querySelector(".agenda-chip")).toBeNull();
-    expect(doneRow?.querySelector(".agenda-time")?.textContent).toBe("1時間前");
-    expect(doneRow?.querySelector(".agenda-meta-desktop")?.textContent).toContain("結果待ち");
-  });
-  it("空と読み込みの失敗を出す。0件なら左の一覧に数を出さない", async () => {
-    const empty = render(
-      <AppView
-        snapshot={{ ...snapshot, agenda_open_count: 0 }}
-        now={now}
-        route="#/agenda"
-        onLoadAgenda={async () => ({ items: [], next_cursor: null })}
-      />,
-    );
-    await empty.findByText("未完了の確認事項はありません");
-    expect(empty.container.querySelector('[data-nav="agenda"]')?.textContent).not.toContain("0");
-    fireEvent.click(empty.container.querySelector('[data-agenda-tab="done"]') as HTMLElement);
-    await empty.findByText("過去 7 日間に完了した確認事項はありません");
-    const failed = render(
-      <AppView
-        snapshot={snapshot}
-        now={now}
-        route="#/agenda"
-        onLoadAgenda={async () => {
-          throw new Error("HTTP 500");
-        }}
-      />,
-    );
-    await failed.findByText("読み込めませんでした（HTTP 500）");
   });
 });

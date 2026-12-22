@@ -1,7 +1,6 @@
 // タスクの行を書く道はここ1つに寄せる。作成・更新・状態の再計算・data の書き換えは
 // すべて writeTask を通り、行が変わったら ConsoleInbox へ1回だけ知らせる。
-// 開いたままの Console はこの知らせで読み直すので、知らせが無いと新しい「あなた待ち」が
-// 返事や様子の更新まで出てこない。知らせの中身の形は今までどおり (notify だけ)。
+// 開いたままの Console はこの知らせで読み直す。知らせの中身の形は今までどおり (notify だけ)。
 import { consoleInboxClient } from "./console-inbox.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
@@ -43,13 +42,6 @@ export type TaskRowWrite =
       expectedUpdatedAt: string;
       updatedAt: string;
       together: D1PreparedStatement;
-    }
-  | {
-      kind: "complete-human";
-      id: string;
-      expectedUpdatedAt: string;
-      updatedAt: string;
-      artifactId: string;
     }
   | { kind: "reopen-interrupted"; id: string; expectedUpdatedAt: string; updatedAt: string }
   | { kind: "status"; id: string; status: string; updatedAt: string }
@@ -132,8 +124,7 @@ export async function writeTask<T>(
             WHERE id=? AND status='interrupted' AND updated_at=?
               AND EXISTS(SELECT 1 FROM projects p WHERE p.id=tasks.project_id AND p.status='active')
               AND NOT EXISTS(SELECT 1 FROM leases l WHERE l.task_id=tasks.id AND l.status='active')
-              AND NOT EXISTS(SELECT 1 FROM worker_starts s WHERE s.task_id=tasks.id AND s.status IN ('queued','starting','running','held'))
-              AND NOT EXISTS(SELECT 1 FROM agenda WHERE ref=tasks.id AND kind='question_to_human' AND status='open')`).bind(
+              AND NOT EXISTS(SELECT 1 FROM worker_starts s WHERE s.task_id=tasks.id AND s.status IN ('queued','starting','running','held'))`).bind(
             marker,
             updatedAt,
             id,
@@ -158,52 +149,6 @@ export async function writeTask<T>(
           throw new ApiError(
             "stale_base",
             "中断中のタスクを再開できませんでした。最新の状態をご確認ください。",
-          );
-        break;
-      }
-      case "complete-human": {
-        // Capture exactly one human confirmation. The artifact points at the
-        // task's own event. A stale view cannot write any part of this batch.
-        const { id, artifactId, expectedUpdatedAt, updatedAt } = write;
-        const [record] = await env.DB.batch([
-          env.DB.prepare(`INSERT INTO events(task_id,type,payload,created_at)
-            SELECT id,'task.human_answered',json_object('confirmation',?),? FROM tasks
-            WHERE id=? AND status='waiting' AND updated_at=?
-              AND json_extract(data,'$.waiting_on')='human'
-              AND (length(trim(json_extract(data,'$.human_action')))>0 OR length(trim(json_extract(data,'$.why_human')))>0)
-              AND NOT EXISTS(SELECT 1 FROM leases WHERE task_id=tasks.id AND status='active')
-              AND NOT EXISTS(SELECT 1 FROM worker_starts WHERE task_id=tasks.id AND status IN ('queued','starting','running','held'))
-              AND NOT EXISTS(SELECT 1 FROM agenda WHERE ref=tasks.id AND kind='question_to_human' AND status='open')`).bind(
-            artifactId,
-            updatedAt,
-            id,
-            expectedUpdatedAt,
-          ),
-          env.DB.prepare(`INSERT INTO artifacts(id,task_id,kind,ref,data,created_at,updated_at)
-            SELECT ?,task_id,'human_done','evt_'||seq,'{}',?,? FROM events
-            WHERE task_id=? AND type='task.human_answered' AND json_extract(payload,'$.confirmation')=?`).bind(
-            artifactId,
-            updatedAt,
-            updatedAt,
-            id,
-            artifactId,
-          ),
-          env.DB.prepare(`INSERT INTO events(task_id,type,payload,created_at)
-            SELECT task_id,'artifact',json_object('kind',kind,'ref',ref),? FROM artifacts WHERE id=?`).bind(
-            updatedAt,
-            artifactId,
-          ),
-          env.DB.prepare(`UPDATE tasks SET data=json_remove(data,'$.waiting_on'),updated_at=?
-            WHERE id=? AND EXISTS(SELECT 1 FROM artifacts WHERE id=? AND task_id=tasks.id)`).bind(
-            updatedAt,
-            id,
-            artifactId,
-          ),
-        ]);
-        if (record?.meta.changes !== 1)
-          throw new ApiError(
-            "stale_base",
-            "作業内容が更新されたか、人の確認だけで完了できないタスクです。一覧を更新してください。",
           );
         break;
       }
