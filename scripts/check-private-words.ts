@@ -31,10 +31,25 @@ for (const [, file, number, content] of result.stdout.matchAll(/([^\0]+)\0(\d+)\
     lines.push(`${display}:${number}`);
   }
 }
+// 送る前のコミットは、作者欄と本文も公開される。origin/main が無い浅いクローンでは先頭だけを見る
+const range =
+  spawnSync("git", ["rev-parse", "-q", "--verify", "origin/main"]).status === 0
+    ? ["HEAD", "--not", "origin/main"]
+    : ["-1", "HEAD"];
+const log = spawnSync("git", ["log", "--format=%h%x00%an%n%ae%n%cn%n%ce%n%B%x00", ...range], {
+  encoding: "utf8",
+  maxBuffer: 64 * 1024 * 1024,
+});
+if (log.error || log.status !== 0) {
+  console.error("check:private: コミットの検査に失敗しました");
+  process.exit(1);
+}
+for (const [, id, text] of log.stdout.matchAll(/([0-9a-f]+)\0([^\0]*)\0/g))
+  if (text && containsPrivateWord(text)) lines.push(`コミット ${id} の作者欄か本文`);
 if (lines.length > 0) {
   // 語そのものは出さず、場所だけを出す (CI のログも public)
   for (const line of lines) console.error(line);
-  console.error(`check:private: 個人に関わる語が ${lines.length} 行に残っている`);
+  console.error(`check:private: 個人に関わる語が ${lines.length} か所に残っている`);
   process.exit(1);
 }
 console.log(`check:private: ${words.length} 語とも見つからない`);

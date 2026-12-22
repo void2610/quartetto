@@ -123,7 +123,7 @@ pnpm verify
 
 `pnpm verify` は型検査、静的解析、テスト、生成物の照合を行います。`QT_PRIVATE_WORDS` または `~/.config/quartetto/private-words` があれば、指定した語も検査します。
 
-[ソースの構成](docs/README.md#ソースの構成) · [公開前の検査](docs/design/release.md) · [運用手順](docs/operations.md)
+[開発に参加する](CONTRIBUTING.md) · [脆弱性の報告](SECURITY.md) · [ソースの構成](docs/README.md#ソースの構成) · [公開前の検査](docs/design/release.md) · [運用手順](docs/operations.md)
 
 ## ライセンス
 

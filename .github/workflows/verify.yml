@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "verify/**"
+  pull_request:
 
 concurrency:
   group: verify-${{ github.ref }}
@@ -23,6 +24,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          # check-private が、送るコミットの作者欄と本文を見る
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:

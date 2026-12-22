@@ -206,7 +206,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(workDirShell(allowed)).toBe("$HOME/Documents/GitHub/demo");
     const sent = seen[0]?.[4] ?? "";
     expect(sent).toContain("次の範囲で許可されている：mac-a・mac-b に入って Unity を使う");
-    expect(sent).toContain("Tailscale の ssh を使わず、qt-muse-ssh で入る");
+    expect(sent).toContain("ほかの経路の ssh を使わず、qt-muse-ssh で入る");
     expect(sent).toContain(
       'curl -fsSL -H "Authorization: Bearer $QT_MUSE_KEY" https://another.example/v1/muse/tool -o ~/qt-muse-ssh.cjs',
     );

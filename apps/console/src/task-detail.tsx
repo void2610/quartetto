@@ -21,7 +21,7 @@ import { useTaskInstructions } from "./task-instructions.js";
 import { TaskOwners, taskOwners } from "./task-owners.js";
 import { StatusChipLg } from "./task-status.js";
 import { ArtifactRow, TimelineList, taskTimeline } from "./timeline.js";
-import { formatHm, formatJst, projectDisplayName, relativeText, titleNumber } from "./view.js";
+import { formatDateTime, formatHm, projectDisplayName, relativeText, titleNumber } from "./view.js";
 import { WorkloadHistory } from "./workload.js";
 
 /** タスク詳細の読み込み中の形 */
@@ -111,14 +111,13 @@ export function TaskDetailView({
     taskTimeline(filterConsoleEvents(detail.events), instructions.history, owners),
   );
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
-  const jstDay = (iso: string) =>
+  const dayOf = (iso: string) =>
     new Intl.DateTimeFormat("ja-JP", {
-      timeZone: "Asia/Tokyo",
       year: "numeric",
       month: "numeric",
       day: "numeric",
     }).format(new Date(iso));
-  const sameDay = jstDay(task.created_at) === jstDay(now.toISOString());
+  const sameDay = dayOf(task.created_at) === dayOf(now.toISOString());
   return (
     <div className="page-wrap">
       <div className="page-inner">
@@ -174,7 +173,7 @@ export function TaskDetailView({
               {number ? <span className="mono-chip">{number}</span> : null}
               <span className="head-meta">
                 更新 {relativeText(task.updated_at, now)} · 作成{" "}
-                {sameDay ? `今日 ${formatHm(task.created_at)}` : formatJst(task.created_at)}
+                {sameDay ? `今日 ${formatHm(task.created_at)}` : formatDateTime(task.created_at)}
               </span>
             </div>
             <p className="task-now" data-task-now={task.id}>

@@ -8,7 +8,7 @@ import * as React from "react";
 import { copyWithToast } from "./context-menu.js";
 import { ResourceDisclosure } from "./resource-parts.js";
 import { apiFetch } from "./session.js";
-import { formatJst } from "./view.js";
+import { formatDateTime } from "./view.js";
 
 const purposes: Record<ConnectionRole, string> = {
   runner: "Worker の実行",
@@ -29,7 +29,7 @@ function DeviceKey({ item, now }: { item: ConnectionKeyInfo; now: Date }) {
         <span className="rd-key-meta">
           <span>{purpose}</span>
           <time dateTime={date}>
-            {label} {formatJst(date)}
+            {label} {formatDateTime(date)}
           </time>
         </span>
       </div>

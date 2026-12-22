@@ -17,7 +17,6 @@ const waits: Record<string, string> = {
 
 const when = (iso: string) =>
   new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
     month: "numeric",
     day: "numeric",
     hour: "numeric",

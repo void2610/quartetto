@@ -173,7 +173,7 @@ const resourcesSnapshot: ConsoleSnapshot = {
       id: "tsk_res1",
       project_id: "ue5",
       parent_id: null,
-      title: "SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      title: "SkyRacer：旋回中の機体の傾きを、自然に見える範囲に直す",
       status: "in_progress",
       notes: "",
       data: {},
@@ -184,7 +184,7 @@ const resourcesSnapshot: ConsoleSnapshot = {
       id: "tsk_res2",
       project_id: "ue5",
       parent_id: null,
-      title: "SkyRacer：発砲まわり（銃の揺れ・カメラの揺れ・マズルフラッシュ・ほかの演出）",
+      title: "SkyRacer：加速の演出（機体の揺れ・カメラの揺れ・排気の光・ほかの演出）",
       status: "in_progress",
       notes: "",
       data: {},
@@ -724,7 +724,7 @@ describe("FIX-42 / CN-24: 一覧と詳細", () => {
     expect(host("mac-b")?.textContent).toContain("macOS · Unity · Xcode · Unreal");
     expect(host("mac-b")?.textContent).toContain("1 / 2");
     expect(host("mac-b")?.textContent).toContain(
-      "SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      "SkyRacer：旋回中の機体の傾きを、自然に見える範囲に直す",
     );
     expect(host("mac-b")?.textContent).toContain("Muse · UE5 · 55分前から");
     expect(host("mac-b")?.textContent).toContain("実装中 · 最終更新 6分前");
@@ -1415,7 +1415,7 @@ describe("エージェントとホストの詳細", () => {
       "mac-b",
       "worker.status",
       { state: "working" },
-      "SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      "SkyRacer：旋回中の機体の傾きを、自然に見える範囲に直す",
       6,
     ),
     event(
@@ -1424,7 +1424,7 @@ describe("エージェントとホストの詳細", () => {
       "mac-b",
       "lease.acquired",
       {},
-      "SkyRacer：左腕の手首から上（前腕）のねじれを、現実にありうる範囲に直す",
+      "SkyRacer：旋回中の機体の傾きを、自然に見える範囲に直す",
       55,
     ),
     event(96, "claude-api", "cloud", "worker.status", { state: "finished" }, "終わった作業", 20),
@@ -1851,7 +1851,7 @@ describe("エージェントとホストの詳細", () => {
     const rows = [...(fit?.querySelectorAll(".rd-row-unfit") ?? [])].map((el) => el.textContent);
     expect(rows[0]).toContain("Claude API");
     const work = section(container, "作業中");
-    expect((work?.textContent ?? "").indexOf("SkyRacer：左腕")).toBeLessThan(
+    expect((work?.textContent ?? "").indexOf("SkyRacer：旋回")).toBeLessThan(
       (work?.textContent ?? "").indexOf("Console："),
     );
   });

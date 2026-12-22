@@ -14,7 +14,7 @@ import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-revi
 
 export {
   escapeHtml,
-  formatJst,
+  formatDateTime,
   formatHm,
   elapsedText,
   prUrl,

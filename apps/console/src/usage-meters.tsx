@@ -7,7 +7,7 @@ import {
   windowLevelOf,
 } from "@quartetto/core/pure/usage";
 import { poolStatus, poolStatusChip } from "./resource-status.js";
-import { formatHm, formatJst } from "./view.js";
+import { formatDateTime, formatHm } from "./view.js";
 
 export function PoolHeader({
   pool,
@@ -21,7 +21,7 @@ export function PoolHeader({
   const detail = paused && warning ? (failure ? `${warning}（${failure}）` : warning) : failure;
   const usage = pool.usage;
   const windows = usage?.windows ?? [];
-  const last = usage ? `最終取得 ${formatJst(usage.measured_at)}` : "取得履歴なし";
+  const last = usage ? `最終取得 ${formatDateTime(usage.measured_at)}` : "取得履歴なし";
   return (
     <>
       <div className="res-pool-head">
@@ -42,7 +42,7 @@ export function PoolHeader({
           {pauses.map(({ label, until }) => (
             <div key={label}>
               <span>{label}</span>
-              <time dateTime={until}>{formatJst(until)} まで</time>
+              <time dateTime={until}>{formatDateTime(until)} まで</time>
             </div>
           ))}
         </div>
@@ -73,13 +73,11 @@ function PoolUsageMeters({
     const when =
       t - now.getTime() < 24 * 60 * 60_000
         ? new Intl.DateTimeFormat("ja-JP", {
-            timeZone: "Asia/Tokyo",
             hour: "numeric",
             minute: "2-digit",
             hourCycle: "h23",
           }).format(new Date(t))
         : new Intl.DateTimeFormat("ja-JP", {
-            timeZone: "Asia/Tokyo",
             month: "numeric",
             day: "numeric",
           }).format(new Date(t));
@@ -125,10 +123,10 @@ export function AgentUsage({ pool, now }: { pool: ConsoleSnapshot["pools"][numbe
     : full
       ? {
           tone: "red",
-          text: `上限に到達${full.resets_at ? `。${formatJst(full.resets_at)} に戻る` : ""}`,
+          text: `上限に到達${full.resets_at ? `。${formatDateTime(full.resets_at)} に戻る` : ""}`,
         }
       : paused
-        ? { tone: "amber", text: `一時停止中。${formatJst(pauses[0]?.until ?? "")} まで` }
+        ? { tone: "amber", text: `一時停止中。${formatDateTime(pauses[0]?.until ?? "")} まで` }
         : null;
   return (
     <span className="ov-usage">

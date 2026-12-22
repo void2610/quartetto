@@ -84,7 +84,7 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
 export const PROGRESS_ARTIFACT_BRIEF = [
   "# 途中経過の見せ方",
   "人間は途中経過の画や動きを Console のタスクから見て方針を伝える。見た目や動きの結果（画面の画像・動画・コマの一覧）を撮るたびに、Artifact の道具で publish する。",
-  "- 元のファイルは ~/Documents/claude-artifacts/ の下に置く。動画は 15MB 以下に縮める。撮り直したら同じファイルのパスで publish し、同じ URL に版を重ねる。",
+  "- 元のファイルは、作業が終わっても消えない場所に置く。動画は 15MB 以下に縮める。撮り直したら同じファイルのパスで publish し、同じ URL に版を重ねる。",
   "- 良し悪しを決める前でも、壊れた画でも載せ、どこが壊れているかを添える。",
   '- URL は qt-report の artifacts に {"kind": "doc", "ref": "<URL>"} で書く（Quartetto がタスクの成果物に結ぶ）。Artifact の道具が無ければ、ファイルのパスを報告に書く。',
 ].join("\n");

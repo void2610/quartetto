@@ -6,9 +6,8 @@ export function escapeHtml(text: string): string {
     .replaceAll('"', "&quot;");
 }
 
-function jst(options: Intl.DateTimeFormatOptions) {
+function local(options: Intl.DateTimeFormatOptions) {
   const date = new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
     hour: "2-digit",
     minute: "2-digit",
     ...options,
@@ -19,10 +18,10 @@ function jst(options: Intl.DateTimeFormatOptions) {
   };
 }
 const monthDay = { month: "numeric", day: "numeric" } as const;
-/** 時刻は日本時間で表示する (CN-11) */
-export const formatJst = jst(monthDay);
-/** 時刻を hh:mm (日本時間) で表示する (CN-14, CN-15) */
-export const formatHm = jst({});
+/** 日付と時刻を、見る人の端末の時刻で表示する (CN-11) */
+export const formatDateTime = local(monthDay);
+/** 時刻を hh:mm で表示する (CN-14, CN-15) */
+export const formatHm = local({});
 
 /** 最後の更新からの経過時間 */
 export function elapsedText(updatedAt: string, now: Date): string {

@@ -1,5 +1,5 @@
 // 作業フォルダを共有できないときに lease 専用の複製を作り、終了時に片付ける。
-// Runner の ~/Documents/GitHub/quartetto のように、人間の Claude アプリや端末の `claude remote-control` が
+// 人間の Claude アプリや端末の `claude remote-control` が
 // 使っているフォルダでは、Worker の `claude remote-control --spawn session` が「already served」で断られる。
 // Remote Control の使用中と、別の作業の変更がある場合のどちらも prepared_workdir で渡す。
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";

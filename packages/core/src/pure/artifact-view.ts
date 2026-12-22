@@ -189,22 +189,18 @@ function placeOf(kind: string, ref: string, state: string | null | undefined): s
   return ref;
 }
 
-const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
-
-function jstDay(ms: number): { y: number; m: number; d: number; key: number } {
-  const t = new Date(ms + JST_OFFSET_MS);
-  const y = t.getUTCFullYear();
-  const m = t.getUTCMonth() + 1;
-  const d = t.getUTCDate();
-  return { y, m, d, key: Math.floor((ms + JST_OFFSET_MS) / 86_400_000) };
+/** 見る人の端末の時刻での日付 */
+function localDay(at: Date): { y: number; m: number; d: number; key: number } {
+  const [y, m, d] = [at.getFullYear(), at.getMonth() + 1, at.getDate()];
+  return { y, m, d, key: Date.UTC(y, m - 1, d) / 86_400_000 };
 }
 
-/** 一覧の日付の区切り (日本時間)。今日・昨日・M月D日、年が違えば YYYY年M月D日 */
+/** 一覧の日付の区切り。今日・昨日・M月D日、年が違えば YYYY年M月D日 */
 export function artifactDayLabel(iso: string, now: Date): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
-  const day = jstDay(ms);
-  const today = jstDay(now.getTime());
+  const day = localDay(new Date(ms));
+  const today = localDay(now);
   if (day.key === today.key) return "今日";
   if (day.key === today.key - 1) return "昨日";
   if (day.y !== today.y) return `${day.y}年${day.m}月${day.d}日`;
