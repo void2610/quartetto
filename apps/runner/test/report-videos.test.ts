@@ -1,14 +1,7 @@
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import type { Caps, HubFetch } from "../src/caps.js";
-import {
-  hostPathShell,
-  linkReportedVideos,
-  mediaMimeOf,
-  reportKeyOf,
-  uploadScript,
-  videoMimeOf,
-} from "../src/report-videos.js";
+import { linkReportedVideos, reportKeyOf, uploadScript } from "../src/report-videos.js";
 
 const ctx = {
   lease: {
@@ -37,18 +30,6 @@ function fakeCaps(stdout: string, exitCode = 0) {
 }
 
 describe("報告の録画を Hub に上げる", () => {
-  it("録画の形式とパスをエージェントのシェルの形にする", () => {
-    expect(videoMimeOf("/a/b.MP4")).toBe("video/mp4");
-    expect(videoMimeOf("/a/b.png")).toBeNull();
-    expect(mediaMimeOf("image", "/a/b.PNG")).toBe("image/png");
-    expect(mediaMimeOf("image", "C:\\P\\b.jpg")).toBe("image/jpeg");
-    expect(mediaMimeOf("image", "/a/b.webp")).toBe("image/webp");
-    expect(mediaMimeOf("image", "/a/b.mp4")).toBeNull();
-    expect(hostPathShell("C:\\Users\\x\\Saved\\a b.mp4")).toBe("'/mnt/c/Users/x/Saved/a b.mp4'");
-    expect(hostPathShell("~/Projects/U/Saved/a.mp4")).toBe(`"$HOME"/'Projects/U/Saved/a.mp4'`);
-    expect(hostPathShell("Saved/a.mp4")).toBeNull();
-  });
-
   it("エージェントの cat を curl へ流し、トークンは引数に出さない", () => {
     const s = uploadScript({
       sshHost: "host-a",

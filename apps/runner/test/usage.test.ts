@@ -1,4 +1,4 @@
-import { AGENT_CATALOG, METERED_KINDS } from "@quartetto/core/pure/agent-catalog";
+import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
 import {
   CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
@@ -9,7 +9,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseAgyUsage } from "../src/adapters/antigravity-usage.js";
 import { parseClaudeUsage } from "../src/adapters/claude-usage.js";
 import { parseQtMuseUsage, readMuseUsage } from "../src/adapters/muse-usage.js";
-import { createAdapter } from "../src/adapters/registry.js";
 import { UsageBusy, readUsage } from "../src/adapters/usage-common.js";
 import { usageSources } from "../src/adapters/usage.js";
 import type { Caps, HubFetch } from "../src/caps.js";

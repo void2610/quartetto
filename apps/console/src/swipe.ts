@@ -26,21 +26,6 @@ export function swipeDirection(dx: number, dy: number): SwipeDirection | null {
   return dx > 0 ? "right" : "left";
 }
 
-/**
- * サイドバーの状態とスワイプから、開け閉めの操作を返す。
- * 閉じているときの右スワイプだけが開き、開いているときの左スワイプだけが閉じる。
- */
-export function sidebarSwipeAction(
-  dx: number,
-  dy: number,
-  sidebarOpen: boolean,
-): "open" | "close" | null {
-  const dir = swipeDirection(dx, dy);
-  if (dir === "right" && !sidebarOpen) return "open";
-  if (dir === "left" && sidebarOpen) return "close";
-  return null;
-}
-
 export type SwipeAction = "openSidebar" | "closeSidebar" | "openPanel" | "closePanel";
 
 /**

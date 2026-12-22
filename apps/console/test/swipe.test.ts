@@ -3,7 +3,6 @@ import {
   SWIPE_MIN_DISTANCE,
   isHorizontallyScrollable,
   panelTabSwipeAction,
-  sidebarSwipeAction,
   swipeAction,
   swipeDirection,
 } from "../src/swipe.js";
@@ -31,29 +30,6 @@ describe("swipeDirection", () => {
     expect(swipeDirection(100, 50)).toBe("right");
     expect(swipeDirection(99, 50)).toBeNull();
     expect(swipeDirection(-100, -50)).toBe("left");
-  });
-});
-
-describe("sidebarSwipeAction", () => {
-  it("閉じているときの右スワイプで開く", () => {
-    expect(sidebarSwipeAction(120, 5, false)).toBe("open");
-  });
-  it("開いているときの左スワイプで閉じる", () => {
-    expect(sidebarSwipeAction(-120, 5, true)).toBe("close");
-  });
-  it("開いているときの右スワイプは何もしない", () => {
-    expect(sidebarSwipeAction(120, 5, true)).toBeNull();
-  });
-  it("閉じているときの左スワイプは何もしない", () => {
-    expect(sidebarSwipeAction(-120, 5, false)).toBeNull();
-  });
-  it("縦スワイプでは開け閉めしない", () => {
-    expect(sidebarSwipeAction(20, 180, false)).toBeNull();
-    expect(sidebarSwipeAction(-20, -180, true)).toBeNull();
-  });
-  it("短い横の動きでは開け閉めしない", () => {
-    expect(sidebarSwipeAction(30, 0, false)).toBeNull();
-    expect(sidebarSwipeAction(-30, 0, true)).toBeNull();
   });
 });
 

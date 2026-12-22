@@ -5,18 +5,13 @@ import {
   consoleCounts,
   describeRecentEvent,
   filterConsoleEvents,
-  formatEventPayload,
-  generateId,
-  isLeaseActivityStale,
   isStalled,
   isTaskStalled,
-  isValidId,
   parseRoute,
   routeHash,
   splitBareUrls,
   taskNowLine,
   taskStatusLabel,
-  truncateLines,
   withCurrentStatusRow,
   workerStatusLabel,
 } from "../src/index.js";
@@ -186,24 +181,11 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
     }
     expect(activityLine("あ".repeat(130))).toHaveLength(120);
   });
-  it("最後の動きから15分を超えたら stale、15分ちょうどはまだ stale ではない", () => {
-    const at = (min: number) => ({
-      last_activity_at: new Date(now.getTime() - min * 60_000).toISOString(),
-    });
-    expect(isLeaseActivityStale(at(14), now)).toBe(false);
-    expect(isLeaseActivityStale(at(15), now)).toBe(false);
-    // 閉じた lease は止まっていても目立たせない
-    expect(isLeaseActivityStale({ ...at(60), status: "released" }, now)).toBe(false);
-    expect(isLeaseActivityStale({ ...at(60), status: "active" }, now)).toBe(true);
-    expect(isLeaseActivityStale(at(16), now)).toBe(true);
-    expect(isLeaseActivityStale({ last_activity_at: null }, now)).toBe(false);
-  });
   it("状態の値は日本語の名前で出し、表に無い値はそのまま出す (CN-20)", () => {
     expect(taskStatusLabel("open")).toBe("未着手");
     expect(taskStatusLabel("in_progress")).toBe("進行中");
     expect(taskStatusLabel("open")).toBe("未着手");
     expect(taskStatusLabel("review")).toBe("レビュー");
-    expect(taskStatusLabel("deploy_waiting")).toBe("デプロイ待ち");
     expect(taskStatusLabel("done")).toBe("完了");
     expect(taskStatusLabel("cancelled")).toBe("取り消し");
     expect(taskStatusLabel("unknown_state")).toBe("unknown_state");
@@ -450,11 +432,6 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
         .title,
     ).toBe("タスク完了");
   });
-  it("長い payload は120字で切られる (CN-22)", () => {
-    const text = formatEventPayload({ state: "x".repeat(200) });
-    expect(text.length).toBe(120);
-    expect(formatEventPayload({ a: 1 })).toBe('{"a":1}');
-  });
   it("# で開くものが決まり、往復で保たれる (CN-23)", () => {
     expect(parseRoute("")).toEqual({ kind: "overview" });
     expect(parseRoute("#/tasks/%ZZ")).toEqual({ kind: "overview" });
@@ -527,9 +504,6 @@ describe("タスクがいま何を待っているか", () => {
     expect(
       taskNowLine({ status: "in_progress", data: {} }, [{ status: "released" }], [], null),
     ).toBe("担当の Worker はいません（閉じています）");
-    expect(taskNowLine({ status: "deploy_waiting", data: {} }, [], [], null)).toBe(
-      "本番へのデプロイ待ちです",
-    );
   });
 });
 

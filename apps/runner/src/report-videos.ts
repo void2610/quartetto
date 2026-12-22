@@ -25,10 +25,6 @@ export function mediaMimeOf(kind: string, path: string): string | null {
   return dot < 0 ? null : (MEDIA_MIMES[kind]?.[path.slice(dot).toLowerCase()] ?? null);
 }
 
-export function videoMimeOf(path: string): string | null {
-  return mediaMimeOf("video", path);
-}
-
 /** 報告のパスをホストのシェルで読める形にする。Windows のパスは WSL の /mnt/<ドライブ> に、~ は $HOME に直す */
 export function hostPathShell(ref: string): string | null {
   const win = /^([A-Za-z]):[\\/](.*)$/.exec(ref);

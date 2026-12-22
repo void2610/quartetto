@@ -3,16 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
+import type { WorkerInstruction } from "@quartetto/core/pure/worker-instruction";
 import { expect, it, vi } from "vitest";
 import { claudeApiSpec, parseClaudeStreamEvents } from "../src/adapters/claude-api.js";
 import { createHeadlessCliAdapter } from "../src/adapters/cli-common.js";
 import type { Caps, HubFetch } from "../src/caps.js";
 import { shellQuote } from "../src/host-shell.js";
-import {
-  instructionHistory,
-  instructionResult,
-  submitInstruction,
-} from "../src/worker-instructions.js";
+import { hubGet } from "../src/hub-client.js";
+import { submitInstruction } from "../src/worker-instructions.js";
 import { AGENT_CONFIG, CLI_TEST_PATH, PROJECT_CONFIG } from "./fixtures.js";
 
 const cli = String.raw`#!/usr/bin/env python3
@@ -165,10 +163,23 @@ function fixture(mode: string) {
   const hub = "https://hub.example";
   const status = async () => ({
     ...(await adapter.status(ctx)),
-    ...(await instructionHistory(fetch, hub, lease)),
+    ...(lease.instruction_revision
+      ? {
+          instructions: (
+            (await hubGet(fetch, hub, `/v1/leases/${lease.id}/instructions`)) as {
+              items: WorkerInstruction[];
+            }
+          ).items,
+        }
+      : {}),
   });
-  const send = async ({ text, request_id = "tool-test" }: { text: string; request_id?: string }) =>
-    instructionResult(await submitInstruction(caps, hub, ctx, adapter, text, request_id));
+  const send = async ({
+    text,
+    request_id = "tool-test",
+  }: { text: string; request_id?: string }) => {
+    const instruction = await submitInstruction(caps, hub, ctx, adapter, text, request_id);
+    return { ok: !["failed", "unknown"].includes(instruction.state), instruction };
+  };
   const waitFile = async (name: string) =>
     vi.waitFor(() => expect(existsSync(path(name))).toBe(true), { timeout: 5000 });
   return {

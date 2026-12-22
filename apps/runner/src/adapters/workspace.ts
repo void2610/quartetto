@@ -14,10 +14,6 @@ export function sshHost(lease: LeaseWithContext): string {
   return leaseConfigString(lease, "ssh_host");
 }
 
-export function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
 // ブラウザを操作する台とは別に、割り当てた Mac で Unity などを動かす。
 export function browserWorkHost(lease: LeaseWithContext) {
   if (

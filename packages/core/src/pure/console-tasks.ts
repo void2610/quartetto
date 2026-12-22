@@ -107,8 +107,6 @@ export function taskNowLine(
     .filter((n): n is string => n !== null);
   const prs = openPrs.map((n) => `#${n}`).join("・");
   switch (task.status) {
-    case "deploy_waiting":
-      return "本番へのデプロイ待ちです";
     case "done":
       return "完了しています";
     case "cancelled":
@@ -188,7 +186,6 @@ export const TASK_STATUS_LABELS: Record<string, string> = {
   open: "未着手",
   in_progress: "進行中",
   review: "レビュー",
-  deploy_waiting: "デプロイ待ち",
   done: "完了",
   interrupted: "中断",
   cancelled: "取り消し",

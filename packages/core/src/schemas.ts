@@ -280,28 +280,3 @@ export const artifactPutSchema = z.object({
     .nullable()
     .optional(),
 });
-
-// --- デプロイの記録 ---
-// git を持つ側が、デプロイした版 (sha) と、その版に含まれる待ちコミット (includes) を渡す。
-// Hub は git を持たないので、含むかどうかはここで判定しない
-export const deploymentRecordSchema = z.object({
-  surface: z.enum(["hub", "console"]),
-  sha: z.string().regex(/^[0-9a-f]{7,64}$/i),
-  includes: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(500),
-});
-
-// --- qt-report (8.1)。pure/report.ts と同じ形を保つ (5.2) ---
-export const qtReportSchema = z.object({
-  lease_id: z.string().regex(/^lse_[0-9a-f]{16}$/),
-  task_id: z.string().regex(/^tsk_[0-9a-f]{16}$/),
-  status: z.enum(["done", "blocked", "needs_input"]),
-  summary: z.string().min(1),
-  pr: z.string().nullable(),
-  branch: z.string().nullable(),
-  questions: z.array(z.string()).default([]),
-  artifacts: z.array(z.object({ kind: z.string().min(1), ref: z.string().min(1) })).default([]),
-  text_artifact: z
-    .string()
-    .refine((value) => workerTextArtifact(value) !== null)
-    .optional(),
-});

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { artifactHref } from "@quartetto/core/pure/artifact-view";
-import type { ConsoleAgentItem, ConsoleSnapshot } from "@quartetto/core/pure/console";
+import type { ConsoleSnapshot } from "@quartetto/core/pure/console";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,13 +12,10 @@ import { AgentDetailView, AppView, TaskDetailView } from "../src/ui.js";
 import {
   artifactRefLabel,
   buildViewModel,
-  decisionTitle,
   enterKeyAction,
   finishedTasksOf,
   groupTimelineEvents,
   mergeFinishedTasks,
-  parseDecisionContent,
-  parseDecisionOption,
   prUrl,
   titleNumber,
 } from "../src/view.js";
@@ -2381,61 +2378,6 @@ describe("右クリックと長押しのメニュー (CN-27, FIX-53)", () => {
   });
 });
 
-describe("判断のカード (CN-29, FIX-55)", () => {
-  it("content と選択肢の分け方が正しい", () => {
-    // 問いは文で切らず、改行までの全文。改行の後ろが説明の欄
-    expect(
-      parseDecisionContent("森の庭：デプロイしてよいですか。\nHub と Console の両方です"),
-    ).toEqual({
-      projectName: "森の庭",
-      question: "デプロイしてよいですか。",
-      supplement: "Hub と Console の両方です",
-    });
-    // 問いが2文でも全文が見出しになり、2文目が説明へ回らない
-    expect(
-      parseDecisionContent(
-        "森の庭：攻撃 +1 が、一度も掛かっていません。直しますか\n実在しないカード名を見ていたため。直すと全ランで +1 になります。",
-      ),
-    ).toEqual({
-      projectName: "森の庭",
-      question: "攻撃 +1 が、一度も掛かっていません。直しますか",
-      supplement: "実在しないカード名を見ていたため。直すと全ランで +1 になります。",
-    });
-    // 改行が無ければ全文が問い (説明を文で切り分けない)
-    expect(parseDecisionContent("進めてよいですか。理由は下の通りです")).toEqual({
-      projectName: null,
-      question: "進めてよいですか。理由は下の通りです",
-      supplement: null,
-    });
-    expect(parseDecisionContent("https://example.com/a.html を出してよいですか")).toEqual({
-      projectName: null,
-      question: "https://example.com/a.html を出してよいですか",
-      supplement: null,
-    });
-    // 入口のカードの1行などは今まで通り最初の文だけ (URL の中の点では切らない)
-    expect(
-      decisionTitle(
-        "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。詳しくは下の通り",
-      ),
-    ).toBe(
-      "Console の手本（https://claude.ai/artifact/Ab12?x=1 、9 枚）で実装に入ってよいですか。",
-    );
-    expect(decisionTitle("森の庭：攻撃 +1 が掛かっていません。直しますか\n説明です")).toBe(
-      "攻撃 +1 が掛かっていません。",
-    );
-    expect(parseDecisionOption("デプロイする（おすすめ）")).toEqual({
-      label: "デプロイする",
-      text: "デプロイする",
-      recommended: true,
-    });
-    expect(parseDecisionOption("まだしない")).toEqual({
-      label: "まだしない",
-      text: "まだしない",
-      recommended: false,
-    });
-  });
-});
-
 describe("プロジェクトの目印と表示名 (FIX-58)", () => {
   const snap58: ConsoleSnapshot = {
     ...snapshot,
@@ -3180,12 +3122,7 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
       finishedTask("tsk_done_1", "終わった作業その1", "done", "2026-11-28T03:00:00.000Z"),
       finishedTask("tsk_cancel_1", "取り消した作業", "cancelled", "2026-11-29T02:00:00.000Z"),
       finishedTask("tsk_done_2", "終わった作業その2", "done", "2026-11-27T03:00:00.000Z"),
-      finishedTask(
-        "tsk_deploy_1",
-        "デプロイ待ちの作業",
-        "deploy_waiting",
-        "2026-11-29T02:30:00.000Z",
-      ),
+      finishedTask("tsk_stop_1", "中断した作業", "interrupted", "2026-11-29T02:30:00.000Z"),
     ],
   };
 
@@ -3193,14 +3130,12 @@ describe("終わったタスクの区切り (プロジェクト画面)", () => {
     const list = finishedTasksOf(withFinished.tasks, "demo");
     expect(list.map((t) => t.id)).toEqual(["tsk_cancel_1", "tsk_done_1", "tsk_done_2"]);
     expect(finishedTasksOf(withFinished.tasks, null)).toEqual([]);
-    // デプロイ待ちは終わったタスクに入れず、進行中の一覧にチップつきで残す
+    // 中断は終わったタスクに入れず、進行中の一覧にチップつきで残す
     const { container } = render(
       <AppView snapshot={withFinished} now={now} route="#/projects/demo" />,
     );
-    const row = container.querySelector('[data-task-row="tsk_deploy_1"]');
-    expect(row?.textContent).toContain("デプロイ待ちの作業");
-    expect(row?.textContent).toContain("デプロイ待ち");
-    expect(row?.querySelector(".tone-amber")).not.toBeNull();
+    const row = container.querySelector('[data-task-row="tsk_stop_1"]');
+    expect(row?.textContent).toContain("中断した作業");
     const merged = mergeFinishedTasks(list.slice(0, 2), list.slice(1));
     expect(merged.map((t) => t.id)).toEqual(["tsk_cancel_1", "tsk_done_1", "tsk_done_2"]);
   });

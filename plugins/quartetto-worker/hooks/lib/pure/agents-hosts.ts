@@ -43,7 +43,6 @@ function configProblems(
 
 /** 鍵を渡す環境変数。提供先 (providers) の行が選ぶ */
 export const PROVIDER_AUTH_ENVS = API_AUTH_ENVS;
-export type ProviderAuthEnv = (typeof PROVIDER_AUTH_ENVS)[number];
 
 /** API 提供先の行の形。base_url があれば model が要る (work_kind の別名は提供元に通らない) */
 export interface ProviderShape {
@@ -142,17 +141,6 @@ export function workerLabels(
   if (timing === "midway") labels.add("send:midway");
   if (timing === "after_turn") labels.delete("send:midway");
   return [...labels];
-}
-
-/** 台の config から中継名を引く (ssh://ユーザー@ホスト:ポート の形も解く) */
-function relayNameOf(config: Record<string, unknown> | undefined): string | null {
-  const ssh = config?.ssh_host;
-  if (typeof ssh !== "string" || !ssh) return null;
-  const host = ssh
-    .replace(/^ssh:\/\//, "")
-    .replace(/^[^@/]*@/, "")
-    .replace(/[:/].*$/, "");
-  return host || null;
 }
 
 /**

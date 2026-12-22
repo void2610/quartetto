@@ -1,15 +1,5 @@
 // 完了の関門で数える成果物の URL。報告の pr と、ref が http(s) の artifacts だけが成果物になる
 
-export interface DeliverableUrl {
-  kind: string;
-  ref: string;
-}
-
-export interface DeliverableReportLike {
-  pr?: string | null;
-  artifacts?: readonly { kind?: string | null; ref?: string | null }[] | null;
-}
-
 const HTTP_REF = /^https?:\/\//;
 const GITHUB_COMMIT_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/commit\/[0-9a-f]{7,40}\b/i;
 const DIVERSION_COMMIT_URL =
@@ -37,43 +27,9 @@ export function isServiceOnlyUrl(ref: string): boolean {
   return SERVICE_HOME_HOSTS.has(host) && url.pathname === "/" && !url.search && !url.hash;
 }
 
-// Worker が Diversion の API の道 (repos/…/commits/…) で書くことがあり、そのままでは画面で開けない
-const DIVERSION_API_COMMIT_URL =
-  /^https:\/\/app\.diversion\.dev\/repos\/(dv\.repo\.[0-9a-f-]+)\/commits\/(dv\.commit\.\d+)\/?$/i;
-
-/** 成果物の URL を、押して成果物そのものが開く形にそろえる */
-export function canonicalDeliverableRef(ref: string): string {
-  const m = DIVERSION_API_COMMIT_URL.exec(ref);
-  return m ? `https://app.diversion.dev/repo/${m[1]}/commit/${m[2]}/view` : ref;
-}
-
 /** 種類が url の GitHub と Diversion のコミットの URL は commit として扱う。それ以外は渡された種類のまま */
 export function normalizeArtifactKind(kind: string, ref: string): string {
   return kind === "url" && (GITHUB_COMMIT_URL.test(ref) || DIVERSION_COMMIT_URL.test(ref))
     ? "commit"
     : kind;
-}
-
-/** 報告から成果物の URL を取り出す。種類が書かれていない URL は url として扱う */
-export function deliverableUrls(
-  report: DeliverableReportLike | null | undefined,
-): DeliverableUrl[] {
-  if (!report) return [];
-  const out: DeliverableUrl[] = [];
-  if (typeof report.pr === "string" && report.pr.length > 0) {
-    out.push({ kind: "pr", ref: report.pr });
-  }
-  for (const a of report.artifacts ?? []) {
-    if (typeof a?.ref !== "string") continue;
-    const ref = canonicalDeliverableRef(a.ref);
-    if (!HTTP_REF.test(ref) || isServiceOnlyUrl(ref)) continue;
-    const kind = typeof a.kind === "string" && a.kind.length > 0 ? a.kind : "url";
-    out.push({ kind: normalizeArtifactKind(kind, ref), ref });
-  }
-  return out;
-}
-
-/** ref が http(s) の成果物かどうか (Hub のタスクに付いた成果物の判定に使う) */
-export function isDeliverableRef(ref: unknown): ref is string {
-  return typeof ref === "string" && HTTP_REF.test(ref);
 }

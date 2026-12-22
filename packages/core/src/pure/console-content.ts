@@ -44,10 +44,3 @@ export function splitBareUrls(text: string): TextPiece[] {
   if (last < text.length) pieces.push({ kind: "text", text: text.slice(last), start: last });
   return pieces;
 }
-
-/** 先頭 maxLines 行だけを返す。超えたら truncated が true (CN-14, CN-17) */
-export function truncateLines(text: string, maxLines = 20): { text: string; truncated: boolean } {
-  const lines = text.split("\n");
-  if (lines.length <= maxLines) return { text, truncated: false };
-  return { text: lines.slice(0, maxLines).join("\n"), truncated: true };
-}

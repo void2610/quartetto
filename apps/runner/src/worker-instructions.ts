@@ -41,20 +41,6 @@ export async function sealInstructions(
   });
 }
 
-export async function instructionHistory(fetch: HubFetch, hubUrl: string, lease: Lease) {
-  if (!lease.instruction_revision) return {};
-  const out = (await hubGet(fetch, hubUrl, path(lease))) as { items: WorkerInstruction[] };
-  return {
-    instructions: out.items.map(({ request_id, state, timing, detail, updated_at }) => ({
-      request_id,
-      state,
-      timing,
-      detail,
-      updated_at,
-    })),
-  };
-}
-
 export function hasPending(lease: Lease) {
   return (
     Number(lease.instruction_pending) > 0 &&
@@ -181,14 +167,6 @@ export async function enqueueInstruction(
   })) as WorkerInstruction;
 }
 
-export function instructionResult(item: WorkerInstruction) {
-  const { request_id, state, timing, detail } = item;
-  return {
-    ok: state !== "failed" && state !== "unknown",
-    instruction: { request_id, state, timing, detail },
-  };
-}
-
 export async function submitInstruction(
   caps: Caps,
   hubUrl: string,
@@ -253,83 +231,5 @@ function permission(start: Start) {
     digest: result.permission_digest,
     text: result.permission_request,
     title: result.permission_chat_title,
-  };
-}
-
-export async function runnerPermission(fetch: HubFetch, hubUrl: string, lease: Lease, id: unknown) {
-  const start = await runnerStart(fetch, hubUrl, lease);
-  const card = permission(start);
-  const thread = runnerProfile(start.kind)?.thread;
-  const ref = lease.external_ref;
-  if (
-    !card ||
-    card.id !== id ||
-    lease.status !== "active" ||
-    typeof ref?.runner_request_id !== "string" ||
-    !thread ||
-    !sameThread(thread, start.external_ref, ref)
-  )
-    throw new HubRequestError(
-      409,
-      "stale_base",
-      "実行状況から現在の承認内容を確認し、permission_id を指定してください",
-    );
-  return { requestId: ref.runner_request_id, digest: card.digest };
-}
-
-function runnerState(start: Start, lease: Lease): ExecStatus {
-  if (start.status === "finished") {
-    const report = validateQtReport(start.result);
-    if (!report || report.lease_id !== lease.id || report.task_id !== lease.task_id)
-      return { state: "needs_input", questions: ["Runner の終了報告を確認できませんでした"] };
-    return { state: "finished", report: { ...start.result, ...report } };
-  }
-  if (start.status === "failed")
-    return { state: "failed", reason: start.reason ?? "Worker が終了しました" };
-  if (start.control === "cancel") return { state: "working", note: "停止を確認しています" };
-  if (start.status === "held") {
-    if (start.result?.state === "usage_limited")
-      return {
-        state: "usage_limited",
-        ...(typeof start.result.resets_at === "string"
-          ? { resets_at: start.result.resets_at }
-          : {}),
-      };
-    return { state: "needs_input", questions: [start.reason ?? "Runner の確認待ちです"] };
-  }
-  if (start.status === "queued")
-    return { state: "working", note: start.reason ?? "Runner の起動待ちです" };
-  return {
-    state: "working",
-    note: typeof lease.activity_text === "string" ? lease.activity_text : undefined,
-    last_activity_at:
-      typeof lease.last_activity_at === "string" ? lease.last_activity_at : undefined,
-  };
-}
-
-export async function runnerStatus(fetch: HubFetch, hubUrl: string, lease: Lease) {
-  const start = await runnerStart(fetch, hubUrl, lease);
-  const card = permission(start);
-  const summary = runnerState(start, lease);
-  return {
-    ...summary,
-    runner_status: start.status,
-    ...(start.control ? { runner_control: start.control } : {}),
-    ...(card
-      ? {
-          approval_waiting: true,
-          permission_id: card.id,
-          permission_request: card.text,
-          ...(typeof card.title === "string" ? { permission_chat_title: card.title } : {}),
-        }
-      : {}),
-    ...(lease.status === "released"
-      ? {
-          lease_released: true,
-          released_at: lease.released_at,
-          release_reason: lease.release_reason,
-        }
-      : {}),
-    ...(await instructionHistory(fetch, hubUrl, lease)),
   };
 }

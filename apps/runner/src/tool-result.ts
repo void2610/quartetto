@@ -25,11 +25,6 @@ function parseJsonText(text: string): unknown {
   }
 }
 
-/** 自前ツール (qt_*) の結果。オブジェクトのまま返すと、実物のエンジン (2.1.332) が出力の形 (文字列か配列) に合わないとして拒否する */
-export function toToolResultText(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
 export function unwrapToolResult(res: unknown): unknown {
   let value: unknown = res;
   if (isRecord(value) && "result" in value) value = value.result;
@@ -54,18 +49,4 @@ export function unwrapToolResult(res: unknown): unknown {
     value = typeof inner === "string" ? parseJsonText(inner) : inner;
   }
   return value;
-}
-
-/** エラー通知を通常の結果からほどく前に止める。エラーの本文は運用ログに流さない。 */
-export function unwrapCheckedToolResult(name: string, response: unknown): unknown {
-  if (isRecord(response)) {
-    if (typeof response.deny === "string")
-      throw new Error(`${name} が拒否されました: ${response.deny}`);
-    if (
-      response.isError === true ||
-      (isRecord(response.result) && response.result.isError === true)
-    )
-      throw new Error(`${name} がエラーを返しました`);
-  }
-  return unwrapToolResult(response);
 }

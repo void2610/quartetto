@@ -52,32 +52,7 @@ export function usagePercentOf(w: UsageWindow): number {
   return Math.min(100, Math.max(0, w.percent_used));
 }
 
-/** 残りの % (100 から使用率を引いたもの)。サイドバーの帯と数字はこれで出す */
-export function remainingPercentOf(w: UsageWindow): number {
-  return 100 - usagePercentOf(w);
-}
-
 export const CLAUDE_USAGE_POOL_ID = AGENT_CATALOG.claude.usage.poolId;
-
-/**
- * pools から Claude の契約枠の使用量を id だけで取り出す。見つからなければ null。
- * リソース画面が PoolUsageMeters で出すのと同じ pool.usage を返す
- */
-export function claudePoolUsageOf(
-  pools: readonly { id: string; usage?: PoolUsage | null }[],
-): PoolUsage | null {
-  const found = pools.find((p) => p.id === CLAUDE_USAGE_POOL_ID && p.usage);
-  return found?.usage ?? null;
-}
-
-/** サイドバーに出す窓 (5時間・1週間の順)。それ以外の窓は出さない */
-export function sidebarUsageWindows(usage: PoolUsage): UsageWindow[] {
-  const order = ["five_hour", "seven_day"];
-  return order.flatMap((kind) => {
-    const found = usage.windows.find((w) => w.kind === kind);
-    return found ? [found] : [];
-  });
-}
 
 /** 1つの窓の水準 */
 export function windowLevelOf(w: UsageWindow): UsageLevel {
@@ -117,17 +92,6 @@ export function usageAvailability(
   return full(extra) ? "exhausted" : weekly ? "extra" : "available";
 }
 
-/** 100% に達した窓 (5時間・1週間) が戻る時刻のうち最も遅いもの。無ければ null */
-export function usageLimitUntilOf(windows: readonly UsageWindow[]): string | null {
-  let until: string | null = null;
-  for (const w of windows) {
-    if (w.kind !== "five_hour" && w.kind !== "seven_day") continue;
-    if (w.percent_used < 100 || !w.resets_at) continue;
-    if (until === null || Date.parse(w.resets_at) > Date.parse(until)) until = w.resets_at;
-  }
-  return until;
-}
-
 /** 止める水準に達した窓が戻る時刻のうち最も遅いもの (pool をそこまで止める) */
 export function stopUntilOf(windows: readonly UsageWindow[]): string | null {
   let until: string | null = null;
@@ -153,19 +117,6 @@ export function usageWindowLabel(kind: string): string {
   return kind;
 }
 
-/** 戻るまでの時間を「n分後」「h時間m分後」「n日h時間後」で出す */
-export function resetsInLabel(resetsAt: string | null, now: Date): string | null {
-  if (!resetsAt) return null;
-  const ms = Date.parse(resetsAt) - now.getTime();
-  if (!Number.isFinite(ms)) return null;
-  if (ms <= 0) return "まもなく";
-  const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) return `${minutes}分後`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}時間${minutes % 60}分後`;
-  return `${Math.floor(hours / 24)}日${hours % 24}時間後`;
-}
-
 /** 戻るまでの時間を「45m」「3h49m」「4d15h」の短い形で出す (手本のサイドバーの形) */
 export function resetsInCompact(resetsAt: string | null, now: Date): string | null {
   if (!resetsAt) return null;
@@ -177,13 +128,4 @@ export function resetsInCompact(resetsAt: string | null, now: Date): string | nu
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h${minutes % 60}m`;
   return `${Math.floor(hours / 24)}d${hours % 24}h`;
-}
-
-/** 「5時間 42%（2時間10分後に戻る）」「追加トークン 19%（残り32億トークン）」の形の1行 */
-export function usageWindowText(w: UsageWindow, now: Date): string {
-  if (w.remaining) {
-    return `${usageWindowLabel(w.kind)} ${Math.round(w.percent_used)}%（${w.remaining}）`;
-  }
-  const reset = resetsInLabel(w.resets_at, now);
-  return `${usageWindowLabel(w.kind)} ${Math.round(w.percent_used)}%${reset ? `（${reset}に戻る）` : ""}`;
 }

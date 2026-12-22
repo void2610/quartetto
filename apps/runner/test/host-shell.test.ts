@@ -5,7 +5,6 @@ import { createMuseAdapter } from "../src/adapters/muse.js";
 import type { Caps, ProcessRun } from "../src/caps.js";
 import {
   type SelfHost,
-  detectSelfHost,
   isSelfHost,
   runArgvOnHost,
   runShellOnHost,
@@ -77,27 +76,6 @@ describe("shellQuoteHomePath", () => {
     expect(shellQuoteHomePath("/opt/homebrew/bin/agy")).toBe("'/opt/homebrew/bin/agy'");
     expect(shellQuoteHomePath("agy")).toBe("'agy'");
     expect(shellQuoteHomePath("~agy/bin/agy")).toBe("'~agy/bin/agy'");
-  });
-});
-
-describe("detectSelfHost", () => {
-  it("printenv QT_RELAY_HOST と hostname の出力を読む", async () => {
-    const runs: string[][] = [];
-    const run = (async (argv: string[]) => {
-      runs.push(argv);
-      if (argv[0] === "printenv") return ok("mac-a\n");
-      return ok("mac-a-server\n");
-    }) as unknown as ProcessRun;
-    expect(await detectSelfHost(run)).toEqual({ relayHost: "mac-a", hostname: "mac-a-server" });
-    expect(runs).toEqual([["printenv", "QT_RELAY_HOST"], ["hostname"]]);
-  });
-
-  it("未設定 (printenv が 1 で終わる) や失敗は null", async () => {
-    const run = (async (argv: string[]) => {
-      if (argv[0] === "printenv") return { ...ok(""), exitCode: 1 };
-      throw new Error("spawn failed");
-    }) as unknown as ProcessRun;
-    expect(await detectSelfHost(run)).toEqual({ relayHost: null, hostname: null });
   });
 });
 

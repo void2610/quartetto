@@ -21,7 +21,6 @@ function jst(options: Intl.DateTimeFormatOptions) {
 const monthDay = { month: "numeric", day: "numeric" } as const;
 /** 時刻は日本時間で表示する (CN-11) */
 export const formatJst = jst(monthDay);
-export const formatJstSeconds = jst({ ...monthDay, second: "2-digit" });
 /** 時刻を hh:mm (日本時間) で表示する (CN-14, CN-15) */
 export const formatHm = jst({});
 

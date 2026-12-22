@@ -48,11 +48,6 @@ export function poolUsageEntry(poolId: string): PoolUsageEntry {
   return entry;
 }
 
-/** いま分かっている pool の使用量 (G-15 などが読む) */
-export function currentUsage(poolId: string): PoolUsage | null {
-  return state.poolUsage[poolId]?.usage ?? null;
-}
-
 type SavedPool = {
   id: string;
   usage?: PoolUsage | null;

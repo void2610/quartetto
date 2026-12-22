@@ -428,20 +428,6 @@ async function composer(page: Page): Promise<Locator | null> {
   return null;
 }
 
-/** 名前に部分一致するボタンがあるか (停止・承認の検出用) */
-async function findButtonContaining(page: Page, part: string): Promise<Locator | null> {
-  const buttons = await page.getByRole("button").all();
-  for (const button of buttons) {
-    // all() の後に画面が変わると nth の位置のボタンが消え、既定の 30 秒を待ってしまう
-    const label =
-      (await button.getAttribute("aria-label", { timeout: 1_000 }).catch(() => null)) ??
-      (await button.textContent({ timeout: 1_000 }).catch(() => null)) ??
-      "";
-    if (label.includes(part)) return button;
-  }
-  return null;
-}
-
 /**
  * 会話の列の中にあるボタンだけを探す。
  * 画面全体で探すと、サイドバーのチャット一覧やナビの「承認」などに誤反応する (2026-11-28 実測)。

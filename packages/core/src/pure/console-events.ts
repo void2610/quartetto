@@ -341,7 +341,7 @@ function workerStatusValue(event: ConsoleEventItem): string {
   return shownWorkerState(state, typeof report === "string" ? report : null);
 }
 
-const STATUS_ROW_STATES = new Set(["review", "deploy_waiting", "done", "cancelled", "interrupted"]);
+const STATUS_ROW_STATES = new Set(["review", "done", "cancelled", "interrupted"]);
 
 /**
  * タスクの経過 (新しい順) のいちばん上を全体の状態に揃える。状態の変化の出来事が無い (古いタスク)、
@@ -380,10 +380,4 @@ export function filterConsoleEvents(events: ConsoleEventItem[]): ConsoleEventIte
     out.push(event);
   }
   return out;
-}
-
-/** CN-22: payload を1行に縮めて120字で切る */
-export function formatEventPayload(payload: Record<string, unknown>, max = 120): string {
-  const oneLine = JSON.stringify(payload ?? {}).replace(/\s+/g, " ");
-  return oneLine.length > max ? oneLine.slice(0, max) : oneLine;
 }

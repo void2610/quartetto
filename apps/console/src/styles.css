@@ -1121,28 +1121,6 @@ a.chip-project-link:hover {
   text-align: center;
   flex: none;
 }
-.lease-artifacts {
-  display: flex;
-  flex-direction: column;
-  padding: 2px 8px 4px;
-  border-top: 1px solid var(--line);
-}
-.lease-artifacts .artifact-row {
-  margin: 0;
-  padding: 6px 4px;
-  border-radius: var(--radius-10);
-}
-.lease-artifacts-more {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 4px 0 42px;
-  font-size: var(--fs-12);
-  font-weight: var(--fw-medium);
-  color: var(--accent-text);
-  text-decoration: none;
-}
 .show-full-btn {
   align-self: flex-start;
   display: inline-flex;

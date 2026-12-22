@@ -14,19 +14,7 @@ import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpe
 import type { Env, HubVariables } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
 import { recomputeTaskState } from "../task-state.js";
-import { recomputeDeployCandidates } from "./deployments.js";
 import { type VerifyJob, verifyStatusOf } from "./github.js";
-
-/** デプロイの記録の data が触れるコミット (記録の sha 自身と includes)。決め直しの候補引きに使う */
-function deploymentTouchedShas(data: Record<string, unknown> | undefined): string[] {
-  if (!data) return [];
-  const shas: string[] = [];
-  if (typeof data.sha === "string") shas.push(data.sha);
-  if (Array.isArray(data.includes)) {
-    for (const v of data.includes) if (typeof v === "string") shas.push(v);
-  }
-  return shas;
-}
 
 const MUSE_FILE_PREFIX = "https://muse.ai/files/";
 
@@ -192,13 +180,6 @@ export function recordRoutes() {
         // 成果物の URL の登録は、完了の関門の数え直しのため状態を決め直す
         await recomputeTaskState(c.env, taskId);
       }
-      if (input.kind === "deployment") {
-        // デプロイの記録の付け直しでも、面が済んだタスクをその場で待ちから外す
-        await recomputeDeployCandidates(c.env, [
-          ...deploymentTouchedShas(prevData),
-          ...deploymentTouchedShas(nextData),
-        ]);
-      }
       const row = await db
         .prepare("SELECT * FROM artifacts WHERE id = ?")
         .bind(existing.id)
@@ -258,12 +239,6 @@ export function recordRoutes() {
         { kind: input.kind, ref: input.ref, from: null, to: input.state ?? null },
       );
       await recomputeTaskState(c.env, input.task_id);
-    }
-    if (input.kind === "deployment") {
-      await recomputeDeployCandidates(
-        c.env,
-        deploymentTouchedShas(input.data as Record<string, unknown> | undefined),
-      );
     }
     const row = await db
       .prepare("SELECT * FROM artifacts WHERE id = ?")

@@ -1,16 +1,11 @@
 // GitHub の API の上限を、gh の認証切れや「コミットが見つからない」と読み違えない
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  isRateLimitDetail,
-  parseGhShellState,
-  parseRateLimit,
-} from "../src/adapters/gh-rate-limit.js";
+import { isRateLimitDetail } from "../src/adapters/gh-rate-limit.js";
 import { createGithubReader } from "../src/adapters/github.js";
 import { verifyFinished } from "../src/adapters/verify.js";
-import type { Caps, HubFetch, ProcessRun, ToolCall } from "../src/caps.js";
+import type { ProcessRun, ToolCall } from "../src/caps.js";
 import { state } from "../src/state.js";
-import { AGENT_CONFIG } from "./fixtures.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 const result = (exitCode: number, stdout: string, stderr = ""): RunResult => ({
@@ -46,21 +41,6 @@ describe("上限の見分け", () => {
     expect(isRateLimitDetail("To get started with GitHub CLI, please run: gh auth login")).toBe(
       false,
     );
-  });
-
-  it("rate_limit の JSON と、見回りのシェルの出力を読む", () => {
-    expect(parseRateLimit(JSON.parse(rateLimitJson))).toEqual({
-      remaining: 0,
-      resetAt: RESET * 1000,
-    });
-    expect(parseRateLimit({})).toBeNull();
-    expect(parseGhShellState("GH_OK")).toEqual({ kind: "ok" });
-    expect(parseGhShellState("GH_NG")).toEqual({ kind: "ng" });
-    expect(parseGhShellState(`GH_LIMIT ${RESET}\n`)).toEqual({
-      kind: "limit",
-      resetAt: RESET * 1000,
-    });
-    expect(parseGhShellState("")).toBeNull();
   });
 });
 

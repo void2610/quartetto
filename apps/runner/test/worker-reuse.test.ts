@@ -3,7 +3,6 @@ import {
   type CompanionKindDef,
   closeCompanionProcesses,
   companionPids,
-  registerCompanionKind,
 } from "../src/companion-processes.js";
 const WORK = "/work/app";
 const UNITY_BIN = "/Applications/Unity/Hub/Editor/6000.3.10f1/Unity.app/Contents/MacOS/Unity";
@@ -56,8 +55,7 @@ describe("closeCompanionProcesses", () => {
   });
 
   it("種類の定義を足すだけで、検出と後片付けに効く", async () => {
-    const kinds: CompanionKindDef[] = [];
-    registerCompanionKind(
+    const kinds: CompanionKindDef[] = [
       {
         kind: "custom-server",
         graceSeconds: 3,
@@ -66,8 +64,7 @@ describe("closeCompanionProcesses", () => {
             .filter((p) => p.command.includes(workdir) && p.command.includes("myserver"))
             .map((p) => p.pid),
       },
-      kinds,
-    );
+    ];
     const ps = [`900 1 myserver --root ${WORK}`, "901 900 myserver-worker"].join("\n");
     expect(companionPids(ps, WORK, kinds)).toEqual([
       { kind: "custom-server", graceSeconds: 3, pids: [900, 901] },

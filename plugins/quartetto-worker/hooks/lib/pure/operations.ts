@@ -40,11 +40,6 @@ export function githubRepository(remote: string): string | null {
   }
 }
 
-export function limitHandoffOf(operations: Operations | undefined, kind: string) {
-  const source = publicAgentKind(kind);
-  return source ? (operations?.limit_handoffs?.[source] ?? null) : null;
-}
-
 function handoffs(value: unknown): HandoffMap | undefined {
   if (value === undefined) return;
   const worker = (name: unknown) => typeof name === "string" && Object.hasOwn(AGENT_CATALOG, name);

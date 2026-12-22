@@ -100,9 +100,6 @@ export interface ConsoleArtifactPage {
 /** Worker の「いまの作業の1行」の上限 */
 export const ACTIVITY_TEXT_MAX_LENGTH = 120;
 
-/** 最後の動きからこの時間を超えたら、動きが止まったとみなす */
-export const ACTIVITY_STALE_MS = 15 * 60_000;
-
 /**
  * 任意の発言・メモから「いまの作業の1行」を作る。
  * 先頭の意味のある行を取り、空白を1つに寄せ、120字までに切り詰める。
@@ -126,17 +123,6 @@ export function activityLine(text: string | null | undefined): string | null {
   return chars.length > ACTIVITY_TEXT_MAX_LENGTH
     ? chars.slice(0, ACTIVITY_TEXT_MAX_LENGTH).join("")
     : cleaned;
-}
-
-/** 最後の動きから15分を超えているか。時刻が無いときと、閉じた lease では false */
-export function isLeaseActivityStale(
-  lease: Pick<ConsoleLeaseItem, "last_activity_at"> & { status?: string },
-  now: Date,
-): boolean {
-  if (!lease.last_activity_at) return false;
-  if (lease.status !== undefined && lease.status !== "active") return false;
-  const t = Date.parse(lease.last_activity_at);
-  return Number.isFinite(t) && now.getTime() - t > ACTIVITY_STALE_MS;
 }
 
 /** Hub の projects の1件 (CN-23)。snapshot には status: active だけが入る */

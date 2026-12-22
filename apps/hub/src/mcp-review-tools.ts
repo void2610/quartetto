@@ -121,12 +121,7 @@ const activityTypes = [
   "pr.ci",
   "pr.reconciled",
 ] as const;
-const artifactKinds = new Set([
-  ...HUMAN_ARTIFACT_KINDS,
-  WORKER_TEXT_ARTIFACT_KIND,
-  "verify_check",
-  "deployment",
-]);
+const artifactKinds = new Set([...HUMAN_ARTIFACT_KINDS, WORKER_TEXT_ARTIFACT_KIND, "verify_check"]);
 const artifactStates = new Set([
   "open",
   "ci_failing",

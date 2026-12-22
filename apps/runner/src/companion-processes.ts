@@ -108,17 +108,6 @@ export const COMPANION_KINDS: CompanionKindDef[] = [
   IOS_SIMULATOR_KIND,
 ];
 
-/** 実行時に種類を足す (同名は置き換え)。テストや将来のエージェントごとの種類のための入口 */
-export function registerCompanionKind(
-  def: CompanionKindDef,
-  kinds: CompanionKindDef[] = COMPANION_KINDS,
-): CompanionKindDef[] {
-  const at = kinds.findIndex((k) => k.kind === def.kind);
-  if (at >= 0) kinds[at] = def;
-  else kinds.push(def);
-  return kinds;
-}
-
 export interface CompanionPids {
   kind: string;
   graceSeconds: number;
@@ -130,11 +119,13 @@ export function companionPids(
   ps: string,
   workdir: string,
   kinds: readonly CompanionKindDef[] = COMPANION_KINDS,
+  keep: readonly number[] = [],
 ): CompanionPids[] {
   const procs = parseCompanionPs(ps);
   const out: CompanionPids[] = [];
   for (const def of kinds) {
-    const pids = withDescendants(procs, def.roots(procs, workdir));
+    const roots = def.roots(procs, workdir).filter((pid) => !keep.includes(pid));
+    const pids = withDescendants(procs, roots);
     if (pids.length > 0) out.push({ kind: def.kind, graceSeconds: def.graceSeconds, pids });
   }
   return out;
@@ -166,8 +157,10 @@ export async function closeCompanionProcesses(
   run: (script: string, init?: { timeoutMs?: number }) => Promise<string>,
   workdir: string,
   kinds: readonly CompanionKindDef[] = COMPANION_KINDS,
+  /** 閉じずに残す根の pid */
+  keep: readonly number[] = [],
 ): Promise<ClosedCompanions[]> {
-  const found = companionPids(await run(COMPANION_SCAN_SCRIPT), workdir, kinds);
+  const found = companionPids(await run(COMPANION_SCAN_SCRIPT), workdir, kinds, keep);
   const closed: ClosedCompanions[] = [];
   for (const group of found) {
     await run(companionCloseScript(group.pids, group.graceSeconds), {

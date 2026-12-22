@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { type TaskStateEvent, foldTaskState, foldTaskStateDetail } from "../src/pure/task-state.js";
+import type { TaskStateEvent } from "../src/pure/task-state.js";
+import { foldTaskState as fold } from "../src/pure/task-state.js";
+
+const foldTaskState = (events: readonly TaskStateEvent[]) => fold(events).state;
 
 const acquired = (lease: string): TaskStateEvent => ({
   type: "lease.acquired",
@@ -219,26 +222,20 @@ describe("タスクの状態機械", () => {
 
   it("成果物の URL が無ければ、済みの報告と済みでの返却は完了にせず中断 (reason: no_deliverable) にする", () => {
     expect(foldTaskState([acquired("l1"), worker("l1", "finished")])).toBe("interrupted");
-    expect(foldTaskStateDetail([acquired("l1"), worker("l1", "finished")])).toEqual({
+    expect(fold([acquired("l1"), worker("l1", "finished")])).toEqual({
       state: "interrupted",
       reason: "no_deliverable",
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
     });
     expect(foldTaskState([acquired("l1"), released("l1", "closed")])).toBe("interrupted");
-    expect(foldTaskStateDetail([acquired("l1"), released("l1", "reassigned")])).toEqual({
+    expect(fold([acquired("l1"), released("l1", "reassigned")])).toEqual({
       state: "interrupted",
       reason: "no_deliverable",
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
     });
     // URL があれば完了し、理由は付かない
     expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
-    expect(foldTaskStateDetail([acquired("l1"), doc(), released("l1", "closed")])).toEqual({
+    expect(fold([acquired("l1"), doc(), released("l1", "closed")])).toEqual({
       state: "done",
       reason: null,
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
     });
     // コミットの URL も成果物になる
     expect(
@@ -249,20 +246,16 @@ describe("タスクの状態機械", () => {
       ]),
     ).toBe("done");
     // 済まずに外れた中断には関門の理由は付かない
-    expect(foldTaskStateDetail([acquired("l1"), released("l1", "stopped")])).toEqual({
+    expect(fold([acquired("l1"), released("l1", "stopped")])).toEqual({
       state: "interrupted",
       reason: null,
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
     });
   });
 
   it("関門で中断したタスクに後から成果物の URL が付いたら完了に戻る。関門でない中断は動かない", () => {
-    expect(foldTaskStateDetail([acquired("l1"), worker("l1", "finished"), doc()])).toEqual({
+    expect(fold([acquired("l1"), worker("l1", "finished"), doc()])).toEqual({
       state: "done",
       reason: null,
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [],
     });
     expect(foldTaskState([acquired("l1"), released("l1", "closed"), doc()])).toBe("done");
     expect(foldTaskState([acquired("l1"), released("l1", "stopped"), doc()])).toBe("interrupted");
@@ -282,240 +275,7 @@ describe("タスクの状態機械", () => {
       ]),
     ).toBe("done");
     expect(
-      foldTaskStateDetail([
-        acquired("l1"),
-        pr("r#1", "open"),
-        released("l1", "stopped"),
-        pr("r#1", "merged"),
-      ]),
-    ).toEqual({ state: "done", reason: null, deploy_surfaces: [], deploy_newly_satisfied: [] });
-  });
-});
-
-describe("デプロイ待ち (docs/design/task-state.md 2.3)", () => {
-  const commit = (
-    sha: string,
-    surfaces: string[] | null,
-    satisfied?: string[],
-  ): TaskStateEvent => ({
-    type: "artifact",
-    lease_id: null,
-    payload: {
-      kind: "commit",
-      ref: `https://github.com/sample-team/quartetto/commit/${sha}`,
-      deploy: { sha, surfaces, ...(satisfied ? { satisfied } : {}) },
-    },
-  });
-  const deployed = (surface: string, includes: string[]): TaskStateEvent =>
-    ev("deploy.recorded", { surface, sha: "f".repeat(40), includes });
-  const deployedSha = (surface: string, sha: string): TaskStateEvent =>
-    ev("deploy.recorded", { surface, sha, includes: [] });
-  const shaA = "a".repeat(40);
-  const shaB = "b".repeat(40);
-
-  it("面を変えたコミットを持つタスクは、デプロイの記録が含むまで完了にせずデプロイ待ちにする", () => {
-    const events = [acquired("l1"), commit(shaA, ["console"]), worker("l1", "finished")];
-    expect(foldTaskStateDetail(events)).toEqual({
-      state: "deploy_waiting",
-      reason: "awaiting_deploy",
-      deploy_surfaces: ["console"],
-      deploy_newly_satisfied: [],
-    });
-    expect(foldTaskState([...events, deployed("console", [shaA])])).toBe("done");
-    // 別のコミットを含む記録では解けない
-    expect(foldTaskState([...events, deployed("console", [shaB])])).toBe("deploy_waiting");
-    // デプロイが報告より先でも、含んでいればそのまま完了
-    expect(
-      foldTaskState([
-        deployed("console", [shaA]),
-        acquired("l1"),
-        commit(shaA, ["console"]),
-        worker("l1", "finished"),
-      ]),
-    ).toBe("done");
-  });
-
-  it("両面を変えたコミットは、片面だけ出しても残りの面で待ち続ける", () => {
-    const events = [acquired("l1"), commit(shaA, ["hub", "console"]), released("l1", "closed")];
-    expect(foldTaskStateDetail([...events, deployed("console", [shaA])])).toEqual({
-      state: "deploy_waiting",
-      reason: "awaiting_deploy",
-      deploy_surfaces: ["hub"],
-      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["console"] }],
-    });
-    expect(foldTaskState([...events, deployed("console", [shaA]), deployed("hub", [shaA])])).toBe(
-      "done",
-    );
-  });
-
-  it("複数のコミットは面ごとに見る。判定できなかったコミットは両面待ちにする", () => {
-    const events = [
-      acquired("l1"),
-      commit(shaA, ["console"]),
-      commit(shaB, null),
-      worker("l1", "finished"),
-    ];
-    expect(foldTaskStateDetail([...events, deployed("console", [shaA, shaB])])).toEqual({
-      state: "deploy_waiting",
-      reason: "awaiting_deploy",
-      deploy_surfaces: ["hub"],
-      deploy_newly_satisfied: [
-        { sha: shaA, surfaces: ["console"] },
-        { sha: shaB, surfaces: ["console"] },
-      ],
-    });
-    // 分類し直して面が無くなれば解ける
-    expect(foldTaskState([...events, deployed("console", [shaA]), commit(shaB, [])])).toBe("done");
-  });
-
-  it("面の無いコミットと、分類の無いコミットは今までどおり完了にする", () => {
-    expect(foldTaskState([acquired("l1"), commit(shaA, []), worker("l1", "finished")])).toBe(
-      "done",
-    );
-    expect(foldTaskState([acquired("l1"), doc(), worker("l1", "finished")])).toBe("done");
-  });
-
-  it("レビュー・取り消し・進行中・中断にはかけない", () => {
-    const base = [acquired("l1"), commit(shaA, ["console"])];
-    expect(foldTaskState([...base, pr("o/r#1", "open"), worker("l1", "finished")])).toBe("review");
-    expect(foldTaskState([...base, worker("l1", "finished"), ev("task.cancelled")])).toBe(
-      "cancelled",
-    );
-    expect(foldTaskState(base)).toBe("in_progress");
-    // 成果物が付いた後の stopped は済みと同じ扱いなので、済まずに外れた理由で見る
-    expect(foldTaskState([...base, released("l1", "start_failed: x")])).toBe("interrupted");
-  });
-
-  it("一度含まれたコミットは、後の記録が含む一覧から外れても待ちに戻らない", () => {
-    const events = [
-      acquired("l1"),
-      commit(shaA, ["console"]),
-      worker("l1", "finished"),
-      deployed("console", [shaA]),
-    ];
-    expect(foldTaskState(events)).toBe("done");
-    expect(foldTaskStateDetail(events).deploy_newly_satisfied).toEqual([
-      { sha: shaA, surfaces: ["console"] },
-    ]);
-    // Hub が deploy.satisfied を残した後は、記録が置き換わっても完了のまま
-    const satisfied = ev("deploy.satisfied", { sha: shaA, surfaces: ["console"] });
-    expect(foldTaskState([...events, satisfied, deployed("console", [])])).toBe("done");
-    expect(foldTaskState([...events, satisfied, deployed("console", [shaB])])).toBe("done");
-  });
-
-  it("記録と同じ sha を後から付けてもデプロイ待ちに入らない。記録より新しい sha は待ちに入る", () => {
-    // includes が空でも、記録の sha 自身はその版に含まれる
-    const same = [
-      deployedSha("hub", shaA),
-      deployedSha("console", shaA),
-      acquired("l1"),
-      commit(shaA, ["hub", "console"]),
-      worker("l1", "finished"),
-    ];
-    expect(foldTaskStateDetail(same)).toEqual({
-      state: "done",
-      reason: null,
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["hub", "console"] }],
-    });
-    // 片面だけ記録と同じ sha なら、残りの面で待ち続ける
-    expect(
-      foldTaskState([
-        deployedSha("console", shaA),
-        acquired("l1"),
-        commit(shaA, ["hub", "console"]),
-        worker("l1", "finished"),
-      ]),
-    ).toBe("deploy_waiting");
-    // 記録の sha と違うコミット (記録より新しいもの) は、includes に無ければ待ちに入る
-    expect(
-      foldTaskState([
-        deployedSha("console", shaA),
-        acquired("l1"),
-        commit(shaB, ["console"]),
-        worker("l1", "finished"),
-      ]),
-    ).toBe("deploy_waiting");
-  });
-
-  it("記録の祖先と判定された面 (data.deploy.satisfied) は済みとして数える", () => {
-    expect(
-      foldTaskStateDetail([
-        acquired("l1"),
-        commit(shaA, ["hub", "console"], ["hub", "console"]),
-        worker("l1", "finished"),
-      ]),
-    ).toEqual({
-      state: "done",
-      reason: null,
-      deploy_surfaces: [],
-      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["hub", "console"] }],
-    });
-    // 片面だけ祖先なら、残りの面で待ち続ける
-    expect(
-      foldTaskStateDetail([
-        acquired("l1"),
-        commit(shaA, ["hub", "console"], ["console"]),
-        worker("l1", "finished"),
-      ]),
-    ).toEqual({
-      state: "deploy_waiting",
-      reason: "awaiting_deploy",
-      deploy_surfaces: ["hub"],
-      deploy_newly_satisfied: [{ sha: shaA, surfaces: ["console"] }],
-    });
-  });
-
-  it("superseded のコミットは待ちに数えず、積み上げの前のコミットは待つ", () => {
-    const superseded = (sha: string): TaskStateEvent => ({
-      type: "artifact",
-      lease_id: null,
-      payload: {
-        kind: "commit",
-        ref: `https://github.com/sample-team/quartetto/commit/${sha}`,
-        state: "superseded",
-        deploy: { sha, surfaces: ["hub"] },
-      },
-    });
-    // 載せ直しで置き換わった前のコミットだけが残っても、新しいコミットのデプロイで済む
-    const replaced = [
-      acquired("l1"),
-      superseded(shaA),
-      commit(shaB, ["hub"]),
-      worker("l1", "finished"),
-    ];
-    expect(foldTaskState(replaced)).toBe("deploy_waiting");
-    expect(foldTaskState([...replaced, deployed("hub", [shaB])])).toBe("done");
-    // superseded になった出来事が後から来ても外れ、登録し直しでも待ちに戻らない
-    const event: TaskStateEvent = {
-      type: "artifact",
-      lease_id: null,
-      payload: {
-        kind: "commit",
-        ref: `https://github.com/sample-team/quartetto/commit/${shaA}`,
-        from: null,
-        to: "superseded",
-      },
-    };
-    expect(
-      foldTaskState([
-        acquired("l1"),
-        commit(shaA, ["hub"]),
-        commit(shaB, ["hub"]),
-        worker("l1", "finished"),
-        deployed("hub", [shaB]),
-        event,
-        superseded(shaA),
-      ]),
-    ).toBe("done");
-    // 積み上げは両方とも待つ
-    const stacked = [
-      acquired("l1"),
-      commit(shaA, ["hub"]),
-      commit(shaB, ["hub"]),
-      worker("l1", "finished"),
-    ];
-    expect(foldTaskState([...stacked, deployed("hub", [shaB])])).toBe("deploy_waiting");
-    expect(foldTaskState([...stacked, deployed("hub", [shaA, shaB])])).toBe("done");
+      fold([acquired("l1"), pr("r#1", "open"), released("l1", "stopped"), pr("r#1", "merged")]),
+    ).toEqual({ state: "done", reason: null });
   });
 });

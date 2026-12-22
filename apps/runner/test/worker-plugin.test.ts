@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { claudeApiSpec } from "../src/adapters/claude-api.js";
 import type { Caps } from "../src/caps.js";
-import { state } from "../src/state.js";
 import { parseWorkerPlugin, workerPluginNote, workerPluginScript } from "../src/worker-plugin.js";
 import { AGENT_CONFIG, PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
 import { decodedLaunch, startFixtureWorker } from "./worker-start-fixture.js";

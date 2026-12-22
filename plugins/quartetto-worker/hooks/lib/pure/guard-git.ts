@@ -170,10 +170,6 @@ const HEAD_MOVING_GIT = new Set([
   "switch",
 ]);
 
-export function isGitPushCommand(command: string): boolean {
-  return splitCommandSegments(command).some((segment) => pushArgsOf(segment) !== null);
-}
-
 /** push で送るコミット。refspec の送り元を返し、refspec が無ければ HEAD (削除だけの refspec は除く) */
 function pushSources(args: string[]): string[] {
   const refspecs = args.filter((w) => !w.startsWith("-")).slice(1);
@@ -295,10 +291,6 @@ function isDeploySegment(segment: string): boolean {
   if (pushArgsOf(segment) !== null) return true;
   const words = deployWords(segment);
   return DEPLOY_PATTERNS.some((re) => re.test(words));
-}
-
-export function isDeployCommand(command: string): boolean {
-  return splitCommandSegments(command).some(isDeploySegment);
 }
 
 /** G-11: push とデプロイの前に pnpm verify を通す (R-21)。人間の許可は要らない */

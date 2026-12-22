@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Caps } from "../src/caps.js";
 import { failedJobTails, gateFinishedReport, newReportCiCache } from "../src/report-ci.js";
 const VERIFY_REPO = "sample-team/quartetto";
-import { PROJECT_CONFIG, askedByHuman, resourceBody } from "./fixtures.js";
+import { PROJECT_CONFIG } from "./fixtures.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const HUB = "https://hub.example";

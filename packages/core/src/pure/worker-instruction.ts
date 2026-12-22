@@ -39,18 +39,3 @@ export function instructionTiming(agentKind: string, hostStart?: string, ref?: S
 export function canDeliverInstruction(timing: InstructionTiming, state: string) {
   return state !== "usage_limited" && (timing === "midway" || state !== "working");
 }
-
-export function instructionStateLabel(item: Pick<WorkerInstruction, "state" | "timing">) {
-  switch (item.state) {
-    case "queued":
-      return item.timing === "after_turn" ? "次のターン待ち" : "送信待ち";
-    case "sending":
-      return "送信中";
-    case "delivered":
-      return "引き渡し済み";
-    case "failed":
-      return "送信失敗";
-    case "unknown":
-      return "受け渡し未確認";
-  }
-}

@@ -1,13 +1,5 @@
 import { type ConsoleTaskItem, taskStatusLabel } from "@quartetto/core/pure/console";
-import {
-  CircleCheck,
-  CircleHelp,
-  CirclePause,
-  CircleX,
-  Eye,
-  LoaderCircle,
-  Rocket,
-} from "lucide-react";
+import { CircleCheck, CircleHelp, CirclePause, CircleX, Eye, LoaderCircle } from "lucide-react";
 import type * as React from "react";
 
 export function statusIcon(status: string): React.ReactNode {
@@ -17,8 +9,6 @@ export function statusIcon(status: string): React.ReactNode {
       return <LoaderCircle size={16} className="spin" />;
     case "review":
       return <Eye size={16} />;
-    case "deploy_waiting":
-      return <Rocket size={16} />;
     case "done":
       return <CircleCheck size={16} />;
     case "cancelled":
@@ -39,8 +29,6 @@ export function statusTone(status: string): string {
   switch (status) {
     case "in_progress":
       return "blue";
-    case "deploy_waiting":
-      return "amber";
     case "review":
       return "violet";
     case "done":

@@ -181,7 +181,6 @@ async function runnerAllows(env: Env, key: ConnectionKey, req: Request) {
   if (req.method === "GET") {
     if (
       path === `/v1/hosts/${device}` ||
-      path === "/v1/deploys" ||
       (path === "/v1/prs" && !!searchParams.get("ref")) ||
       path === "/v1/ci/verify" ||
       path === "/v1/projects" ||

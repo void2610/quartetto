@@ -14,7 +14,6 @@ import { mcpReadPath, mcpReadRpc } from "./mcp-read.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
 import { connectionRoutes, invitationRoutes } from "./routes/connections.js";
-import { deploymentRoutes } from "./routes/deployments.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
 import { mediaRoutes } from "./routes/media.js";
@@ -229,7 +228,6 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   v1.route("/", instructionRoutes());
   v1.route("/", connectionRoutes());
   v1.route("/", recordRoutes());
-  v1.route("/", deploymentRoutes());
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());

@@ -48,21 +48,6 @@ export function isSelfHost(sshHost: string, self: SelfHost): boolean {
   return candidates.some((name) => name !== "" && name === target);
 }
 
-export async function detectSelfHost(run: ProcessRun): Promise<SelfHost> {
-  const read = async (argv: string[]): Promise<string | null> => {
-    try {
-      const res = await run(argv);
-      return res.exitCode === 0 ? res.stdout.trim() || null : null;
-    } catch {
-      return null;
-    }
-  };
-  return {
-    relayHost: await read(["printenv", "QT_RELAY_HOST"]),
-    hostname: await read(["hostname"]),
-  };
-}
-
 async function onSelf(caps: Caps, host: string): Promise<boolean> {
   const self = caps.selfHost ? await caps.selfHost().catch(() => NO_SELF_HOST) : NO_SELF_HOST;
   return isSelfHost(host, self);

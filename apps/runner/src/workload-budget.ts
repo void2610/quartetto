@@ -41,8 +41,8 @@ export interface HostScan {
   procs: HeavyProcess[];
   /** その Mac の最後の操作からの秒数 (ioreg の HIDIdleTime)。読めなければ null */
   humanIdleSec: number | null;
-  /** 前面のアプリの名前。読めなければ null */
-  frontApp: string | null;
+  /** 前面のアプリの pid。読めなければ null */
+  frontPid: number | null;
 }
 
 export function slotsFor(memMb: number | null, estimateMb: number): number {
@@ -106,13 +106,13 @@ export function parseHostScan(stdout: string): HostScan {
     footprintMb: fp.get(p.pid) ?? null,
   }));
   const idle = /^QT_IDLE=(\d+)$/m.exec(stdout)?.[1];
-  const front = /^QT_FRONT=.*"LSDisplayName"="([^"]*)"/m.exec(stdout)?.[1];
+  const front = /^QT_FRONT=.*"pid"=(\d+)/m.exec(stdout)?.[1];
   return {
     memMb: mem ? Math.floor(Number(mem) / 1024 / 1024) : null,
     detected,
     procs,
     humanIdleSec: idle === undefined ? null : Number(idle),
-    frontApp: front ?? null,
+    frontPid: front === undefined ? null : Number(front),
   };
 }
 
@@ -120,7 +120,7 @@ export function parseHostScan(stdout: string): HostScan {
 // 閉じてよいかは「いま作業に使われているか」で決めるので、人間の最後の操作と前面のアプリも読む
 export const HUMAN_USE_SCAN_LINES = [
   `echo "QT_IDLE=$(/usr/sbin/ioreg -c IOHIDSystem | /usr/bin/awk '/HIDIdleTime/ {print int($NF/1000000000); exit}')"`,
-  'echo "QT_FRONT=$(/usr/bin/lsappinfo info -only name "$(/usr/bin/lsappinfo front)" 2>/dev/null)"',
+  'echo "QT_FRONT=$(/usr/bin/lsappinfo info -only pid "$(/usr/bin/lsappinfo front)" 2>/dev/null)"',
 ];
 
 export function hostScanScript(opts: { workDir?: string; footprint?: boolean } = {}): string {
@@ -153,11 +153,11 @@ export function hostScanScript(opts: { workDir?: string; footprint?: boolean } =
 const gb = (mb: number): string => `${(mb / 1024).toFixed(1)}GB`;
 const where = (p: HeavyProcess): string => p.projectPath ?? "プロジェクト不明";
 
-export function budgetRefusal(host: string, scan: HostScan, data?: unknown): string | null {
-  return refusalMessage(host, scan, assessWorkload(data, scan));
-}
-
-function refusalMessage(host: string, scan: HostScan, demand: WorkloadDecision): string | null {
+export function refusalMessage(
+  host: string,
+  scan: HostScan,
+  demand: WorkloadDecision,
+): string | null {
   if (demand.outcome !== "block") return null;
   const running = scan.procs.filter((p) => !p.worker);
   const { usedMb: used, budgetMb: available } = demand;
@@ -190,11 +190,15 @@ export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext, h
   const host = assigned ? assigned.config?.ssh_host : workerHostConfigOf(lease).ssh_host;
   const scan = await readScan(caps, lease, host);
   const decision = assessWorkload(lease.task?.data, scan);
-  // 実行前から開いていた Unity はこの依頼の後片付けに含めない。
+  // 終わったら、この作業で新しく開いた Unity だけを閉じる。
   const external_ref = {
     workload_check: decision,
     ...(assigned && scan
-      ? { muse_unity_clear: !scan.procs.some((p) => p.workload.id === "unity" && !p.worker) }
+      ? {
+          unity_open_before: scan.procs
+            .filter((p) => p.workload.id === "unity" && !p.worker)
+            .map((p) => p.pid),
+        }
       : {}),
   };
   const reason = scan && refusalMessage(String(host), scan, decision);
@@ -209,120 +213,5 @@ export async function checkWorkloadBudget(caps: Caps, lease: LeaseWithContext, h
   return { refusal: { reason, code: decision.code } };
 }
 
-export interface MemoryAlert {
-  workload: Workload;
-  host: string;
-  pid: number;
-  usedMb: number;
-  projectPath: string | null;
-  humanIdleSec: number | null;
-  frontApp: string | null;
-  /** そのプロジェクトで動いている lease (Worker・Muse)。無ければ null */
-  leaseId: string | null;
-}
-
-/** 人間がこの時間より前に操作していれば、その Mac で作業中とみなす */
-export const HUMAN_ACTIVE_SEC = 30 * 60;
-
-/** いま作業に使われているか。人間がその Mac を最近操作したか、そのプロジェクトで lease が動いていれば使われている */
-export function workloadInUse(b: MemoryAlert): boolean {
-  if (b.leaseId) return true;
-  return b.humanIdleSec === null || b.humanIdleSec < HUMAN_ACTIVE_SEC;
-}
-
-export function memoryAlertText(b: MemoryAlert): string {
-  const head = `${b.host} の ${b.workload.label} (pid ${b.pid}) が ${gb(b.usedMb)} まで膨らんでいます (しきい値 ${gb(b.workload.alertMb)})。プロジェクト: ${b.projectPath ?? "不明"}。`;
-  const idle =
-    b.humanIdleSec === null
-      ? "最後の操作は読めず"
-      : `最後の操作から ${Math.floor(b.humanIdleSec / 60)} 分`;
-  const front = b.frontApp ? `、前面は ${b.frontApp}` : "";
-  const lease = b.leaseId ? `、${b.leaseId} が使用中` : "、使っている Worker なし";
-  const usage = `${idle}${front}${lease}`;
-  return workloadInUse(b)
-    ? `${head}作業中 (${usage})。閉じない・閉じさせない (知らせるだけ)`
-    : `${head}いまは使われていないとみられる (${usage})。閉じるかは 利用者が判断する`;
-}
-
-interface LeaseDir {
-  id: string;
-  dir: string;
-}
-
-/** 動いている lease と、そのプロジェクトのフォルダ名 (リポジトリ名か local.path の末尾) */
-async function activeLeaseDirs(caps: Caps, hubUrl: string): Promise<LeaseDir[]> {
-  const [leasesOut, projectsOut] = await Promise.all([
-    hubGet(caps.fetch, hubUrl, "/v1/leases", { status: "active" }).catch(() => null),
-    hubGet(caps.fetch, hubUrl, "/v1/projects").catch(() => null),
-  ]);
-  type Project = { id: string; repo?: string | null; config?: Record<string, unknown> };
-  type Lease = {
-    id: string;
-    project_id: string;
-    host_id?: string;
-    external_ref?: Record<string, unknown>;
-  };
-  const projects = new Map(
-    ((projectsOut as { items?: Project[] } | null)?.items ?? []).map((pr) => [pr.id, pr]),
-  );
-  return ((leasesOut as { items?: Lease[] } | null)?.items ?? []).flatMap((lease) => {
-    const project = projects.get(lease.project_id);
-    const recorded = lease.external_ref?.workdir;
-    const path =
-      typeof recorded === "string"
-        ? recorded
-        : (workspaceOverride(project?.config, lease.host_id ?? "") ??
-          projectLocalOf(project?.config, lease.host_id)?.path ??
-          project?.repo);
-    const dir = path?.replace(/\/+$/, "").split("/").pop();
-    return dir ? [{ id: lease.id, dir }] : [];
-  });
-}
-
-/** projectPath のフォルダ名が lease のプロジェクトと同じなら、その lease が使っている */
-export function leaseUsing(leases: readonly LeaseDir[], projectPath: string | null): string | null {
-  const base = projectPath?.replace(/\/+$/, "").split("/").pop();
-  if (!base) return null;
-  return leases.find((l) => l.dir === base)?.id ?? null;
-}
-
-/** しきい値を超えた重い作業のプロセスを各 Mac から集める (5分おき) */
-export async function scanMemoryAlerts(
-  caps: Caps,
-  hubUrl: string,
-  now: number = Date.now(),
-): Promise<MemoryAlert[]> {
-  if (state.memoryCheckedAt && now - state.memoryCheckedAt < CHECK_EVERY_MS) return [];
-  state.memoryCheckedAt = now;
-  const hostsOut = await hubGet(caps.fetch, hubUrl, "/v1/hosts").catch(() => null);
-  if (!hostsOut) return [];
-  const leases = await activeLeaseDirs(caps, hubUrl);
-  const found: MemoryAlert[] = [];
-  const hosts = new Set(
-    relayHostsOf(hostsOut)
-      .filter((h) => h.config?.platform === "darwin")
-      .map((h) => h.sshHost),
-  );
-  for (const host of hosts) {
-    const out = await runShellOnHost(caps, host, hostScanScript({ footprint: true }), {
-      timeoutMs: 60_000,
-    }).catch(() => null);
-    if (!out || out.result.exitCode !== 0) continue;
-    const scan = parseHostScan(out.result.stdout);
-    for (const p of scan.procs) {
-      const used = usedMb(p);
-      if (used > p.workload.alertMb)
-        found.push({
-          host,
-          workload: p.workload,
-          pid: p.pid,
-          usedMb: used,
-          projectPath: p.projectPath,
-          humanIdleSec: scan.humanIdleSec,
-          frontApp: scan.frontApp,
-          leaseId: leaseUsing(leases, p.projectPath),
-        });
-    }
-  }
-  return found;
-}
+/** 最後の操作からこの秒数以内なら、前面のアプリを人間が使っているとみる。開いた直後の Unity は自動で前面に来るので短くする */
+export const HUMAN_ACTIVE_SEC = 120;

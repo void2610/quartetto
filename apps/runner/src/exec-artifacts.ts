@@ -1,7 +1,6 @@
 import { isServiceOnlyUrl, normalizeArtifactKind } from "@quartetto/core/pure/deliverable";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import type { Caps } from "./caps.js";
-import { artifactDataWithDeploy, supersedeReplacedCommits } from "./deploy-gate.js";
 import { hubGet, hubPut } from "./hub-client.js";
 import { linkReportedVideos, reportKeyOf } from "./report-videos.js";
 
@@ -64,44 +63,14 @@ export async function linkReportedArtifacts(
       reportKeyOf(status.report),
     );
   }
-  const have = new Map((linked.items ?? []).map((a) => [`${a.kind} ${a.ref}`, a]));
-  const registeredCommits: string[] = [];
+  const have = new Set((linked.items ?? []).map((a) => `${a.kind} ${a.ref}`));
   for (const a of wanted) {
-    const kind = normalizeArtifactKind(a.kind, a.ref);
-    const existing = have.get(`${kind} ${a.ref}`);
-    // もう結んであるものは飛ばす。ただし面の判定の無いコミットは、判定を付けて上書き登録する
-    if (existing && (kind !== "commit" || existing.data?.deploy)) {
-      if (kind === "commit") registeredCommits.push(a.ref);
-      continue;
-    }
-    const data = await artifactDataWithDeploy(
-      caps.processRun,
-      caps.repositoryRoot?.() ?? null,
-      a.kind,
-      a.ref,
-      undefined,
-      { fetch: caps.fetch, url: hubUrl },
-    );
-    if (existing && !data) continue;
-    const ok = await hubPut(fetch, hubUrl, "/v1/artifacts", {
+    if (have.has(`${normalizeArtifactKind(a.kind, a.ref)} ${a.ref}`)) continue;
+    await hubPut(fetch, hubUrl, "/v1/artifacts", {
       kind: a.kind,
       ref: a.ref,
       task_id: taskId,
       lease_id: ctx.lease.id,
-      ...(data ? { data } : {}),
-    }).then(
-      () => true,
-      () => false,
-    );
-    if (ok && kind === "commit") registeredCommits.push(a.ref);
+    }).catch(() => undefined);
   }
-  await supersedeReplacedCommits(
-    caps.processRun,
-    caps.repositoryRoot?.() ?? null,
-    { fetch: caps.fetch, url: hubUrl },
-    ctx.lease.id,
-    taskId,
-    registeredCommits,
-    linked.items ?? [],
-  );
 }

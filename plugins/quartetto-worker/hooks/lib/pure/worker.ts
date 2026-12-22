@@ -110,83 +110,6 @@ export function requireBranchPolicy(config: unknown, projectId: string): BranchP
   return policy;
 }
 
-/**
- * agents.config の鍵で、エージェントの動きを変えるもの (kind ごと)。登録で必須にし、
- * アダプターは値が無いときに補わず誤りにする。"string" は空でない文字列、
- * "string|null" は null で「無し」を明示する、配列は取りうる値
- */
-export type WorkerConfigKey = "string" | "string|null" | "boolean" | readonly string[];
-/** どの kind にも要る鍵 */
-const COMMON_WORKER_CONFIG_KEYS: Record<string, WorkerConfigKey> = {
-  /** true なら同じプロジェクトの lease を同時に1つまでにする (Hub の lease の取得が見る) */
-  one_lease_per_project: "boolean",
-};
-export const WORKER_CONFIG_KEYS: Record<
-  string,
-  Record<string, WorkerConfigKey>
-> = Object.fromEntries(
-  Object.entries(LEGACY_CONFIG).map(([kind, keys]) => [
-    kind,
-    { ...COMMON_WORKER_CONFIG_KEYS, ...keys },
-  ]),
-);
-
-/** エージェントの行の config の欠け・誤り。つながりはエージェントと台の行が持つので共通の鍵だけを見る */
-export function agentWorkerConfigProblems(config: Record<string, unknown>): string[] {
-  return configProblemsFor(COMMON_WORKER_CONFIG_KEYS, config);
-}
-
-/** agent の config の欠け・誤りを「鍵の名前」で返す。知らない kind は kind を返す */
-export function workerConfigProblems(kind: string, config: Record<string, unknown>): string[] {
-  const keys = WORKER_CONFIG_KEYS[kind];
-  if (!keys) return ["kind"];
-  return configProblemsFor(keys, config);
-}
-
-function configProblemsFor(
-  keys: Record<string, WorkerConfigKey>,
-  config: Record<string, unknown>,
-): string[] {
-  const problems: string[] = [];
-  for (const [key, spec] of Object.entries(keys)) {
-    const value = config[key];
-    const ok =
-      spec === "string"
-        ? typeof value === "string" && value.length > 0
-        : spec === "string|null"
-          ? value === null || (typeof value === "string" && value.length > 0)
-          : spec === "boolean"
-            ? typeof value === "boolean"
-            : typeof value === "string" && spec.includes(value);
-    if (!ok) problems.push(`config.${key}`);
-  }
-  return problems;
-}
-
-/** アダプターが agent の config の文字列を読む。無ければ補わずに投げる */
-export function workerConfigString(
-  worker: { id: string; config: Record<string, unknown> },
-  key: string,
-): string {
-  const value = worker.config[key];
-  if (typeof value !== "string" || !value) {
-    throw new Error(
-      `agent ${worker.id} の config.${key} がありません。qt_agent_put / qt_host_put / qt_provider_put で登録する`,
-    );
-  }
-  return value;
-}
-
-/** null で「無し」を明示する鍵を読む。鍵そのものが無いときは補わずに投げる */
-export function workerConfigNullable(
-  worker: { id: string; config: Record<string, unknown> },
-  key: string,
-): string | null {
-  const value = worker.config[key];
-  if (value === null) return null;
-  return workerConfigString(worker, key);
-}
-
 /** lease + agent + project + task (あれば) をまとめた、アダプターへ渡す文脈 */
 export interface LeaseWithContext {
   runnerPermissionDigest?: string;
@@ -397,14 +320,6 @@ export interface AgentAdapter {
   ): Promise<void> | Promise<"clicked" | "not_clicked" | "unconfirmed" | undefined>;
   close(lease: LeaseWithContext): Promise<void>;
 }
-
-/**
- * interrupt を持つエージェントの kind。Console は lease のエージェントがここに無ければ「止める」を出さない。
- * codex・antigravity は実行中のプロセスを殺すしか無く、終了コードで failed になるので載せない
- */
-export const INTERRUPTIBLE_AGENT_KINDS: readonly string[] = Object.entries(WORKER_PROFILES)
-  .filter(([, profile]) => profile.interrupt)
-  .map(([kind]) => kind);
 
 /** 作業ブランチ名の既定 (QT-BRANCH が無い古い指示書向けの fallback)。
  *  FIX-22 / R-33: 命名規則は廃止され、ブランチは QT-BRANCH で指定する */

@@ -37,23 +37,3 @@ export async function readRateLimitResetAt(
     return fallback;
   }
 }
-
-/** ssh 越しでも使えるシェル。認証が通れば GH_OK、上限なら GH_LIMIT <reset の秒>、それ以外は GH_NG */
-export function ghStatusShell(pathSetup: string): string {
-  return [
-    `${pathSetup}; if gh auth status -h github.com >/dev/null 2>&1; then echo GH_OK; else`,
-    `r=$(gh api rate_limit --jq '.resources.core | "\\(.remaining) \\(.reset)"' 2>/dev/null);`,
-    'case "$r" in "0 "*) echo "GH_LIMIT ${r#0 }";; *) echo GH_NG;; esac; fi',
-  ].join(" ");
-}
-
-export type GhShellState = { kind: "ok" } | { kind: "ng" } | { kind: "limit"; resetAt: number };
-
-/** ghStatusShell の出力を読む。読めなければ null */
-export function parseGhShellState(stdout: string): GhShellState | null {
-  if (stdout.includes("GH_OK")) return { kind: "ok" };
-  const m = stdout.match(/GH_LIMIT (\d+)/);
-  if (m) return { kind: "limit", resetAt: Number(m[1]) * 1000 };
-  if (stdout.includes("GH_NG")) return { kind: "ng" };
-  return null;
-}

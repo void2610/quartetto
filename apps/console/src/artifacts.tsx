@@ -126,37 +126,6 @@ export function ArtifactLine({
   );
 }
 
-/** 作業カードの下の成果物 (最大3件と「ほか N 件をタスクで見る」) */
-export function LeaseCardArtifacts({
-  artifacts,
-  total,
-  taskId,
-  repo,
-  now,
-}: {
-  artifacts: readonly ConsoleArtifactBrief[];
-  total: number;
-  taskId: string;
-  repo: string | null;
-  now: Date;
-}) {
-  if (artifacts.length === 0) return null;
-  const taskHref = routeHash({ kind: "task", taskId });
-  const rest = total - artifacts.length;
-  return (
-    <div className="lease-artifacts" data-lease-artifacts={taskId}>
-      {artifacts.map((a) => (
-        <ArtifactLine key={a.id} artifact={a} repo={repo} now={now} fallbackHref={taskHref} />
-      ))}
-      {rest > 0 ? (
-        <a className="lease-artifacts-more" href={taskHref}>
-          ほか {rest} 件をタスクで見る
-        </a>
-      ) : null}
-    </div>
-  );
-}
-
 export interface ArtifactsViewProps {
   projects: readonly ConsoleProjectItem[];
   now: Date;

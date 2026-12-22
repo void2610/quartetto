@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
-import { workerConfigProblems } from "@quartetto/core/pure/worker";
 import { describe, expect, it, vi } from "vitest";
 import { localCaps } from "../runner/runtime.js";
 import { createClaudeApiAdapter, parseClaudeStreamEvents } from "../src/adapters/claude-api.js";
@@ -175,12 +174,6 @@ describe("claude-api のイベント解釈", () => {
 });
 
 describe("claude-api アダプター", () => {
-  it("config の鍵がそろっていれば Hub の登録で通る", () => {
-    expect(workerConfigProblems("claude-api", { ...AGENT_CONFIG["claude-api"] })).toEqual([]);
-    const { api_key_file: _, ...missing } = AGENT_CONFIG["claude-api"];
-    expect(workerConfigProblems("claude-api", missing)).toEqual(["config.api_key_file"]);
-  });
-
   it("start は作業ブランチと禁止の設定を用意してから、API キーで claude -p を work_kind のモデルで起こす", async () => {
     const { caps, scripts } = fakeCaps();
     const out = await createClaudeApiAdapter(caps).start(

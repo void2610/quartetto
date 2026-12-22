@@ -29,13 +29,6 @@ export {
   isSearchShortcut,
   titleNumber,
 } from "./view-search.js";
-export {
-  type DecisionContent,
-  parseDecisionContent,
-  decisionTitle,
-  type DecisionOption,
-  parseDecisionOption,
-} from "./decision-content.js";
 
 export interface SidebarProject {
   id: string | null;

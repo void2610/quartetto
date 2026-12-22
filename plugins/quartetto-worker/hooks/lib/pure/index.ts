@@ -4,7 +4,6 @@ export * from "./artifact-view.js";
 export * from "./brief.js";
 export * from "./console.js";
 export * from "./deliverable.js";
-export * from "./deploy.js";
 export * from "./worker.js";
 export * from "./ids.js";
 export * from "./labels.js";
