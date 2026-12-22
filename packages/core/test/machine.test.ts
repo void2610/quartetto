@@ -14,26 +14,32 @@ const base: MachineReport = {
 };
 
 describe("マシンの読み方", () => {
-  it("スワップに出た分も要る量に足し、物理メモリを超えた量を出す", () => {
-    expect(machineView(base)).toMatchObject({ free_mb: 6 * GB, overflow_mb: 0, worst: "ok" });
-    const swapped = { ...base, swap: { total_mb: 8 * GB, used_mb: 7 * GB } };
+  const unity = (memory_mb: number) =>
+    ({ workload: "unity", folder: null, memory_mb, origin: "local", minutes: null }) as const;
+
+  it("箱は物理メモリの今の使用量で、スワップは別に数える", () => {
+    const swapped = { ...base, swap: { total_mb: 10 * GB, used_mb: 9 * GB } };
     expect(machineView(swapped)).toMatchObject({
-      demand_mb: 17 * GB,
-      free_mb: 0,
-      overflow_mb: GB,
-      memory: "warn",
+      free_mb: 6 * GB,
+      overflow_mb: 0,
+      memory: "ok",
+      swap: "warn",
     });
-    const heavy = { ...base, swap: { total_mb: 8 * GB, used_mb: 8 * GB } };
-    expect(machineView(heavy).memory).toBe("bad");
+    expect(machineView(base).swap).toBe("ok");
   });
 
-  it("重い作業の合計が端末全体の値を超えても、箱の中身が負にならない", () => {
-    const heavy = [
-      { workload: "unity", folder: null, memory_mb: 12 * GB, origin: "local", minutes: null },
-    ] as const;
-    const view = machineView({ ...base, heavy: [...heavy] });
-    expect(view.other_mb).toBe(0);
-    expect(view.demand_mb).toBe(12 * GB);
+  it("重い作業が端末の使用中の値を超えたら、OS の分を残して箱を描く", () => {
+    expect(machineView({ ...base, heavy: [unity(12 * GB)] })).toMatchObject({
+      other_mb: 2 * GB,
+      free_mb: 2 * GB,
+      memory: "ok",
+    });
+    expect(machineView({ ...base, heavy: [unity(9 * GB), unity(8 * GB)] })).toMatchObject({
+      other_mb: 2 * GB,
+      free_mb: 0,
+      overflow_mb: 3 * GB,
+      memory: "bad",
+    });
   });
 
   it("CPU はコアの数、ディスクは残りの量と割合の悪い方で決める", () => {

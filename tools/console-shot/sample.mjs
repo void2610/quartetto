@@ -143,7 +143,7 @@ function status(empty) {
           swap: { total_mb: 9.2 * GB, used_mb: 7.9 * GB },
           disk: { total_mb: 460 * GB, free_mb: 31 * GB },
           heavy: [
-            unity("tidepool", 5.6, "local", 272),
+            unity("tidepool", 7.6, "local", 272),
             unity("orchard", 3.9, "ci", 8),
             unity("orchard", 3.7, "ai", 3),
           ],

@@ -31,32 +31,30 @@ export type Tone = "ok" | "warn" | "bad";
 const share = (part: number, whole: number) => (whole > 0 ? Math.max(0, part / whole) : 0);
 
 export interface MachineView {
-  /** いま要るメモリ。スワップに出た分も、戻れば要るので足す */
+  /** 箱に入っている量。OS の最低限と重い作業の合計が、端末の値を超えることがある */
   demand_mb: number;
   /** 重い作業のほか (OS とアプリ) */
   other_mb: number;
   free_mb: number;
-  /** 物理メモリに収まらず、スワップに頼っている分 */
+  /** 重い作業が物理メモリに収まらない分 */
   overflow_mb: number;
   memory: Tone;
+  /** 物理メモリの半分を超えてスワップに出ると、切り替えのたびに待たされる */
+  swap: Tone;
   load_ratio: number;
   cpu: Tone;
   disk: Tone;
-  worst: Tone;
 }
 
 const GB = 1024;
-const worstOf = (tones: Tone[]): Tone =>
-  tones.includes("bad") ? "bad" : tones.includes("warn") ? "warn" : "ok";
-
 export function machineView(m: MachineReport): MachineView {
   const heavy = m.heavy.reduce((sum, p) => sum + p.memory_mb, 0);
-  // 重い作業の合計は圧縮前の量なので、端末全体の値を超えることがある。大きい方に合わせて箱を描く
-  const demand = Math.max(m.memory.used_mb + (m.swap?.used_mb ?? 0), heavy);
+  // 重い作業は圧縮やスワップに出た分も数えるので、端末の使用中の値より大きくなることがある
+  const demand = Math.max(m.memory.used_mb, heavy + RESERVED_MB);
   const total = m.memory.total_mb;
   const ratio = share(m.load, m.cores);
-  // 動いていないアプリがスワップに残っているだけでも少し超えるので、大きく超えたときだけ悪いとみなす
-  const memory: Tone = demand > total * 1.1 ? "bad" : demand > total * 0.9 ? "warn" : "ok";
+  const memory: Tone = demand > total ? "bad" : demand > total * 0.9 ? "warn" : "ok";
+  const swap: Tone = (m.swap?.used_mb ?? 0) > total / 2 ? "warn" : "ok";
   const cpu: Tone = ratio > 1.5 ? "bad" : ratio > 1 ? "warn" : "ok";
   const free = m.disk ? share(m.disk.free_mb, m.disk.total_mb) : 1;
   const freeMb = m.disk?.free_mb ?? Number.POSITIVE_INFINITY;
@@ -68,10 +66,10 @@ export function machineView(m: MachineReport): MachineView {
     free_mb: Math.max(0, total - demand),
     overflow_mb: Math.max(0, demand - total),
     memory,
+    swap,
     load_ratio: ratio,
     cpu,
     disk,
-    worst: worstOf([memory, cpu, disk]),
   };
 }
 

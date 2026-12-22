@@ -78,7 +78,7 @@ export function QuotaCard({
   const providers = [...status.providers]
     .filter((p) => p.enabled)
     .sort((a, b) => a.sort_order - b.sort_order)
-    .map((p) => p.name)
+    .map(providerName)
     .join("・");
   return (
     <Card
@@ -155,6 +155,9 @@ export function AgentSettings({ status, title }: { status: ConsoleStatus; title:
   );
 }
 
+/** 登録名が「AI の名前（提供先）」なら、提供先だけを出す */
+const providerName = ({ name }: { name: string }) => /（(.+)）$/u.exec(name)?.[1] ?? name;
+
 /** Claude API の提供先。上から順に、使えるものを使う */
 export function ProviderSettings({ status, now }: { status: ConsoleStatus; now: Date }) {
   const { view, controlsFor } = useSettingsControls(
@@ -167,7 +170,7 @@ export function ProviderSettings({ status, now }: { status: ConsoleStatus; now: 
     <Card title="Claude API の提供先" note="上から順に使います">
       {view.map((provider) => (
         <div className="setting-row is-provider" key={provider.id} data-provider={provider.id}>
-          <span className="row-name">{provider.name}</span>
+          <span className="row-name">{providerName(provider)}</span>
           <SettingsSwitch
             label={`${provider.name} を使う`}
             checked={provider.enabled}

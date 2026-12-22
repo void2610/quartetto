@@ -62,10 +62,10 @@ function Slots({ active, max }: { active: number; max: number | null }) {
   );
 }
 
-/** いま使えるメモリの言い方。物理メモリを超えた分はスワップに出ていて、動きが遅くなる */
+/** いま使えるメモリの言い方。物理メモリを超えると、スワップに頼って動きが遅くなる */
 function roomText(view: MachineView): string {
   return view.overflow_mb > 0
-    ? `メモリから ${gbText(view.overflow_mb)} GB あふれています`
+    ? `メモリが ${gbText(view.overflow_mb)} GB 足りません`
     : `メモリの残り ${gbText(view.free_mb)} GB`;
 }
 
@@ -164,6 +164,11 @@ function MachineRow({
           {report && view ? (
             <>
               <span data-tone={view.memory}>{roomText(view)}</span>
+              {report.swap && view.swap !== "ok" ? (
+                <span>
+                  スワップ <b data-tone={view.swap}>{gbText(report.swap.used_mb)} GB</b>
+                </span>
+              ) : null}
               <span>
                 CPU <b data-tone={view.cpu}>{Math.round(view.load_ratio * 100)}%</b>
               </span>
@@ -259,7 +264,8 @@ function MachineNow({
           {report.swap ? (
             <p className="hint">
               {view.overflow_mb > 0 ? "箱の下の赤い線が、物理メモリに収まらない分です。" : ""}
-              スワップに {gbText(report.swap.used_mb)} GB 出ています
+              ほかに <b data-tone={view.swap}>{gbText(report.swap.used_mb)} GB</b>{" "}
+              がスワップに出ています
             </p>
           ) : null}
           {report.disk ? (
