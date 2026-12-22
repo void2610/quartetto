@@ -127,7 +127,7 @@ export const REPLY_LANDED_TIMEOUT_MS = 30_000;
 // 重い端末では画面の表示が遅れるため、送信全体の期限を環境変数で延ばせるようにする
 export function museSubmitBudgetMs(env: Record<string, string | undefined> = process.env) {
   const value = Number(env.QT_MUSE_SUBMIT_TIMEOUT_MS);
-  return Number.isFinite(value) && value >= 30_000 ? Math.min(value, 600_000) : 120_000;
+  return Number.isFinite(value) && value >= 30_000 ? Math.min(value, 600_000) : 240_000;
 }
 const REPLY_PERSISTED_WAIT_MS = 20_000;
 
@@ -953,22 +953,22 @@ export class MuseDriver {
     windows: import("@quartetto/core/pure/usage").UsageWindow[];
     measured_at: string;
   }> {
-    const page = await this.open(15_000);
+    const page = await this.open(60_000);
     // 定期計測の遅延で通常の送信や停止も長時間待たせない。
-    const timer = setTimeout(() => void page.close().catch(() => {}), 75_000);
+    const timer = setTimeout(() => void page.close().catch(() => {}), 110_000);
     try {
       page.setDefaultTimeout(5_000);
-      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded", timeout: 12_000 });
+      await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded", timeout: 30_000 });
       const dock = page.locator(SELECTORS.dockMoreCss).filter({ visible: true }).first();
       await this.required(page, "dock-more", async () => {
         await dock
           .or(page.getByRole("button", { name: /^(ログイン|サインイン|log in|sign in)$/i }))
           .first()
-          .waitFor({ state: "visible", timeout: 15_000 });
+          .waitFor({ state: "visible", timeout: 45_000 });
       });
       if (await museSignInRequired(page)) throw new BeforeMuseSend("sign_in_required");
       // 端末が重いと、ボタンが見えてから操作できるまで (inert が外れるまで) 20 秒近くかかる。
-      await this.required(page, "dock-ready", () => dock.click({ timeout: 35_000 }));
+      await this.required(page, "dock-ready", () => dock.click({ timeout: 60_000 }));
       await this.required(page, "settings-menu", () =>
         page
           .getByRole("menuitem", { name: new RegExp(SELECTORS.settingsNames.join("|")) })
@@ -1005,7 +1005,7 @@ export class MuseDriver {
     beforeSend?: () => void,
   ): Promise<{ task_url: string; state: "running" }> {
     const end = Date.now() + museSubmitBudgetMs();
-    const page = await this.open(40_000).catch(() => {
+    const page = await this.open(60_000).catch(() => {
       throw new BeforeMuseSend("browser_start");
     });
     try {

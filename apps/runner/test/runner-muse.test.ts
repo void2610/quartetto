@@ -186,7 +186,7 @@ it("照会は送信より早く打ち切り、時間切れを停止や完了の�
     observation_blocker: "muse_observation_unconfirmed",
   });
   expect(museThreadControl(caps)?.stopped(response)).toBe(false);
-  expect(run.mock.calls[0]?.[1]).toBe(45_000);
+  expect(run.mock.calls[0]?.[1]).toBe(80_000);
   await expect(runQtMuse(caps, ctx, ["submit", "--goal", "本文"])).rejects.toThrow(
     "muse_command_timeout",
   );

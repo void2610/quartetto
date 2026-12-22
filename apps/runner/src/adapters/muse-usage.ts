@@ -4,7 +4,7 @@ import { hubGet } from "../hub-client.js";
 import { museHostOf } from "./muse.js";
 import { UsageBusy, UsageReadError, type UsageReader, checkUsageCommand } from "./usage-common.js";
 
-const MUSE_USAGE_TIMEOUT_MS = 120_000;
+const MUSE_USAGE_TIMEOUT_MS = 190_000;
 
 /** qt-muse usage の出力 (JSON 1行) から窓を取り出す */
 export function parseQtMuseUsage(stdout: string): UsageWindow[] {

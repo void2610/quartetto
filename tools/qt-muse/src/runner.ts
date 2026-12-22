@@ -31,7 +31,7 @@ function isRestartRequest(stdin: string) {
   }
 }
 
-export const RUNNER_STATUS_BUDGET_MS = 25_000;
+export const RUNNER_STATUS_BUDGET_MS = 60_000;
 
 export class MissingMuseReceiptError extends Error {}
 

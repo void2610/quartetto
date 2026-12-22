@@ -329,13 +329,13 @@ export async function runQtMuse(
       throw new Error("Muse の操作ホストまたは担当タスクが一致しません");
     const request = { lease_id: lease.lease.id, task_id, args };
     // 送信は順番待ち、画面での送信と確認、SSH の接続と終了の余裕をそれぞれ取る。
-    // status のロックは最長2秒、画面は25秒。接続と終了を含めても通常の
+    // status のロックは最長2秒、画面は60秒。接続と終了を含めても通常の
     // 書き込みと同じ210秒待つ必要はない。時間切れから停止や完了を推測しない。
     const timeout =
       args[0] === "submit"
-        ? QT_MUSE_LOCK_WAIT_MS + 120_000 + 20_000
+        ? QT_MUSE_LOCK_WAIT_MS + 240_000 + 20_000
         : args[0] === "status" || args[0] === "lookup"
-          ? 45_000
+          ? 80_000
           : QT_MUSE_TIMEOUT_MS;
     const invoke = async (operation: typeof request) => {
       try {

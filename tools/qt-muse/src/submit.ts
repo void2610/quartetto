@@ -63,7 +63,7 @@ export async function findNewSideChat(page: Page, end: number): Promise<Locator>
   for (;;) {
     checkOrigin(page);
     if (await button.isVisible()) {
-      await button.click({ trial: true, timeout: remaining(end, 45_000) });
+      await button.click({ trial: true, timeout: remaining(end, 120_000) });
       return button;
     }
     if (await login.isVisible()) throw new BeforeMuseSend("sign_in_required");
@@ -93,7 +93,11 @@ async function prepare(page: Page, goal: string, end: number) {
   try {
     await page.goto(MUSE_BASE_URL, { waitUntil: "commit", timeout: remaining(end, 45_000) });
     phase = "new_side_chat";
-    const button = await findNewSideChat(page, Math.min(end, Date.now() + 45_000));
+    // Mac が混むと画面がそろうまで 1 分を超えるため、入力と送信の 70 秒を残して待つ。
+    const button = await findNewSideChat(
+      page,
+      Math.max(Math.min(end, Date.now() + 45_000), end - 70_000),
+    );
     checkOrigin(page);
     const previous = threadUrl(page.url());
     await button.click({ timeout: remaining(end, 30_000) });
