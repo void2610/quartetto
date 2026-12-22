@@ -48,7 +48,6 @@ function fakeCaps(stdout: string | (() => string), seen?: string[][]): Caps {
       seen?.push([argv[1] ?? "", ...remoteArgv(argv[2] ?? "")]);
       return { exitCode: 0, stdout: typeof stdout === "function" ? stdout() : stdout, stderr: "" };
     },
-    toolCall: async () => ({ result: { head: { ref: "qt/tsk_0123456789abcdef-work" } } }),
   } as unknown as Caps;
 }
 
@@ -88,7 +87,8 @@ describe("muse アダプター (9.4, MU-04)", () => {
       ...ctx,
       lease: { ...ctx.lease, external_ref: { task_url: "https://muse.ai/thread/x" } },
     };
-    await adapter.approve?.(lease).catch(() => undefined);
+    await adapter.close(lease).catch(() => undefined);
+    await adapter.send(lease, "続けて").catch(() => undefined);
     expect(
       inits.some(
         (i) => (i as { timeoutMs?: number } | undefined)?.timeoutMs === QT_MUSE_TIMEOUT_MS,
@@ -254,89 +254,6 @@ describe("muse アダプター (9.4, MU-04)", () => {
     for (const word of ["", "a b", "'", "a'b'c", "\\", "\n", "$HOME", "*"]) {
       expect(remoteArgv(shellJoin([word]))).toEqual([word]);
     }
-  });
-
-  it("approve は qt-muse approve を呼び、押したカードとボタンを返す", async () => {
-    const seen: string[][] = [];
-    const caps = fakeCaps(
-      JSON.stringify({
-        ok: true,
-        card_kind: "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可",
-        button: "一度だけ許可",
-      }),
-      seen,
-    );
-    expect(await createMuseAdapter(caps).approve?.(ctx)).toEqual({
-      chat_title: null,
-      card_kind: "MuseにCloudflareでexecuteを実行することを許可しますか？ 一度だけ許可",
-      button: "一度だけ許可",
-    });
-    expect(seen[0]?.[2]).toBe("approve");
-    const driver = fakeCaps(
-      JSON.stringify({
-        state: "driver_error",
-        error: "承認ボタンが見つかりません",
-        diagnostics: "/d/x",
-      }),
-    );
-    await expect(createMuseAdapter(driver).approve?.(ctx)).rejects.toThrow("診断の保存先: /d/x");
-  });
-
-  it("approveAuto は qt-muse approve --auto-approve true を呼び、押したサイドチャットを返す", async () => {
-    const seen: string[][] = [];
-    const caps = fakeCaps(
-      JSON.stringify({
-        ok: true,
-        chat_title: "自動承認のサイドチャット",
-        card_kind: "ssh-github-port-22",
-        button: "このサイトで常に許可",
-      }),
-      seen,
-    );
-    const approval = {
-      id: "ssh-github-port-22",
-      request:
-        "Muse に SSH 経由で github に接続することを許可しますか？（「常に許可」はポート 22 の github のみを対象とします）",
-      button: "このサイトで常に許可",
-    };
-    expect(await createMuseAdapter(caps).approveAuto?.(ctx, approval)).toEqual({
-      chat_title: "自動承認のサイドチャット",
-      card_kind: "ssh-github-port-22",
-      button: "このサイトで常に許可",
-    });
-    expect(seen[0]).toEqual([
-      "mac-b",
-      "qt-muse",
-      "approve",
-      "--task",
-      "https://muse.ai/task/9",
-      "--auto-approve",
-      "true",
-    ]);
-    // 押せなかった (表に無い・ボタンが無い・使用中) ときは例外にし、見張りが起こしに出す
-    for (const out of [
-      { state: "driver_error", error: "自動で押してよい表に無い承認なので押しません" },
-      { state: "busy", error: "qt-muse のプロファイルは使用中です" },
-    ]) {
-      await expect(
-        createMuseAdapter(fakeCaps(JSON.stringify(out))).approveAuto?.(ctx, approval),
-      ).rejects.toThrow("自動承認に失敗しました");
-    }
-  });
-
-  it("deny は qt-muse deny を呼び、driver_error は例外にする", async () => {
-    const seen: string[][] = [];
-    const caps = fakeCaps(JSON.stringify({ ok: true }), seen);
-    await createMuseAdapter(caps).deny?.(ctx);
-    expect(seen[0]?.[2]).toBe("deny");
-    const driver = fakeCaps(
-      JSON.stringify({
-        state: "driver_error",
-        error: "許可しないボタンが見つかりません",
-        diagnostics: "/d/y",
-      }),
-    );
-    await expect(createMuseAdapter(driver).deny?.(ctx)).rejects.toThrow("診断の保存先: /d/y");
   });
 
   it("プロファイルの使用中 (busy) は failed にせず working のまま、返信は届かなかったことを例外にする", async () => {
@@ -754,7 +671,12 @@ describe("muse アダプター (9.4, MU-04)", () => {
       state: "working",
       progress_observation: "confirmed_idle",
     });
-    expect(await status({ ...sample, thread_open_items: null })).not.toHaveProperty(
+    // 返事を書く前に止まった会話 (項目が1つも出ない)
+    expect(await status({ ...sample, thread_open_items: null })).toHaveProperty(
+      "progress_observation",
+      "confirmed_idle",
+    );
+    expect(await status({ ...sample, thread_open_items: 1 })).not.toHaveProperty(
       "progress_observation",
     );
     expect(await status({ ...sample, panel_state: "unknown" })).not.toHaveProperty(

@@ -243,7 +243,6 @@ describe("worker-plugin の起動前チェック", () => {
         return json(200, { id: TASK, title: "タスク", status: "in_progress" });
       return json(404, { error: { code: "not_found", message: url } });
     };
-    const toolCall = async () => ({ result: [{ type: "text", text: "{}" }] });
     const processRun = async (argv: readonly string[]) => {
       const script = argv[2] ?? "";
       scripts.push(script);
@@ -257,7 +256,7 @@ describe("worker-plugin の起動前チェック", () => {
       return ok("");
     };
     return {
-      caps: { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps,
+      caps: { fetch: askedByHuman(fetch), processRun } as unknown as Caps,
       scripts,
     };
   }

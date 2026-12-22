@@ -279,27 +279,6 @@ export async function runQtMuse(
   lease: LeaseWithContext,
   args: string[],
 ): Promise<QtMuseOutput> {
-  if (
-    lease.runnerPermissionDigest &&
-    !caps.museControl &&
-    (args[0] === "approve" || args[0] === "deny")
-  ) {
-    const out = await runQtMuseOnHost(caps, sshHost(lease), [
-      "decision",
-      "--choice",
-      args[0],
-      "--task",
-      taskUrl(lease),
-      "--card",
-      lease.runnerPermissionDigest,
-      "--lease-id",
-      lease.lease.id,
-      "--task-id",
-      String(lease.lease.task_id),
-    ]);
-    if (!out.ok) throw new Error(out.error ?? "Muse の許可操作を確認できません");
-    return out;
-  }
   if (lease.lease.external_ref?.runner_request_id) {
     const control = caps.museControl;
     const task_id = lease.lease.task_id;
@@ -617,11 +596,12 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
             reply_pending: true,
             // qt-muse distinguishes a waiting reply to the sent request from an explicit approval.
             // An idle panel for this exact thread is positive evidence; unknown isn't.
+            // 返事を書く前に止まった会話には項目が1つも出ず、件数は null のままになる。
             ...(signals.panel_state !== "unknown" &&
             signals.panel_status !== null &&
             signals.busy === false &&
             signals.stop_visible === false &&
-            signals.thread_open_items === 0
+            !signals.thread_open_items
               ? { progress_observation: "confirmed_idle" as const }
               : {}),
           };
@@ -654,7 +634,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
             };
           }
           const text = `\`\`\`qt-report\n${JSON.stringify(out.report)}\n\`\`\``;
-          const verified = await verifyFinished(caps.toolCall, lease, text, caps.processRun);
+          const verified = await verifyFinished(caps.processRun, lease, text);
           return verified.state === "needs_input" ? { ...verified, turn_ended: true } : verified;
         }
         case "driver_error":
@@ -688,44 +668,6 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       // 配送済みにも自動再送にもせず、後で会話を確認する。
       if (out.queued)
         throw new Error("qt-muse の返信が会話の履歴に残ったことを確認できませんでした");
-    },
-
-    async approve(lease) {
-      const out = await qtMuse(lease, ["approve", "--task", taskUrl(lease)]);
-      if (out.state === "driver_error") {
-        throw new Error(
-          `qt-muse の承認操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
-        );
-      }
-      return { chat_title: out.chat_title ?? null, card_kind: out.card_kind, button: out.button };
-    },
-
-    async approveAuto(lease) {
-      // 担当スレッドへの承認を処理する。
-      // qt-muse が押す直前に実際のカードの文を表と照らし直すので、
-      // 表に無い求めでは押さずに driver_error になる
-      const out = await qtMuse(lease, [
-        "approve",
-        "--task",
-        taskUrl(lease),
-        "--auto-approve",
-        "true",
-      ]);
-      if (out.state === "driver_error" || out.error) {
-        throw new Error(
-          `qt-muse の自動承認に失敗しました。${diagnosticsNote(out)}(${out.error ?? out.state ?? ""})`,
-        );
-      }
-      return { chat_title: out.chat_title ?? null, card_kind: out.card_kind, button: out.button };
-    },
-
-    async deny(lease) {
-      const out = await qtMuse(lease, ["deny", "--task", taskUrl(lease)]);
-      if (out.state === "driver_error") {
-        throw new Error(
-          `qt-muse の拒否操作に失敗しました。${diagnosticsNote(out)}(${out.error ?? ""})`,
-        );
-      }
     },
 
     // lease を閉じずに今の動きだけを止める。qt-muse の cancel は会話の停止ボタンを押すだけで、

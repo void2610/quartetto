@@ -17,7 +17,7 @@ import {
   type LeaseWithContext,
   requireBranchPolicy,
 } from "@quartetto/core/pure/worker";
-import type { ProcessRun, ToolCall } from "../caps.js";
+import type { ProcessRun } from "../caps.js";
 import { state } from "../state.js";
 import { type GithubReader, createGithubReader } from "./github.js";
 
@@ -195,14 +195,13 @@ export function isAcceptedReportBranch(expectedBranch: string, reportBranch: str
 
 /** 最後の応答から qt-report を取り出して検証し、finished か needs_input を返す */
 export async function verifyFinished(
-  toolCall: ToolCall,
+  processRun: ProcessRun,
   lease: LeaseWithContext,
   lastResponse: string,
-  processRun?: ProcessRun,
   /** repo が無いプロジェクトで、報告のコミットが作業フォルダに実在するか (FIX-36) */
   localCommitExists?: (sha: string) => Promise<boolean>,
 ): Promise<ExecStatus> {
-  const github = createGithubReader(toolCall, processRun);
+  const github = createGithubReader(processRun);
   if (!lastResponse.trim()) {
     return { state: "needs_input", questions: [UNREADABLE_RESPONSE_MESSAGE] };
   }

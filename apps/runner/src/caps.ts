@@ -28,10 +28,6 @@ export type HubFetch = (
   },
 ) => Promise<HubResponse>;
 
-export type ToolCall = (
-  input: { tool: string } & Record<string, unknown>,
-) => Promise<{ result?: unknown; deny?: string; isError?: boolean }>;
-
 // Runner、Monitor と guard の入出力。対話クライアントの SDK に依存しない。
 export interface Caps {
   runtime?: "monitor" | "runner" | "guard";
@@ -43,7 +39,6 @@ export interface Caps {
     host: string;
     run: (request: MuseRun | { op: "restart" }, timeoutMs: number) => ReturnType<ProcessRun>;
   };
-  toolCall: ToolCall;
   fsRead: (path: string) => Promise<string>;
   fsExists: (path: string) => Promise<boolean>;
   repositoryRoot?: () => string | null;

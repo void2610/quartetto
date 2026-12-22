@@ -86,6 +86,5 @@ export function localCaps(
         () => true,
         () => false,
       ),
-    toolCall: async () => ({ deny: "MCP なし" }),
   };
 }

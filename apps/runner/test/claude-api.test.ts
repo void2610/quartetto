@@ -87,12 +87,6 @@ function decodedLaunch(scripts: string[]): string {
 const ev = (o: unknown) => JSON.stringify(o);
 
 describe("claude-api のイベント解釈", () => {
-  it("再割り当てでも互換 API は提供元のモデル、通常の API は指定モデルを使う", () => {
-    const adapter = createClaudeApiAdapter(fakeCaps().caps);
-    expect(adapter.modelForAssignment?.(providerCtx(), "opus")).toBe("provider/model-x:free");
-    expect(adapter.modelForAssignment?.(ctx(), "opus")).toBe("opus");
-  });
-
   it("init からセッション、result の success から最後の文を取り、道具の呼び出しを注記にする", () => {
     const out = parseClaudeStreamEvents(
       [

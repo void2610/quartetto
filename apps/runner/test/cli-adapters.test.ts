@@ -63,6 +63,12 @@ function fakeCaps(opts: { snapshot?: string; gitDirs?: string } = {}) {
   const scripts: string[] = [];
   const caps = {
     processRun: async (argv: readonly string[]) => {
+      if (argv[0] === "gh")
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ head: { ref: "qt/tsk_0123456789abcdef-work" } }),
+          stderr: "",
+        };
       const script = argv[0] === "ssh" ? (argv[2] ?? "") : (argv[2] ?? argv[1] ?? "");
       scripts.push(script);
       if (script.includes('printf %s "$HOME"'))
@@ -80,7 +86,6 @@ function fakeCaps(opts: { snapshot?: string; gitDirs?: string } = {}) {
       if (script.includes("nohup")) return { exitCode: 0, stdout: "4321\n", stderr: "" };
       return { exitCode: 0, stdout: "", stderr: "" };
     },
-    toolCall: async () => ({ result: { head: { ref: "qt/tsk_0123456789abcdef-work" } } }),
   } as unknown as Caps;
   return { caps, scripts };
 }

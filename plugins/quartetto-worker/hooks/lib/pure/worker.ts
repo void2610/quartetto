@@ -1,7 +1,6 @@
 // AgentAdapter インターフェースと共通状態 (9.0)。外部依存なし (MR-02)。
 import { LEGACY_CONFIG } from "./agent-catalog.js";
 import { isAgentConfigKey } from "./agents-hosts.js";
-import type { AutoPermissionApproval } from "./permission-approval.js";
 import type { QtReport } from "./report.js";
 import type { DeliveryResult } from "./worker-instruction.js";
 import {
@@ -112,7 +111,6 @@ export function requireBranchPolicy(config: unknown, projectId: string): BranchP
 
 /** lease + agent + project + task (あれば) をまとめた、アダプターへ渡す文脈 */
 export interface LeaseWithContext {
-  runnerPermissionDigest?: string;
   lease: {
     id: string;
     agent_id?: string | null;
@@ -267,20 +265,7 @@ export interface StartOptions {
 /** EX-03: すべてのエージェントが実装する操作 */
 export interface AgentAdapter {
   kind: WorkerKind;
-  /** 再開時にモデルを選び直せるエージェントだけが指定する。既存セッションは起動時の記録を保つ */
-  modelForAssignment?(lease: LeaseWithContext, requested: string): string;
   start(
-    lease: LeaseWithContext,
-    brief: string,
-    options?: StartOptions,
-  ): Promise<{ external_ref: Record<string, unknown> }>;
-  /**
-   * 終わった Worker を閉じずに、同じセッションへ次のタスクの指示書を渡す (worker-reuse)。
-   * lease は新しいタスクの lease の文脈で、external_ref には旧 lease から引き継いだ
-   * セッションの手がかり (session_id など) が入っている。新しいセッションは作らない。
-   * 実装しないアダプターでは、呼び出し側が send で代替する。
-   */
-  assign?(
     lease: LeaseWithContext,
     brief: string,
     options?: StartOptions,
@@ -295,20 +280,9 @@ export interface AgentAdapter {
     ): Promise<"delivered" | "delivered_after_turn" | "sending">;
     receipt(lease: LeaseWithContext, deliveryId: string): Promise<DeliveryResult | "sending">;
   };
-  // 押したカードの種類とボタンを返すのは、Hub の記録に写すため
-  approve?(
-    lease: LeaseWithContext,
-  ): Promise<{ chat_title?: string | null; card_kind?: string; button?: string }>;
-  // 表に合わない求めを押さないよう、押す直前に実際のカードと照らし直す
-  approveAuto?(
-    lease: LeaseWithContext,
-    approval: AutoPermissionApproval,
-  ): Promise<{ chat_title: string | null; card_kind?: string; button?: string }>;
-  /** 許可のカードで断る操作ができるアダプターだけが持つ */
-  deny?(lease: LeaseWithContext): Promise<void>;
   /**
    * lease を閉じずに、Worker の今の動きだけを止める (Console の「止める」)。止めた後も同じセッションへ
-   * send で続きを送れること。止め方の無いエージェントは実装しない (INTERRUPTIBLE_AGENT_KINDS に載せない)
+   * send で続きを送れること。止め方の無いエージェントは実装しない
    * not_clicked は副作用なしが確認済み。unconfirmed は操作された可能性があり、自動再送しない。
    */
   interrupt?(

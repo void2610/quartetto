@@ -1,6 +1,5 @@
-// 実行ホストのローカルの Runner (R-37) には GitHub の MCP が無いため、MCP が使えないときはログイン済みの gh で読む (FIX-32 (4))。
-import type { ProcessRun, ToolCall } from "../caps.js";
-import { unwrapToolResult } from "../tool-result.js";
+// 報告の確かめに使う GitHub の読み取り。ログイン済みの gh で読む
+import type { ProcessRun } from "../caps.js";
 import { isRateLimitDetail, readRateLimitResetAt } from "./gh-rate-limit.js";
 
 export type GithubRead =
@@ -27,24 +26,8 @@ function invalid(detail: string): GithubRead {
   return { found: false, reason: "error", detail };
 }
 
-export function createGithubReader(toolCall: ToolCall, processRun?: ProcessRun): GithubReader {
-  /** MCP の呼び出しが拒否・例外 (ツールが無い) のときだけ gh へ回す。MCP が答えた結果はそのまま使う */
-  async function read(
-    mcp: { tool: string } & Record<string, unknown>,
-    apiPath: string,
-  ): Promise<GithubRead> {
-    try {
-      const res = await toolCall(mcp);
-      if (!(res && typeof res === "object" && "deny" in res && typeof res.deny === "string")) {
-        const value = unwrapToolResult(res);
-        return value === null || value === undefined
-          ? { found: false, reason: "not_found", detail: "MCP が空を返しました" }
-          : { found: true, value };
-      }
-    } catch {
-      // MCP のツールが無い (ローカルの Runner)
-    }
-    if (!processRun) return invalid("GitHub の MCP も gh も使えません");
+export function createGithubReader(processRun: ProcessRun): GithubReader {
+  async function read(apiPath: string): Promise<GithubRead> {
     let out: Awaited<ReturnType<ProcessRun>>;
     try {
       out = await processRun(["gh", "api", apiPath]);
@@ -79,35 +62,25 @@ export function createGithubReader(toolCall: ToolCall, processRun?: ProcessRun):
       if (!NAME_RE.test(owner) || !NAME_RE.test(repo) || !Number.isInteger(number)) {
         return invalid(`PR の参照が不正です: ${owner}/${repo}#${number}`);
       }
-      return read(
-        { tool: "mcp__github__get_pull_request", owner, repo, pull_number: number },
-        `repos/${owner}/${repo}/pulls/${number}`,
-      );
+      return read(`repos/${owner}/${repo}/pulls/${number}`);
     },
     async getRepository(owner, repo) {
       if (!NAME_RE.test(owner) || !NAME_RE.test(repo)) {
         return invalid(`リポジトリの参照が不正です: ${owner}/${repo}`);
       }
-      // GitHub の MCP にこの口が無い環境では、呼び出しが拒否・例外になり gh へ回る
-      return read({ tool: "mcp__github__get_repository", owner, repo }, `repos/${owner}/${repo}`);
+      return read(`repos/${owner}/${repo}`);
     },
     async listCommits(owner, repo, base) {
       if (!NAME_RE.test(owner) || !NAME_RE.test(repo) || !REF_RE.test(base)) {
         return invalid(`ブランチの参照が不正です: ${owner}/${repo}@${base}`);
       }
-      return read(
-        { tool: "mcp__github__list_commits", owner, repo, sha: base, per_page: 1 },
-        `repos/${owner}/${repo}/commits?sha=${encodeURIComponent(base)}&per_page=1`,
-      );
+      return read(`repos/${owner}/${repo}/commits?sha=${encodeURIComponent(base)}&per_page=1`);
     },
     async getCommit(owner, repo, sha) {
       if (!NAME_RE.test(owner) || !NAME_RE.test(repo) || !SHA_RE.test(sha)) {
         return invalid(`コミットの参照が不正です: ${owner}/${repo}@${sha}`);
       }
-      return read(
-        { tool: "mcp__github__get_commit", owner, repo, sha },
-        `repos/${owner}/${repo}/commits/${sha}`,
-      );
+      return read(`repos/${owner}/${repo}/commits/${sha}`);
     },
   };
 }

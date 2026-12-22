@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { isRateLimitDetail } from "../src/adapters/gh-rate-limit.js";
 import { createGithubReader } from "../src/adapters/github.js";
 import { verifyFinished } from "../src/adapters/verify.js";
-import type { ProcessRun, ToolCall } from "../src/caps.js";
+import type { ProcessRun } from "../src/caps.js";
 import { state } from "../src/state.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
@@ -15,10 +15,6 @@ const result = (exitCode: number, stdout: string, stderr = ""): RunResult => ({
   isStdoutTruncated: false,
   isStderrTruncated: false,
 });
-const noMcp: ToolCall = async (input) => {
-  throw new Error(`no tool named ${input.tool}`);
-};
-
 const RESET = Math.floor(Date.now() / 1000) + 1800;
 const LIMIT_ERR = "gh: API rate limit exceeded for user ID 1. (HTTP 403)";
 const rateLimitJson = JSON.stringify({ resources: { core: { remaining: 0, reset: RESET } } });
@@ -46,10 +42,10 @@ describe("上限の見分け", () => {
 
 describe("reader は上限を rate_limited で返す", () => {
   it("403 の上限は戻る時刻つきの rate_limited、404 は not_found のまま", async () => {
-    const read = await createGithubReader(noMcp, limitedRun()).getCommit("o", "r", "aaaa1111");
+    const read = await createGithubReader(limitedRun()).getCommit("o", "r", "aaaa1111");
     expect(read).toMatchObject({ found: false, reason: "rate_limited", resetAt: RESET * 1000 });
     const nf = (async () => result(1, "", "gh: Not Found (HTTP 404)")) as unknown as ProcessRun;
-    expect(await createGithubReader(noMcp, nf).getCommit("o", "r", "aaaa1111")).toMatchObject({
+    expect(await createGithubReader(nf).getCommit("o", "r", "aaaa1111")).toMatchObject({
       reason: "not_found",
     });
   });
@@ -90,7 +86,7 @@ describe("報告の確かめ (EX-05)", () => {
   });
 
   it("上限で読めないときは needs_input にせず、確かめを延ばして上限を控える", async () => {
-    const status = await verifyFinished(noMcp, ctx, report, limitedRun());
+    const status = await verifyFinished(limitedRun(), ctx, report);
     expect(status.state).toBe("working");
     expect(state.ghRateLimitUntil).toBe(RESET * 1000);
   });
@@ -98,7 +94,7 @@ describe("報告の確かめ (EX-05)", () => {
   it("上限の最中は GitHub を叩かない。戻ったあとは確かめ直して finished になる", async () => {
     state.ghRateLimitUntil = Date.now() + 60_000;
     const calls: string[][] = [];
-    expect((await verifyFinished(noMcp, ctx, report, limitedRun(calls))).state).toBe("working");
+    expect((await verifyFinished(limitedRun(calls), ctx, report)).state).toBe("working");
     expect(calls).toHaveLength(0);
 
     state.ghRateLimitUntil = Date.now() - 1;
@@ -106,7 +102,7 @@ describe("報告の確かめ (EX-05)", () => {
       argv[2]?.startsWith("repos/sample-team/demo/commits?")
         ? result(0, JSON.stringify([{ sha: "85b7cc8" }]))
         : result(1, "", "x")) as unknown as ProcessRun;
-    expect((await verifyFinished(noMcp, ctx, report, ok)).state).toBe("finished");
+    expect((await verifyFinished(ok, ctx, report)).state).toBe("finished");
     expect(state.ghRateLimitUntil).toBeNull();
   });
 
@@ -115,7 +111,7 @@ describe("報告の確かめ (EX-05)", () => {
       argv[2]?.startsWith("repos/sample-team/demo/commits?")
         ? result(0, JSON.stringify([{ sha: "ffff0000" }]))
         : result(0, JSON.stringify({ parents: [] }))) as unknown as ProcessRun;
-    const status = await verifyFinished(noMcp, ctx, report, run);
+    const status = await verifyFinished(run, ctx, report);
     expect(status.state).toBe("needs_input");
     if (status.state === "needs_input") expect(status.questions.join(" ")).toContain("EX-05");
   });
@@ -123,6 +119,6 @@ describe("報告の確かめ (EX-05)", () => {
   it("上限でない 403 (権限) は確認できませんでした、のまま needs_input", async () => {
     const run = (async () =>
       result(1, "", "gh: Resource not accessible (HTTP 403)")) as unknown as ProcessRun;
-    expect((await verifyFinished(noMcp, ctx, report, run)).state).toBe("needs_input");
+    expect((await verifyFinished(run, ctx, report)).state).toBe("needs_input");
   });
 });

@@ -1,20 +1,14 @@
-// FIX-32 (4): GitHub の MCP が無いローカルの Runner では、EX-05 / PR-01 の確認を gh で行う
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import { createGithubReader } from "../src/adapters/github.js";
 import { commitShaOf, parseCommitUrl, verifyFinished } from "../src/adapters/verify.js";
-import type { ProcessRun, ToolCall } from "../src/caps.js";
+import type { ProcessRun } from "../src/caps.js";
 
 type RunResult = Awaited<ReturnType<ProcessRun>>;
 
 function result(exitCode: number, stdout: string, stderr = ""): RunResult {
   return { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false };
 }
-
-/** GitHub の MCP が無いセッション: $.tool.call はツール名が無いと reject する */
-const noMcp: ToolCall = async (input) => {
-  throw new Error(`no tool named ${input.tool}`);
-};
 
 function ghRun(routes: Record<string, RunResult>): { run: ProcessRun; calls: string[][] } {
   const calls: string[][] = [];
@@ -27,36 +21,13 @@ function ghRun(routes: Record<string, RunResult>): { run: ProcessRun; calls: str
 }
 
 describe("createGithubReader (FIX-32 (4))", () => {
-  it("MCP が答えれば MCP の結果を使い、gh は呼ばない", async () => {
-    const tools: string[] = [];
-    const mcp: ToolCall = async (input) => {
-      tools.push(input.tool);
-      return { result: [{ type: "text", text: JSON.stringify({ head: { ref: "work/x" } }) }] };
-    };
-    const { run, calls } = ghRun({});
-    const read = await createGithubReader(mcp, run).getPullRequest("sample-team", "demo", 7);
-    expect(read).toEqual({ found: true, value: { head: { ref: "work/x" } } });
-    expect(tools).toEqual(["mcp__github__get_pull_request"]);
-    expect(calls).toHaveLength(0);
-  });
-
-  it("MCP のツールが無ければ gh api で同じ REST の形を読む", async () => {
+  it("gh api で REST の形を読む", async () => {
     const { run, calls } = ghRun({
       "repos/sample-team/demo/pulls/7": result(0, JSON.stringify({ head: { ref: "work/x" } })),
     });
-    const read = await createGithubReader(noMcp, run).getPullRequest("sample-team", "demo", 7);
+    const read = await createGithubReader(run).getPullRequest("sample-team", "demo", 7);
     expect(read).toEqual({ found: true, value: { head: { ref: "work/x" } } });
     expect(calls).toEqual([["gh", "api", "repos/sample-team/demo/pulls/7"]]);
-  });
-
-  it("MCP が拒否 ({ deny }) を返したときも gh に回す", async () => {
-    const denied: ToolCall = async () => ({ deny: "blocked" });
-    const { run, calls } = ghRun({
-      "repos/sample-team/demo/commits/aaaa1111": result(0, JSON.stringify({ parents: [] })),
-    });
-    const read = await createGithubReader(denied, run).getCommit("sample-team", "demo", "aaaa1111");
-    expect(read.found).toBe(true);
-    expect(calls).toHaveLength(1);
   });
 
   it("base の先端は commits?sha=<base>&per_page=1 で、ブランチ名はエンコードする", async () => {
@@ -66,11 +37,7 @@ describe("createGithubReader (FIX-32 (4))", () => {
         JSON.stringify([{ sha: "aaaa1111" }]),
       ),
     });
-    const read = await createGithubReader(noMcp, run).listCommits(
-      "sample-team",
-      "demo",
-      "release/1.0",
-    );
+    const read = await createGithubReader(run).listCommits("sample-team", "demo", "release/1.0");
     expect(read).toEqual({ found: true, value: [{ sha: "aaaa1111" }] });
     expect(calls[0]).toEqual([
       "gh",
@@ -83,7 +50,7 @@ describe("createGithubReader (FIX-32 (4))", () => {
     const { run, calls } = ghRun({
       "repos/sample-team/nix-config": result(0, JSON.stringify({ default_branch: "main" })),
     });
-    const read = await createGithubReader(noMcp, run).getRepository("sample-team", "nix-config");
+    const read = await createGithubReader(run).getRepository("sample-team", "nix-config");
     expect(read).toEqual({ found: true, value: { default_branch: "main" } });
     expect(calls).toEqual([["gh", "api", "repos/sample-team/nix-config"]]);
   });
@@ -91,7 +58,7 @@ describe("createGithubReader (FIX-32 (4))", () => {
   it("gh の 404 は not_found、それ以外の失敗は error", async () => {
     const notFound = ghRun({});
     expect(
-      await createGithubReader(noMcp, notFound.run).getPullRequest("sample-team", "demo", 9),
+      await createGithubReader(notFound.run).getPullRequest("sample-team", "demo", 9),
     ).toMatchObject({ found: false, reason: "not_found" });
     const authFail = ghRun({
       "repos/sample-team/demo/pulls/9": result(
@@ -101,36 +68,26 @@ describe("createGithubReader (FIX-32 (4))", () => {
       ),
     });
     expect(
-      await createGithubReader(noMcp, authFail.run).getPullRequest("sample-team", "demo", 9),
+      await createGithubReader(authFail.run).getPullRequest("sample-team", "demo", 9),
     ).toMatchObject({ found: false, reason: "error" });
   });
 
-  it("gh も無ければ error (MCP も gh も使えない)", async () => {
-    expect(await createGithubReader(noMcp).getPullRequest("sample-team", "demo", 9)).toMatchObject({
-      found: false,
-      reason: "error",
-    });
+  it("gh を実行できなければ error", async () => {
     const missing = (async () => {
       throw new Error("ENOENT gh");
     }) as unknown as ProcessRun;
     expect(
-      await createGithubReader(noMcp, missing).getPullRequest("sample-team", "demo", 9),
+      await createGithubReader(missing).getPullRequest("sample-team", "demo", 9),
     ).toMatchObject({ found: false, reason: "error" });
   });
 
-  it("API のパスを外れる参照は MCP にも gh にも渡さない", async () => {
-    const tools: string[] = [];
-    const mcp: ToolCall = async (input) => {
-      tools.push(input.tool);
-      return {};
-    };
+  it("API のパスを外れる参照は gh に渡さない", async () => {
     const { run, calls } = ghRun({});
-    const reader = createGithubReader(mcp, run);
+    const reader = createGithubReader(run);
     expect((await reader.getCommit("sample-team", "demo", "../../user")).found).toBe(false);
     expect((await reader.getPullRequest("sample-team/x", "demo", 1)).found).toBe(false);
     expect((await reader.listCommits("sample-team", "demo", "main?x=1")).found).toBe(false);
     expect((await reader.getRepository("sample-team", "../demo")).found).toBe(false);
-    expect(tools).toHaveLength(0);
     expect(calls).toHaveLength(0);
   });
 });
@@ -173,16 +130,16 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
     const { run } = ghRun({
       "repos/sample-team/demo/pulls/7": result(0, JSON.stringify({ head: { ref: "work/fix" } })),
     });
-    expect((await verifyFinished(noMcp, ctx, report({}), run)).state).toBe("finished");
+    expect((await verifyFinished(run, ctx, report({}))).state).toBe("finished");
   });
 
   it("gh で head が違えば needs_input、404 は「見つかりません」", async () => {
     const other = ghRun({
       "repos/sample-team/demo/pulls/7": result(0, JSON.stringify({ head: { ref: "other" } })),
     });
-    const ng = await verifyFinished(noMcp, ctx, report({}), other.run);
+    const ng = await verifyFinished(other.run, ctx, report({}));
     expect(ng.state).toBe("needs_input");
-    const missing = await verifyFinished(noMcp, ctx, report({}), ghRun({}).run);
+    const missing = await verifyFinished(ghRun({}).run, ctx, report({}));
     expect(missing.state).toBe("needs_input");
     if (missing.state === "needs_input") {
       expect(missing.questions.join(" ")).toContain("見つかりません");
@@ -193,7 +150,7 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
     const { run } = ghRun({
       "repos/sample-team/demo/pulls/7": result(4, "", "gh auth login"),
     });
-    const status = await verifyFinished(noMcp, ctx, report({}), run);
+    const status = await verifyFinished(run, ctx, report({}));
     expect(status.state).toBe("needs_input");
     if (status.state === "needs_input") {
       expect(status.questions.join(" ")).toContain("確認できませんでした (gh auth login)");
@@ -225,20 +182,20 @@ describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
       branch: "main",
       artifacts: [{ kind: "commit", ref: "bbbb2222" }],
     });
-    expect((await verifyFinished(noMcp, noneCtx, ok, run)).state).toBe("finished");
+    expect((await verifyFinished(run, noneCtx, ok)).state).toBe("finished");
     const ng = report({
       pr: null,
       branch: "main",
       artifacts: [{ kind: "commit", ref: "cccc3333" }],
     });
-    expect((await verifyFinished(noMcp, noneCtx, ng, run)).state).toBe("needs_input");
+    expect((await verifyFinished(run, noneCtx, ng)).state).toBe("needs_input");
     // 完了の関門が求めるコミットの URL でも、sha を取り出して確かめる
     const byUrl = report({
       pr: null,
       branch: "main",
       artifacts: [{ kind: "commit", ref: "https://github.com/sample-team/demo/commit/bbbb2222" }],
     });
-    expect((await verifyFinished(noMcp, noneCtx, byUrl, run)).state).toBe("finished");
+    expect((await verifyFinished(run, noneCtx, byUrl)).state).toBe("finished");
   });
 
   it("commitShaOf は sha とコミットの URL を sha にそろえ、それ以外は null を返す", () => {

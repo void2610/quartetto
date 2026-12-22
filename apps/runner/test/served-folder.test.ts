@@ -85,7 +85,6 @@ function fakeCaps(opts: Opts = {}) {
       });
     return jsonResponse(404, { error: { code: "not_found", message: url } });
   };
-  const toolCall = async () => ({ result: [{ type: "text", text: "{}" }] });
   const processRun = async (argv: readonly string[]) => {
     const script = argv[2] ?? "";
     scripts.push(script);
@@ -108,7 +107,7 @@ function fakeCaps(opts: Opts = {}) {
     if (script.includes("status --porcelain")) return ok("dirty=0 unpushed=0\n");
     return ok("");
   };
-  const caps = { fetch: askedByHuman(fetch), toolCall, processRun } as unknown as Caps;
+  const caps = { fetch: askedByHuman(fetch), processRun } as unknown as Caps;
   return { caps, scripts, patches };
 }
 

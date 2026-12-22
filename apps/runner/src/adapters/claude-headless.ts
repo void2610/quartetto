@@ -114,14 +114,13 @@ export function claudeInvocation(
 export function createHeadlessClaude(
   caps: Caps,
   spec: HeadlessCliSpec,
-  modelForAssignment: NonNullable<AgentAdapter["modelForAssignment"]>,
+  modelFor: (lease: LeaseWithContext, requested: string) => string,
 ): AgentAdapter {
   const base = createHeadlessCliAdapter(caps, spec);
   const ssh = (lease: LeaseWithContext, script: string) => runOnLeaseHost(caps, lease, script);
 
   return {
     ...base,
-    modelForAssignment,
 
     async start(lease, brief, options) {
       const host = leaseConfigString(lease, "ssh_host");
@@ -133,7 +132,7 @@ export function createHeadlessClaude(
       }
       const taskId = lease.lease.task_id;
       if (!taskId) throw new Error("lease に task_id がありません");
-      const model = modelForAssignment(lease, options?.model ?? "");
+      const model = modelFor(lease, options?.model ?? "");
       // 設定を書くスクリプトへそのまま埋め込むので、別名や ID に使う文字だけを通す (提供元のモデル名の / と : を含む)
       if (!/^[A-Za-z0-9._[\]\/:@-]*$/.test(model)) {
         throw new Error(`モデル名が不正です: ${model}`);

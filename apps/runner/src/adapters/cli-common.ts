@@ -548,7 +548,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
       }
       const finalText = run.lastText || events.finalText;
       if (finalText) {
-        return verifyFinished(caps.toolCall, lease, finalText, caps.processRun);
+        return verifyFinished(caps.processRun, lease, finalText);
       }
       // イベントを出さずに上限 (429 など) で止まったときも、失敗でなく上限として出す
       if (run.exitCode !== 126 && run.exitCode !== 127 && USAGE_LIMIT_RE.test(run.stderrTail))
