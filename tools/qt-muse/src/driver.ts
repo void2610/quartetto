@@ -955,7 +955,7 @@ export class MuseDriver {
   }> {
     const page = await this.open(15_000);
     // 定期計測の遅延で通常の送信や停止も長時間待たせない。
-    const timer = setTimeout(() => void page.close().catch(() => {}), 35_000);
+    const timer = setTimeout(() => void page.close().catch(() => {}), 75_000);
     try {
       page.setDefaultTimeout(5_000);
       await page.goto(MUSE_BASE_URL, { waitUntil: "domcontentloaded", timeout: 12_000 });
@@ -967,28 +967,27 @@ export class MuseDriver {
           .waitFor({ state: "visible", timeout: 15_000 });
       });
       if (await museSignInRequired(page)) throw new BeforeMuseSend("sign_in_required");
-      await dock.click();
-      await page.waitForTimeout(1_000);
-      let opened = false;
-      for (const name of SELECTORS.settingsNames) {
-        const item = page.getByRole("menuitem", { name: new RegExp(name) }).first();
-        if ((await item.count()) > 0) {
-          await item.click();
-          opened = true;
-          break;
-        }
-      }
-      if (!opened) {
-        const diagnostics = await saveDiagnostics(page, "settings-menu");
-        throw new DriverError("設定のメニュー項目が見つかりません", diagnostics);
-      }
-      await page.waitForTimeout(2_000);
+      // 端末が重いと、ボタンが見えてから操作できるまで (inert が外れるまで) 20 秒近くかかる。
+      await this.required(page, "dock-ready", () => dock.click({ timeout: 35_000 }));
+      await this.required(page, "settings-menu", () =>
+        page
+          .getByRole("menuitem", { name: new RegExp(SELECTORS.settingsNames.join("|")) })
+          .first()
+          .click({ timeout: 10_000 }),
+      );
       const dialog = page.locator(SELECTORS.dialogCss).first();
-      const text = await this.required(page, "settings-dialog", async () => {
-        await dialog.waitFor({ state: "visible", timeout: 10_000 });
-        return dialog.innerText();
-      });
-      const windows = parseUsageText(text, new Date());
+      await this.required(page, "settings-dialog", () =>
+        dialog.waitFor({ state: "visible", timeout: 10_000 }),
+      );
+      let windows: ReturnType<typeof parseUsageText> = [];
+      for (const until = Date.now() + 15_000; ; ) {
+        await page.waitForTimeout(1_000);
+        const next = parseUsageText(await dialog.innerText(), new Date());
+        // 週の枠と追加の枠は別々に描かれるため、件数が落ち着くまで読む。
+        if (next.length > 0 && next.length === windows.length) break;
+        windows = next;
+        if (Date.now() >= until) break;
+      }
       if (windows.length === 0) {
         const diagnostics = await saveDiagnostics(page, "usage-parse");
         throw new DriverError("設定ダイアログから利用状況を読めませんでした", diagnostics);
