@@ -181,7 +181,7 @@ describe("branch_policy (PJ-04, FIX-26)", () => {
 
 describe("ids (6.2)", () => {
   it("prefix + 16進16桁の ID を生成する", () => {
-    for (const kind of ["task", "lease", "artifact", "utterance"] as const) {
+    for (const kind of ["task", "lease", "artifact"] as const) {
       const id = generateId(kind);
       expect(isValidId(kind, id)).toBe(true);
     }

@@ -10,7 +10,6 @@ export const ID_PREFIXES = {
   artifact: "art_",
   console: "con_",
   reply: "cor_",
-  utterance: "utt_",
   attachment: "att_",
   museKey: "mky_",
   media: "med_",

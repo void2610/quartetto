@@ -8,7 +8,6 @@ import { closeCompanionProcesses } from "./companion-processes.js";
 import { adapterSteps } from "./adapters/registry.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
-import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 import { checkWorkloadBudget } from "./workload-budget.js";
@@ -82,13 +81,6 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
   },
 };
 
-// Muse のスレッドから引き継いだタスクは、スレッドの人間の発言を原文で指示書に載せる。エージェントの種類によらない
-export const MUSE_THREAD_WORDS_STEP: LifecycleStep = {
-  name: "muse-thread-words",
-  appliesTo: (lease) => museThreadOf(lease) !== null,
-  brief: museThreadWords,
-};
-
 export const PROGRESS_ARTIFACT_BRIEF = [
   "# 途中経過の見せ方",
   "人間は途中経過の画や動きを Console のタスクから見て方針を伝える。見た目や動きの結果（画面の画像・動画・コマの一覧）を撮るたびに、Artifact の道具で publish する。",
@@ -140,7 +132,6 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   UNPUSHED_WORK_STEP,
   ...adapterSteps(),
   COMPANION_PROCESSES_STEP,
-  MUSE_THREAD_WORDS_STEP,
   PROGRESS_ARTIFACT_STEP,
   RECORDING_STEP,
   // プロジェクトの決まりの節は指示書の末尾に置く

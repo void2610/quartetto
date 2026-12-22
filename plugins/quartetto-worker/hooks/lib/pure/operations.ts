@@ -1,9 +1,4 @@
-import { AGENT_CATALOG, type AgentKind, publicAgentKind } from "./agent-catalog.js";
-
-type HandoffMap = Partial<Record<AgentKind, AgentKind>>;
-
 export interface Operations {
-  limit_handoffs?: HandoffMap;
   repository: string;
   runner_owners?: string[];
   github_auth_hosts?: string[];
@@ -40,19 +35,6 @@ export function githubRepository(remote: string): string | null {
   }
 }
 
-function handoffs(value: unknown): HandoffMap | undefined {
-  if (value === undefined) return;
-  const worker = (name: unknown) => typeof name === "string" && Object.hasOwn(AGENT_CATALOG, name);
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Object.entries(value).some(([from, to]) => !worker(from) || !worker(to) || from === to)
-  )
-    throw new Error("limit_handoffs は別の担当種別への対応表です");
-  return value as HandoffMap;
-}
-
 export function parseOperations(value: unknown): Operations {
   const obj = value as Record<string, unknown> | null;
   if (
@@ -63,18 +45,15 @@ export function parseOperations(value: unknown): Operations {
         ![
           "repository",
           "runner_owners",
+          "github_auth_hosts",
           // 配布済みの connection.json に残っている鍵なので、受け取って捨てる
           "organizer_environment_id",
-          "github_auth_hosts",
           "limit_handoffs",
         ].includes(key),
     ) ||
     typeof obj.repository !== "string"
   )
-    throw new Error(
-      "operations には repository、runner_owners、github_auth_hosts、limit_handoffs を指定できます",
-    );
-  const limits = handoffs(obj.limit_handoffs);
+    throw new Error("operations には repository、runner_owners、github_auth_hosts を指定できます");
   const owners = obj.runner_owners;
   if (
     owners !== undefined &&
@@ -90,7 +69,6 @@ export function parseOperations(value: unknown): Operations {
     throw new Error("github_auth_hosts は信頼する SSH ホスト名の配列です");
   return {
     repository: repositoryName(obj.repository),
-    ...(limits ? { limit_handoffs: limits } : {}),
     ...(trustedHosts ? { github_auth_hosts: [...new Set(trustedHosts)] } : {}),
     ...(owners
       ? { runner_owners: [...new Set(owners.map((owner: string) => owner.toLowerCase()))] }
