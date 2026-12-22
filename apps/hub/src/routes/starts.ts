@@ -1,6 +1,7 @@
 import { generateId, leasePatchSchema, slugSchema, workerBriefSchema } from "@quartetto/core";
 import { usesApiProvider } from "@quartetto/core/pure/agent-catalog";
 import { activityLine } from "@quartetto/core/pure/console";
+import { taskTitleOf } from "@quartetto/core/pure/task-title";
 import { workerBriefRefusal } from "@quartetto/core/pure/worker-guard";
 import { DEFAULT_RUNNER_KIND, isRunnerKind } from "@quartetto/core/pure/worker-profile";
 import {
@@ -344,7 +345,7 @@ async function register(
         id: taskId,
         projectId: input.project_id,
         parentId: null,
-        title: (input.goal.split("\n")[0] ?? "").slice(0, 80),
+        title: taskTitleOf(input.goal),
         status: "open",
         notes: "",
         data: body,

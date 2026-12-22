@@ -19,10 +19,12 @@ import {
   type ConsoleLeaseItem,
   type ConsoleTaskDetail,
   type ConsoleTaskItem,
+  type ConsoleTaskLastStart,
   type ConsoleTaskStart,
   FINISHED_TASKS_PAGE_SIZE,
   shownWorkerState,
 } from "@quartetto/core/pure/console";
+import { shownTaskTitle } from "@quartetto/core/pure/task-title";
 import { DEFAULT_RUNNER_KIND } from "@quartetto/core/pure/worker-profile";
 import { type EventRow, eventOut } from "./console-events.js";
 import { UNFINISHED_TASK_STATUS, parseJson } from "./db/helpers.js";
@@ -57,7 +59,10 @@ interface LeaseRow {
   last_activity_at?: string | null;
 }
 
-const taskOut = (r: TaskRow): ConsoleTaskItem => ({ ...r, data: parseJson(r.data, {}) });
+const taskOut = (r: TaskRow): ConsoleTaskItem => {
+  const data = parseJson<Record<string, unknown>>(r.data, {});
+  return { ...r, title: shownTaskTitle(r.title, data.goal), data };
+};
 
 // 整理役のタスクと lease は Console の一覧に出さない (整理役のカードが持つ)
 const NOT_ORGANIZER_TASK =
@@ -100,12 +105,26 @@ export function taskQueries(db: D1Database) {
   const tasks = async (): Promise<ConsoleTaskItem[]> => {
     // FIX-61 (16): active な lease のタスクは状態にかかわらず入れる。
     // 完了したタスクが lease の行で題名ではなく id で出てしまうのを防ぐ
-    const { results } = await db
-      .prepare(
-        `SELECT * FROM tasks WHERE (${UNFINISHED_TASK_STATUS} OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL)) AND ${NOT_ORGANIZER_TASK} ORDER BY +updated_at DESC`,
-      )
-      .all<TaskRow>();
-    return results.map(taskOut);
+    const [{ results }, starts] = await Promise.all([
+      db
+        .prepare(
+          `SELECT * FROM tasks WHERE (${UNFINISHED_TASK_STATUS} OR id IN (SELECT task_id FROM leases WHERE status = 'active' AND task_id IS NOT NULL)) AND ${NOT_ORGANIZER_TASK} ORDER BY +updated_at DESC`,
+        )
+        .all<TaskRow>(),
+      db
+        .prepare(
+          `SELECT s.task_id, s.status, s.reason, json_extract(s.input, '$.kind') AS kind, json_extract(s.result, '$.status') AS report_status
+           FROM tasks t JOIN worker_starts s ON s.request_id = (
+             SELECT request_id FROM worker_starts WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1)
+           WHERE t.status IN ('open', 'interrupted')`,
+        )
+        .all<ConsoleTaskLastStart & { task_id: string }>(),
+    ]);
+    const last = new Map(starts.results.map(({ task_id, ...start }) => [task_id, start]));
+    return results.map((row) => {
+      const start = last.get(row.id);
+      return { ...taskOut(row), ...(start ? { last_start: start } : {}) };
+    });
   };
 
   // 終わったタスク: snapshot には入れず、プロジェクト画面が開いたときにだけ引く。

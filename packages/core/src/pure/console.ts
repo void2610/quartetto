@@ -71,3 +71,4 @@ export function routeHash(route: ConsoleRoute): string {
       return "#/artifacts";
   }
 }
+export * from "./task-start-note.js";

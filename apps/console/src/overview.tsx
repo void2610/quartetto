@@ -8,6 +8,7 @@ import {
   leaseOwner,
   routeHash,
   taskHumanAction,
+  taskStartNote,
   taskStatusLabel,
   workerStatusLabel,
 } from "@quartetto/core/pure/console";
@@ -30,11 +31,11 @@ import {
 import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
 import type { AppProps } from "./app-props.js";
-import { hostStateOf } from "./resource-status.js";
+import { agentPools, hostStateOf } from "./resource-status.js";
 import type { PanelTab } from "./swipe.js";
 import { Question } from "./task-actions.js";
 import { statusTone } from "./task-status.js";
-import { PoolHeader } from "./usage-meters.js";
+import { AgentUsage } from "./usage-meters.js";
 import {
   type ConsoleViewModel,
   formatHm,
@@ -172,7 +173,7 @@ function Agents({ snapshot, now }: Pick<AppProps, "snapshot" | "now">) {
         {agents.map((agent) => (
           <a
             key={agent.id}
-            className="ov-row"
+            className="ov-row ov-agent"
             href={routeHash({ kind: "agent", agentId: agent.id })}
           >
             <AgentAvatar kind={agent.kind} name={agent.name} className="ov-device" size={18} />
@@ -186,6 +187,11 @@ function Agents({ snapshot, now }: Pick<AppProps, "snapshot" | "now">) {
                 : "無効"}
             </span>
             <ChevronRight size={14} />
+            {agentPools(agents, snapshot.providers ?? [], snapshot.pools, agent.id)
+              .filter((pool) => pool.usage || pool.usage_failed_at)
+              .map((pool) => (
+                <AgentUsage key={pool.id} pool={pool} now={now} />
+              ))}
           </a>
         ))}
         {!agents.length && (
@@ -196,26 +202,6 @@ function Agents({ snapshot, now }: Pick<AppProps, "snapshot" | "now">) {
           </div>
         )}
       </section>
-      {!!snapshot.pools.length && (
-        <section className="ov-card">
-          <OverviewHeading title="利用枠">
-            <a href="#/resources">
-              詳細
-              <ChevronRight size={14} />
-            </a>
-          </OverviewHeading>
-          {snapshot.pools.map((pool) => (
-            <div className="ov-pool" key={pool.id}>
-              <PoolHeader pool={pool} now={now} />
-              {!pool.usage?.windows.length && !pool.usage_failed_at && (
-                <small>
-                  同時実行 {pool.active} / {pool.capacity ?? "上限なし"}
-                </small>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
     </>
   );
 }
@@ -238,14 +224,21 @@ function TaskRow({
   const needsInput = lease?.latest_worker_status === "needs_input";
   const stalled = !!(task && lease && isTaskStalled(task, [lease], now));
   const status = task?.status ?? "in_progress";
-  const tone = needsInput ? "amber" : stalled ? "red" : statusTone(status);
+  const start = task && !lease ? taskStartNote(task, snapshot) : null;
+  const tone = needsInput
+    ? "amber"
+    : stalled
+      ? "red"
+      : start && start.kind !== "failed"
+        ? "gray"
+        : statusTone(status);
   const label = needsInput
     ? "入力待ち"
     : stalled
       ? "停滞中"
       : lease?.latest_worker_status
         ? workerStatusLabel(lease.latest_worker_status)
-        : taskStatusLabel(status);
+        : (start?.label ?? taskStatusLabel(status));
   const action = task && isWaitingOnHuman(task) ? taskHumanAction(task.data) : null;
   const updatedAt =
     lease?.last_activity_at ??
@@ -258,7 +251,7 @@ function TaskRow({
     host?.name ?? lease?.host_id,
   ].filter(Boolean);
   const taskId = task?.id ?? lease?.task_id;
-  const note = action || activityLine(lease?.activity_text);
+  const note = action || (start?.note ?? activityLine(lease?.activity_text));
   return (
     <a className="ov-task" href={taskId ? routeHash({ kind: "task", taskId }) : "#/resources"}>
       <span className={`ov-state chip chip-${tone}`}>{label}</span>

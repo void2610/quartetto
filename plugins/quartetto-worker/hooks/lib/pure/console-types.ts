@@ -62,7 +62,17 @@ export interface ConsoleAgendaListPage {
 /** 確認事項の画面の1ページの件数 */
 export const AGENDA_LIST_PAGE_SIZE = 30;
 
+/** 担当のいないタスクの、最後の起動依頼。開始を待つ理由と、始められなかった理由を出すために使う */
+export interface ConsoleTaskLastStart {
+  status: string;
+  reason: string | null;
+  kind: string | null;
+  /** Worker の報告の状態 (done など) */
+  report_status: string | null;
+}
+
 export interface ConsoleTaskItem {
+  last_start?: ConsoleTaskLastStart;
   id: string;
   project_id: string | null;
   parent_id: string | null;

@@ -147,8 +147,7 @@
   min-height: 60px;
 }
 .ov-row + .ov-row,
-.ov-task + .ov-task,
-.ov-pool + .ov-pool {
+.ov-task + .ov-task {
   border-top: 1px solid var(--line);
 }
 .ov-device {
@@ -176,7 +175,6 @@
 }
 .ov-copy small,
 .ov-task time,
-.ov-pool > small,
 .qt-last-update,
 .ov-mobile-update {
   color: var(--muted);
@@ -216,21 +214,34 @@
   height: 7px;
   border-radius: 50%;
 }
-.ov-pool {
-  padding: 16px 18px;
-  overflow-wrap: anywhere;
-}
-.ov-pool .res-pool-head {
+.ov-agent {
   flex-wrap: wrap;
 }
-.ov-pool .res-meters {
+.ov-usage {
+  flex-basis: 100%;
+  padding-left: 46px;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
-  gap: 12px;
+  gap: 6px;
 }
-.ov-pool > small {
-  display: block;
-  margin-top: 6px;
+.ov-usage .res-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  gap: 6px 16px;
+  padding: 0;
+  border: 0;
+}
+.ov-usage .res-meter {
+  min-width: 0;
+}
+.ov-usage-alert {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.ov-usage-alert.is-red {
+  color: var(--red);
+}
+.ov-usage-alert.is-amber {
+  color: var(--amber);
 }
 .ov-empty {
   text-align: center;
@@ -283,7 +294,7 @@
 .ov-task .ov-state {
   font-size: 11px;
   font-weight: 500;
-  min-width: 54px;
+  min-width: 64px;
   justify-content: center;
 }
 .ov-state.chip-violet {
@@ -523,7 +534,6 @@
     gap: 9px;
   }
   .ov-heading,
-  .ov-pool,
   .qt-question,
   .qt-manual {
     padding: 14px;

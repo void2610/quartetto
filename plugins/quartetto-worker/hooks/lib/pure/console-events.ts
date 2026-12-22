@@ -53,6 +53,7 @@ export function leaseReleaseReasonText(reason: string): string {
   if (code === "assign_failed") return `次のタスクを渡せませんでした: ${detail}`;
   if (code === "workload_memory_full") return "重い作業に必要なメモリが足りず始めませんでした";
   if (code === "unity_slots_full") return "Unity の枠がいっぱいで始めませんでした";
+  if (code?.startsWith("muse_not_sent")) return "Muse に送れませんでした。送り直せます";
   if (code === "needs_input" && detail) return detail;
   return `理由: ${reason}`;
 }

@@ -352,7 +352,7 @@ const startTool = {
         minLength: 1,
         maxLength: 8000,
         description:
-          "Work to do in the selected project. A single GitHub repository-root URL declares the target repository. If Hub returns project_repo_mismatch, use its suggested_project_id when present; no task was started.",
+          "Work to do in the selected project. The first sentence is shown as the task title, so start with a short name for the work. A single GitHub repository-root URL declares the target repository. If Hub returns project_repo_mismatch, use its suggested_project_id when present; no task was started.",
       },
       branch: {
         type: "string",

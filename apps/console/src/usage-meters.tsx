@@ -114,3 +114,28 @@ function PoolUsageMeters({
     </div>
   );
 }
+
+/** 稼働状況の AI の行に添えるゲージ。枠の名前は行の AI の名前で分かるので省く */
+export function AgentUsage({ pool, now }: { pool: ConsoleSnapshot["pools"][number]; now: Date }) {
+  const { paused, pauses, warning } = poolStatus(pool, now);
+  const usage = pool.usage;
+  const full = usage?.windows.find((w) => w.kind !== "extra_tokens" && usagePercentOf(w) >= 100);
+  const alert = warning
+    ? { tone: "amber", text: warning }
+    : full
+      ? {
+          tone: "red",
+          text: `上限に到達${full.resets_at ? `。${formatJst(full.resets_at)} に戻る` : ""}`,
+        }
+      : paused
+        ? { tone: "amber", text: `一時停止中。${formatJst(pauses[0]?.until ?? "")} まで` }
+        : null;
+  return (
+    <span className="ov-usage">
+      {alert && <span className={`ov-usage-alert is-${alert.tone}`}>{alert.text}</span>}
+      {!!usage?.windows.length && (
+        <PoolUsageMeters usage={usage} now={now} historical={!!warning || !!full} />
+      )}
+    </span>
+  );
+}
