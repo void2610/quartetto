@@ -13,9 +13,9 @@ Quartetto は、対話エージェント (Dot・Duet・Muse) の手脚になる�
 
 ## 変更と確認
 
-- コードの変更は main から切ったブランチで PR にする。CLAUDE.md などエージェント向けの指示書と、文書だけの小さな直しは main に直接入れる。
+- PR は作らない。コードも文書も main に直接入れる。
 - 手元では触ったパッケージだけを確かめる (`pnpm --filter <pkg> test`、`pnpm typecheck`、`pnpm lint`)。mod を変えたら `pnpm build:mods`、生成物は `pnpm check:generated` で一致を確かめる。
-- CI は `verify/<コミットの SHA>` ブランチの push で走り、main は required check `verify` を要る。PR の先頭コミットを `verify/<sha>` に push して結果を見る。
+- CI は `verify/<コミットの SHA>` ブランチの push で走り、main は required check `verify` を要る。コードの変更は、コミットを `verify/<sha>` に push して CI を通し、同じ SHA を main に push する。
 - 文書は今の状態と設計だけを書く。どの PR で何が変わったかといった経緯は書かない。
 - コメントは日本語で、コードから読めない理由だけを1行で書く。
 
