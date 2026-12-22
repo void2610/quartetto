@@ -48,6 +48,8 @@ export type ExecStatus =
   | {
       state: "needs_input";
       questions: string[];
+      /** 応答は終わっていて、報告が規則に合わない・無いために確認が要る。止めるボタンはもう無い */
+      turn_ended?: true;
       approval_waiting?: boolean;
       approval_evidence?: "text_only";
       permission_digest?: string;

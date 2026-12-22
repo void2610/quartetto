@@ -664,13 +664,16 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
             }
             return {
               state: "needs_input",
+              // 済んでいない項目が残るうちは、裏で続いているかもしれない。
+              ...(out.thread_open_items ? {} : { turn_ended: true as const }),
               questions: [
                 `Muse の最後の応答に qt-report がありませんでした${museDoneSignals(out)}`,
               ],
             };
           }
           const text = `\`\`\`qt-report\n${JSON.stringify(out.report)}\n\`\`\``;
-          return verifyFinished(caps.toolCall, lease, text, caps.processRun);
+          const verified = await verifyFinished(caps.toolCall, lease, text, caps.processRun);
+          return verified.state === "needs_input" ? { ...verified, turn_ended: true } : verified;
         }
         case "driver_error":
           return {

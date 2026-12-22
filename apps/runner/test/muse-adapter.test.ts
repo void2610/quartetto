@@ -606,6 +606,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     t = MUSE_DONE_NO_REPORT_GRACE_MS;
     expect(await idleAdapter.status(ctx)).toEqual({
       state: "needs_input",
+      turn_ended: true,
       questions: ["Muse の最後の応答に qt-report がありませんでした（Muse のパネル: リンク済み）"],
     });
     // 済んでいない項目の数が返れば、作業中の取り違えを見分けられるよう問いに添える

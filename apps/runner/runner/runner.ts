@@ -420,7 +420,9 @@ async function runPass(
       });
     }
     if (interrupt && !stopping && !instruction && status.state !== "finished") return;
-    if (thread && cancelled && status.state !== "finished") {
+    // 応答を終えた会話には停止ボタンが無い。押せるまで待つと、報告を受け取れない担当が残り続ける。
+    const turnEnded = status.state === "needs_input" && status.turn_ended === true;
+    if (thread && cancelled && status.state !== "finished" && !turnEnded) {
       const explicitMuse = row.control === "cancel" && adapter.kind === "muse";
       const observedStop = thread.control.stopped(status);
       // Absence of a Stop button is not proof that Muse is idle. Its exact,
