@@ -103,19 +103,6 @@ export async function seedRealistic(db: D1Database): Promise<void> {
       open ? null : at(i * 140 + 10),
     );
   }
-  // memories 60
-  for (let i = 0; i < 60; i++) {
-    add(
-      "INSERT INTO memories (id, scope, kind, content, source, source_kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'user', 'human', ?, ?, ?)",
-      `m${String(i).padStart(2, "0")}`,
-      i % 2 ? "global" : `project:p${i % 4}`,
-      ["decision", "preference", "fact", "lesson"][i % 4],
-      `記憶 ${i}`,
-      i < 45 ? "active" : i < 55 ? "superseded" : "deleted",
-      at(i * 500),
-      at(i * 500),
-    );
-  }
   // console_attachments 100: 判断のカードに付く
   for (let i = 0; i < 100; i++) {
     const kind = "agenda";
@@ -147,17 +134,6 @@ export async function seedRealistic(db: D1Database): Promise<void> {
         : null,
       at(i * 200),
       at(i * 200 + 5),
-    );
-  }
-  for (let i = 0; i < 30; i++) {
-    add(
-      "INSERT INTO memory_reviews (id, kind, scope, title, why, memory_ids, status, created_at, answered_at) VALUES (?, ?, 'global', ?, '', '[]', ?, ?, ?)",
-      `mr${i}`,
-      ["conflict", "overlap", "empty", "instruction"][i % 4],
-      `見直し ${i}`,
-      i < 5 ? "open" : i < 10 ? "answered" : "applied",
-      at(i * 900),
-      i < 5 ? null : at(i * 900 + 10),
     );
   }
   for (let i = 0; i < 10; i++) {

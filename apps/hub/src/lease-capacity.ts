@@ -170,7 +170,6 @@ type RunnerStart = {
   input?: {
     kind: string;
     from_lease_id?: string;
-    organizer_delivery?: string;
     provider_id?: string;
   };
 };
@@ -208,7 +207,7 @@ export async function tryAcquire(
     SELECT 1 FROM leases WHERE task_id=? AND status='active')
     AND (? IS NULL OR EXISTS (
       SELECT 1 FROM worker_starts s JOIN leases l ON l.id=s.lease_id
-      WHERE s.lease_id=? AND s.status='finished' AND s.task_id<>? AND json_extract(s.input,'$.organizer_delivery') IS NULL AND s.host_id=? AND l.status='released'
+      WHERE s.lease_id=? AND s.status='finished' AND s.task_id<>? AND s.host_id=? AND l.status='released'
       AND l.project_id=decisions.project_id AND l.agent_id=decisions.agent_id
       AND l.host_id IS decisions.host_id AND l.provider_id IS decisions.provider_id
       AND NOT EXISTS (SELECT 1 FROM worker_starts r WHERE r.previous_lease_id=l.id)
@@ -243,10 +242,7 @@ export async function tryAcquire(
       JSON.stringify([{ ...placement, exclusive: Boolean(requestId) }]),
       leaseId,
       taskId,
-      JSON.stringify({
-        runner_request_id: requestId,
-        organizer: reservation?.organizer_delivery ? true : undefined,
-      }),
+      JSON.stringify({ runner_request_id: requestId }),
       ...(claim
         ? [JSON.stringify(RUNNER_KINDS), requestId, taskId, DEFAULT_RUNNER_KIND]
         : [taskId, taskId, taskId]),

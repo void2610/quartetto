@@ -7,9 +7,6 @@ import {
   eventCreateSchema,
   generateId,
   isServiceOnlyUrl,
-  memoryCreateSchema,
-  memoryPatchSchema,
-  memorySupersedeSchema,
   normalizeArtifactKind,
   validateHumanQuestion,
 } from "@quartetto/core";
@@ -38,31 +35,6 @@ function deploymentTouchedShas(data: Record<string, unknown> | undefined): strin
   return shas;
 }
 
-/** 空白で区切った語をすべて含むものを探す MATCH 式。`-` 等の記号が FTS5 の構文として読まれないよう各語を引用する */
-export function toFtsMatch(q: string): string {
-  return q
-    .split(/\s+/)
-    .filter((word) => word.length > 0)
-    .map((word) => `"${word.replaceAll('"', '""')}"`)
-    .join(" ");
-}
-
-interface MemoryRow {
-  id: string;
-  scope: string;
-  kind: string;
-  content: string;
-  source: string;
-  source_kind: string;
-  utterance_id: string | null;
-  quote: string | null;
-  status: string;
-  supersedes: string | null;
-  change_reason: string | null;
-  created_at: string;
-  updated_at: string;
-  last_used_at: string | null;
-}
 interface AgendaRow {
   id: string;
   kind: string;
@@ -82,7 +54,7 @@ const RULE_FIX_COMMIT =
 const TASK_ID = /^tsk_[0-9a-f]{16}$/;
 const MUSE_FILE_PREFIX = "https://muse.ai/files/";
 
-/** 人間の訂正は記憶に書くだけでは閉じさせない。done は直しのコミットかタスク、dropped は理由が要る */
+/** 人間の訂正の done は直しのコミットかタスク、dropped は理由が要る */
 async function ruleCandidateResolution(
   db: D1Database,
   status: string,
@@ -97,7 +69,7 @@ async function ruleCandidateResolution(
     }
     throw new ApiError(
       "validation_failed",
-      "人間の訂正 (rule_candidate) を done にするには、fix に仕組みの直しのコミットの URL か、直すタスクの id が要ります。記憶に書いただけでは閉じません。仕組みにしないなら dropped と reason で閉じてください",
+      "人間の訂正 (rule_candidate) を done にするには、fix に仕組みの直しのコミットの URL か、直すタスクの id が要ります。仕組みにしないなら dropped と reason で閉じてください",
     );
   }
   if (status === "dropped") {
@@ -110,67 +82,6 @@ async function ruleCandidateResolution(
   return null;
 }
 
-/** 記憶を足す (POST /v1/memories。Console の RPC からも呼ぶ) */
-export async function createMemory(db: D1Database, body: unknown) {
-  const input = memoryCreateSchema.parse(body);
-  const id = generateId("memory");
-  const ts = now();
-  await db
-    .prepare(
-      `INSERT INTO memories (id, scope, kind, content, source, source_kind, utterance_id, quote, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-    )
-    .bind(
-      id,
-      input.scope,
-      input.kind,
-      input.content,
-      input.source,
-      input.source_kind,
-      input.utterance_id ?? null,
-      input.quote ?? null,
-      ts,
-      ts,
-    )
-    .run();
-  const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
-  return memoryOut(row as MemoryRow);
-}
-
-/** 記憶の状態を変える (PATCH /v1/memories/:id。Console の RPC からも呼ぶ) */
-export async function patchMemory(db: D1Database, id: string, body: unknown) {
-  const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
-  if (!row) throw notFound("memory");
-  const input = memoryPatchSchema.parse(body);
-  await db
-    .prepare(
-      "UPDATE memories SET status = ?, change_reason = COALESCE(?, change_reason), updated_at = ? WHERE id = ?",
-    )
-    .bind(input.status, input.reason ?? null, now(), row.id)
-    .run();
-  const updated = await db
-    .prepare("SELECT * FROM memories WHERE id = ?")
-    .bind(row.id)
-    .first<MemoryRow>();
-  return memoryOut(updated as MemoryRow);
-}
-
-const memoryOut = (r: MemoryRow) => ({
-  id: r.id,
-  scope: r.scope,
-  kind: r.kind,
-  content: r.content,
-  source: r.source,
-  source_kind: r.source_kind,
-  utterance_id: r.utterance_id,
-  quote: r.quote,
-  status: r.status,
-  supersedes: r.supersedes,
-  change_reason: r.change_reason,
-  created_at: r.created_at,
-  updated_at: r.updated_at,
-  last_used_at: r.last_used_at,
-});
 export const agendaOut = (
   r: AgendaRow,
   attachments: { id: string; mime: string; size: number }[] = [],
@@ -238,106 +149,6 @@ const eventOut = (r: EventRow) => ({
 
 export function recordRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
-
-  // --- memories ---
-  app.post("/memories", async (c) => c.json(await createMemory(c.env.DB, await c.req.json()), 201));
-
-  app.get("/memories", async (c) => {
-    const db = c.env.DB;
-    const url = new URL(c.req.url);
-    const scope = url.searchParams.get("scope");
-    const kind = url.searchParams.get("kind");
-    const status = url.searchParams.get("status") ?? "active";
-    const q = url.searchParams.get("q");
-    const idParam = url.searchParams.get("id");
-    const conditions: string[] = ["m.status = ?"];
-    const binds: unknown[] = [status];
-    if (idParam) {
-      conditions.push("m.id = ?");
-      binds.push(idParam);
-    }
-    if (scope) {
-      conditions.push("m.scope = ?");
-      binds.push(scope);
-    }
-    if (kind) {
-      conditions.push("m.kind = ?");
-      binds.push(kind);
-    }
-    let rows: MemoryRow[];
-    const match = q ? toFtsMatch(q) : "";
-    if (match) {
-      const { results } = await db
-        .prepare(
-          `SELECT m.* FROM memories m JOIN memories_fts f ON f.rowid = m.rowid
-           WHERE memories_fts MATCH ? AND ${conditions.join(" AND ")} ORDER BY m.created_at DESC`,
-        )
-        .bind(match, ...binds)
-        .all<MemoryRow>();
-      rows = results;
-    } else {
-      const { results } = await db
-        .prepare(
-          `SELECT m.* FROM memories m WHERE ${conditions.join(" AND ")} ORDER BY m.created_at DESC`,
-        )
-        .bind(...binds)
-        .all<MemoryRow>();
-      rows = results;
-    }
-    // 返したものの last_used_at を更新する。整理役の読み (touch=false) は使ったことにしない
-    if (rows.length && url.searchParams.get("touch") !== "false") {
-      const ts = now();
-      await db.batch(
-        rows.map((r) =>
-          db.prepare("UPDATE memories SET last_used_at = ? WHERE id = ?").bind(ts, r.id),
-        ),
-      );
-    }
-    return c.json({ items: rows.map(memoryOut), next_cursor: null });
-  });
-
-  app.post("/memories/:id/supersede", async (c) => {
-    const db = c.env.DB;
-    const old = await db
-      .prepare("SELECT * FROM memories WHERE id = ?")
-      .bind(c.req.param("id"))
-      .first<MemoryRow>();
-    if (!old) throw notFound("memory");
-    const input = memorySupersedeSchema.parse(await c.req.json());
-    const id = generateId("memory");
-    const ts = now();
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO memories (id, scope, kind, content, source, source_kind, utterance_id, quote, status, supersedes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-        )
-        .bind(
-          id,
-          input.scope,
-          input.kind,
-          input.content,
-          input.source,
-          input.source_kind,
-          input.utterance_id ?? null,
-          input.quote ?? null,
-          old.id,
-          ts,
-          ts,
-        ),
-      db
-        .prepare(
-          "UPDATE memories SET status = 'superseded', change_reason = ?, updated_at = ? WHERE id = ?",
-        )
-        .bind(input.reason ?? null, ts, old.id),
-    ]);
-    const row = await db.prepare("SELECT * FROM memories WHERE id = ?").bind(id).first<MemoryRow>();
-    return c.json(memoryOut(row as MemoryRow), 201);
-  });
-
-  app.patch("/memories/:id", async (c) =>
-    c.json(await patchMemory(c.env.DB, c.req.param("id"), await c.req.json())),
-  );
 
   // --- agenda ---
   app.post("/agenda", async (c) => {

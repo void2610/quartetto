@@ -23,9 +23,9 @@ Quartetto は、対話エージェントが複数のマシンと AI リソース
 
 端末の機能や接続を扱うのが **Relay**、AI の使用量を収集するのが **Monitor** です。Mac の GUI 操作は [qt-gui-run](../tools/qt-gui-run/README.md)、Muse を Worker として操作する場合は [qt-muse](../tools/qt-muse/README.md) と [機能一覧](../tools/qt-muse/FEATURES.md) を参照してください。
 
-## 記憶と実行設定
+## 実行設定
 
-[記憶の見直し](design/memory-review.md) と [Muse の設定](design/muse-persona.md) は実行時の情報を扱います。対話エージェントを替えるときの注意点は [引き継ぎ](clients.md#対話相手を替えるとき) を参照してください。
+[Muse の設定](design/muse-persona.md) は実行時の情報を扱います。対話エージェントを替えるときの注意点は [引き継ぎ](clients.md#対話相手を替えるとき) を参照してください。
 
 ## ソースの構成
 

@@ -26,7 +26,7 @@ it("GitHub の接続方法が異なっても所有者とリポジトリ名を保
     expect(githubRepository(remote)).toBeNull();
 });
 
-it("運用先を切り替えたときに監視先とクラウド環境を引き継がない", () => {
+it("運用先を切り替えたときに監視先を引き継がず、使わなくなった鍵は読み飛ばす", () => {
   const ops = parseOperations({
     repository: "Old/Repo",
     runner_owners: ["Org", "ORG"],
@@ -35,7 +35,6 @@ it("運用先を切り替えたときに監視先とクラウド環境を引き�
   expect(resolveOperations({}, ops)).toEqual({
     repository: "old/repo",
     runner_owners: ["org"],
-    organizer_environment_id: "env_demo",
   });
   expect(resolveOperations({ QT_REPOSITORY: "team/fork" }, ops)).toEqual({
     repository: "team/fork",
@@ -49,7 +48,6 @@ it("不正な設定と余分な秘密を拒否する", () => {
     { repository: "a/b", runner_owners: ["../"] },
     { repository: "a/b", token: "secret" },
     { repository: "a/b", github_auth_hosts: ["-oProxyCommand=x"] },
-    { repository: "a/b", organizer_environment_id: "xxx" },
   ]) {
     expect(() =>
       parseProfile(JSON.stringify({ hub_url: "https://hub.example", operations })),

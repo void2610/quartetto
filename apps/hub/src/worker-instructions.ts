@@ -39,8 +39,7 @@ export const sealBody = receiver.extend({
   cancel: z.boolean().optional(),
 });
 const fields = "request_id,task_id,lease_id,text,timing,state,detail,created_at,updated_at";
-const open = `l.status='active' AND l.instruction_closed=0 AND t.project_id=l.project_id AND t.status NOT IN ('done','cancelled')
-  AND json_extract(l.external_ref,'$.organizer') IS NOT 1 AND json_extract(t.data,'$.organizer') IS NOT 1`;
+const open = `l.status='active' AND l.instruction_closed=0 AND t.project_id=l.project_id AND t.status NOT IN ('done','cancelled')`;
 const mismatch = () => new ApiError("stale_base", "指示の宛先か作業の状態が変わっています");
 
 export async function instructionsFor(

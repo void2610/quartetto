@@ -383,132 +383,8 @@ export interface ConsoleSnapshot {
   hosts?: ConsoleHostItem[];
   /** API 提供先 (リソース画面)。古い Hub では届かない */
   providers?: ConsoleProviderItem[];
-  /** 記憶の見直しの答え待ち (open) の件数。左の一覧に出す。古い Hub では届かない */
-  memory_review_count?: number;
   /** 未完了の確認事項 (判断のカード以外) の件数。左の一覧の「確認事項」に出す。古い Hub では届かない */
   agenda_open_count?: number;
-}
-
-/** 記憶の画面の1件 (docs/design/memory-review.md)。deleted は出さない */
-export interface ConsoleMemoryItem {
-  id: string;
-  scope: string;
-  kind: string;
-  content: string;
-  source_kind: string;
-  quote: string | null;
-  status: "active" | "superseded";
-  supersedes: string | null;
-  /** 置き換え済みにしたときに整理役が残した理由。古い Hub では届かない */
-  change_reason?: string | null;
-  created_at: string;
-}
-
-/** 整理役の担当の組 (organizer_settings の3列)。3つとも null は既定のクラウド */
-export interface ConsoleOrganizerSettings {
-  agent_id: string | null;
-  provider_id: string | null;
-  host_id: string | null;
-  /** 設定を変えた時刻。まだ一度も変えていなければ null */
-  updated_at: string | null;
-}
-
-/** 整理役のプルダウンの1件。label は「agent × ホスト」(ホストが無ければ agent 名だけ) */
-export interface ConsoleOrganizerChoice {
-  agent_id: string;
-  provider_id: string | null;
-  host_id: string | null;
-  label: string;
-  /** いま起こせるか。選んでいる組だけは起こせなくても並べ、そのとき false */
-  available: boolean;
-}
-
-/** 担当の保存の結果。候補に出ない組は 422 の理由をそのまま返し、選択を戻させる */
-export type ConsoleOrganizerSettingsResult =
-  | { ok: true; settings: ConsoleOrganizerSettings }
-  | { ok: false; status: number; error: string };
-
-/** 整理役のカードに出す、直近の整理の記録 (organizer_run) と、その後に足した記憶の数 */
-export interface ConsoleOrganizerInfo {
-  /** 前回の整理の時刻 (organizer_run の created_at)。記録が無ければ null */
-  last_run_at: string | null;
-  /** 整理役を起こしたきっかけ。"daily" は「日次」、"now" は「その場」、それ以外はチップを出さない */
-  trigger: string | null;
-  /** その回に直した件数 (data.changed の件数) */
-  changed: number;
-  /** その回に見直しに出した件数 (data.reviews の件数) */
-  reviews: number;
-  /** 前回の整理より後に足した記憶の件数 */
-  added_since: number;
-  /** 選んでいる担当。古い Hub では届かない */
-  settings?: ConsoleOrganizerSettings;
-  /** いま起こせる組と、選んでいる組。古い Hub では届かない */
-  choices?: ConsoleOrganizerChoice[];
-  /** 選んでいる組が起こせない理由の1行。起こせるときと既定のときは null */
-  waiting_reason?: string | null;
-  /** 前回を回した担当の表示名。organizer_run の data に無ければ null */
-  run_agent?: string | null;
-  /** 前回が失敗したか。data に失敗の記録が無ければ false */
-  run_failed?: boolean;
-  /** 前回の失敗の理由の1行。data に無ければ null */
-  run_error?: string | null;
-}
-
-/** 「いま整理する」(POST /v1/dreaming/run) の結果 */
-export interface ConsoleDreamingRunResult {
-  ref: string;
-  proposals: number;
-  merged: number;
-  already: boolean;
-}
-
-/** 答え待ちの見直しの項目 */
-export interface ConsoleMemoryReviewItem {
-  id: string;
-  kind: "conflict" | "overlap" | "empty" | "stale";
-  scope: string;
-  title: string;
-  why: string;
-  /** conflict は古い・新しいの順の2件 */
-  memory_ids: string[];
-  proposal: string | null;
-  created_at: string;
-}
-
-/** 整理役が直すのを待っている見直し (status: answered)。自分で書いた指示と、記憶を開いて送った指示 */
-export interface ConsoleMemoryWaitingItem {
-  id: string;
-  /** instruction は記憶を開いて送った指示 */
-  kind: ConsoleMemoryReviewItem["kind"] | "instruction";
-  title: string;
-  instruction: string | null;
-  memory_ids: string[];
-  answered_at: string;
-}
-
-/** 記憶の画面を開いたときに引く中身 */
-export interface ConsoleMemoryData {
-  memories: ConsoleMemoryItem[];
-  reviews: ConsoleMemoryReviewItem[];
-  /** 古い Hub では届かない */
-  waiting?: ConsoleMemoryWaitingItem[];
-  /** 整理役のカードの中身。古い Hub では届かない */
-  organizer?: ConsoleOrganizerInfo | null;
-}
-
-/** 人間が Console で足す記憶 */
-export interface ConsoleMemoryCreate {
-  content: string;
-  kind: "decision" | "fact" | "lesson" | "preference";
-  /** global かプロジェクトの id */
-  scope: string;
-}
-
-/** 見直しへの答え (POST /v1/memory-reviews/:id/answer と同じ形) */
-export interface ConsoleMemoryReviewAnswer {
-  choice: string;
-  instruction?: string | null;
-  selected_ids?: string[] | null;
 }
 
 /** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */
@@ -596,25 +472,6 @@ export interface ConsoleApiShape extends RunnerConsole {
   media(id: string, range: string | null): Promise<ConsoleMediaRead>;
   /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
   waitForChange(timeoutMs: number): Promise<boolean>;
-  /** 記憶の画面: active と置き換え済みの記憶と、答え待ちの見直し */
-  memoryData(): Promise<ConsoleMemoryData>;
-  /** 「いま整理する」: 日次を待たずに dreaming をその場で回す (POST /v1/dreaming/run と同じ) */
-  runDreaming(): Promise<ConsoleDreamingRunResult>;
-  /** 整理役の担当の保存。候補に出ない組は 422 の結果で返し、表は変えない */
-  updateOrganizerSettings(input: {
-    agent_id: string | null;
-    provider_id: string | null;
-    host_id: string | null;
-  }): Promise<ConsoleOrganizerSettingsResult>;
-  /** 見直しに答える。選択肢で決まる直しは Hub がその場で行う */
-  markMemoryApplied(id: string): Promise<{ ok: boolean }>;
-  answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer): Promise<{ ok: boolean }>;
-  /** 記憶を開いて整理役に指示を出す */
-  memoryInstruction(memoryId: string, text: string): Promise<{ ok: boolean }>;
-  /** 人間が記憶を足す (POST /v1/memories と同じ。source は console、source_kind は human) */
-  addMemory(input: ConsoleMemoryCreate): Promise<{ id: string }>;
-  /** 記憶を消す (PATCH /v1/memories/:id {status: "deleted"} と同じ) */
-  deleteMemory(id: string): Promise<{ ok: boolean }>;
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
   reopenTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;
   completeHumanTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;

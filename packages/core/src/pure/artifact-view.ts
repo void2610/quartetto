@@ -1,6 +1,6 @@
 // Console に出す成果物の種類・題・開く先・日付の区切り (docs/design/console の ChatArtifacts と Artifacts)
 
-/** 人間向けの成果物のまとまり。verify_check・organizer_run などの機械の記録は入らない */
+/** 人間向けの成果物のまとまり。verify_check などの機械の記録は入らない */
 export type ArtifactGroup = "report" | "pr" | "commit";
 
 export const ARTIFACT_GROUPS: readonly ArtifactGroup[] = ["report", "pr", "commit"];

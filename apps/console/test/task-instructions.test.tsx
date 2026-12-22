@@ -303,12 +303,11 @@ it("終了後の履歴は読める。受領が不明な場合は引き渡し済�
   expect(history.textContent).not.toContain("に指示を送信");
 });
 
-it("古い Hub、終了処理中、整理役、別タスクの成果物の担当に送れない", () => {
+it("古い Hub、終了処理中、別タスクの成果物の担当に送れない", () => {
   const v = setup({ ...detail, instructions: undefined });
   for (const patch of [
     undefined,
     { instruction_closed: true },
-    { external_ref: { organizer: true } },
     { task_id: "other" },
     { agent_id: "unknown" },
     { project_id: "other" },

@@ -28,9 +28,7 @@ export function taskOwners(
       instructions &&
       lease.project_id === task.project_id &&
       task.status !== "done" &&
-      task.status !== "cancelled" &&
-      !task.data?.organizer &&
-      !lease.external_ref?.organizer
+      task.status !== "cancelled"
         ? instructionTiming(agent.kind, host?.start, lease.external_ref)
         : null;
     const inTimeline =

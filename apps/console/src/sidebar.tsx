@@ -430,18 +430,6 @@ export function SidebarContent({
         </output>
       </a>
       <a
-        className={`nav-item${route.kind === "memory" ? " is-active" : ""}`}
-        data-nav="memory"
-        href="#/memory"
-        aria-current={route.kind === "memory" ? "page" : undefined}
-      >
-        <BookOpen size={18} strokeWidth={1.8} />
-        <span style={{ flex: 1 }}>記憶</span>
-        {(snapshot.memory_review_count ?? 0) > 0 ? (
-          <span className="nav-memory-count">{snapshot.memory_review_count}</span>
-        ) : null}
-      </a>
-      <a
         className={`nav-item${route.kind === "agenda" ? " is-active" : ""}`}
         data-nav="agenda"
         href="#/agenda"

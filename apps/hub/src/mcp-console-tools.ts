@@ -138,7 +138,6 @@ const operations = [
     {},
     (s) => s.connectionKeys(),
   ),
-  operation("memory", "Read memories and outstanding reviews.", {}, (s) => s.memoryData()),
   operation(
     "answer_question",
     "Record the user's choice from a question's options, or pass null to reopen the answered question. Use its current updated_at.",
@@ -247,49 +246,6 @@ const operations = [
       await notifyConsoleView(env);
       return result;
     },
-    true,
-  ),
-  operation(
-    "organize",
-    "Merge duplicates and list conflicting or stale memories for review. See console_memory for results. Does not start a Worker.",
-    {},
-    (s) => s.runDreaming(),
-    true,
-  ),
-  operation(
-    "organizer_settings",
-    "Save a preferred Worker for memory review requests. Does not schedule or start work.",
-    { agent_id: id.nullable(), provider_id: id.nullable(), host_id: id.nullable() },
-    (s, a) => s.updateOrganizerSettings(a),
-    true,
-  ),
-  operation(
-    "add_memory",
-    "Save a memory for a project or global scope.",
-    { content: text, kind: z.enum(["decision", "fact", "lesson", "preference"]), scope: id },
-    (s, a) => s.addMemory(a),
-    true,
-  ),
-  operation("delete_memory", "Remove a memory.", { id }, (s, a) => s.deleteMemory(a.id), true),
-  operation(
-    "mark_memory_applied",
-    "Mark an answered memory review as handled after making the requested changes. Does not change the memory itself.",
-    { id },
-    (s, a) => s.markMemoryApplied(a.id),
-    true,
-  ),
-  operation(
-    "memory_instruction",
-    "Request a change to a memory.",
-    { id, text },
-    (s, a) => s.memoryInstruction(a.id, a.text),
-    true,
-  ),
-  operation(
-    "memory_review",
-    "Record a decision on a memory review.",
-    { id, choice: text, instruction: text.optional(), selected_ids: ids.optional() },
-    (s, { id, ...a }) => s.answerMemoryReview(id, a),
     true,
   ),
 ];

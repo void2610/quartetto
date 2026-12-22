@@ -10,11 +10,6 @@ import { adapterSteps } from "./adapters/registry.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
 import { museThreadOf, museThreadWords } from "./muse-thread-words.js";
-import {
-  cleanupOrganizerLease,
-  isOrganizerLease,
-  prepareOrganizerLease,
-} from "./organizer-lease.js";
 import { isResearchLease, researchFollowUpRefusal } from "./research-follow-up.js";
 import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
@@ -22,8 +17,6 @@ import { checkWorkloadBudget } from "./workload-budget.js";
 
 // CLI の実行設定がホスト上の作業フォルダを指定している場合に準備と後片付けを行う。
 const onHostFolder = (lease: LeaseWithContext): boolean => profileOf(lease)?.hostFolder === true;
-// 整理役はコード作業ではないので、ブランチ・未 push・進み具合・決まりの段は当てない
-const notOrganizer = (lease: LeaseWithContext): boolean => !isOrganizerLease(lease);
 // WSL から Windows のプロセスは見えない。ブラウザ経由でも作業先の Mac が決まればそこで測る。
 const checksWorkload = (lease: LeaseWithContext): boolean => {
   const profile = profileOf(lease);
@@ -48,26 +41,16 @@ export const SERVED_FOLDER_STEP: LifecycleStep = {
   name: "served-folder",
   refuseCode: "needs_input",
   appliesTo: (lease, phase) =>
-    notOrganizer(lease) &&
-    onHostFolder(lease) &&
-    (phase !== "cleanup" || preparedWorkdirOf(lease) !== null),
+    onHostFolder(lease) && (phase !== "cleanup" || preparedWorkdirOf(lease) !== null),
   prepare: prepareServedFolder,
   cleanup: cleanupServedFolder,
-};
-
-// 整理役は人間の clone を切り替えず、別の clone とトークンのファイルを用意し、閉じるときに取り消して消す
-export const ORGANIZER_STEP: LifecycleStep = {
-  name: "organizer",
-  appliesTo: (lease) => isOrganizerLease(lease),
-  prepare: prepareOrganizerLease,
-  cleanup: (caps, lease, _reason, env) => cleanupOrganizerLease(caps, lease, env),
 };
 
 // 落ちた Worker の書きかけで同じタスクの付け直しが断られないよう、前の lease の変更だけをパッチへ退かす
 export const LEFTOVER_WORK_STEP: LifecycleStep = {
   name: "leftover-work",
   refuseCode: "needs_input",
-  appliesTo: (lease) => notOrganizer(lease) && onHostFolder(lease),
+  appliesTo: (lease) => onHostFolder(lease),
   prepare: prepareLeftoverWork,
 };
 
@@ -84,7 +67,7 @@ export const WORKER_PLUGIN_STEP: LifecycleStep = {
 export const SYMPTOM_ACCEPTANCE_STEP: LifecycleStep = {
   name: "symptom-acceptance",
   refuseCode: "needs_acceptance",
-  appliesTo: (lease) => notOrganizer(lease) && lease.lease.task_id !== null,
+  appliesTo: (lease) => lease.lease.task_id !== null,
   closeCheck: async (caps, lease, env) =>
     env.hubUrl && lease.lease.task_id
       ? acceptanceRefusal(caps.fetch, env.hubUrl, lease.lease.task_id, lease.lease.id)
@@ -95,8 +78,7 @@ export const SYMPTOM_ACCEPTANCE_STEP: LifecycleStep = {
 export const RESEARCH_FOLLOW_UP_STEP: LifecycleStep = {
   name: "research-follow-up",
   refuseCode: "needs_follow_up",
-  appliesTo: (lease) =>
-    notOrganizer(lease) && lease.lease.task_id !== null && isResearchLease(lease),
+  appliesTo: (lease) => lease.lease.task_id !== null && isResearchLease(lease),
   closeCheck: async (caps, lease, env) =>
     env.hubUrl && lease.lease.task_id
       ? researchFollowUpRefusal(caps.fetch, env.hubUrl, lease.lease.task_id)
@@ -106,13 +88,13 @@ export const RESEARCH_FOLLOW_UP_STEP: LifecycleStep = {
 export const UNPUSHED_WORK_STEP: LifecycleStep = {
   name: "unpushed-work",
   refuseCode: "needs_input",
-  appliesTo: (lease) => notOrganizer(lease) && onHostFolder(lease),
+  appliesTo: (lease) => onHostFolder(lease),
   closeCheck: unpushedWorkRefusal,
 };
 
 export const COMPANION_PROCESSES_STEP: LifecycleStep = {
   name: "companion-processes",
-  appliesTo: (lease) => notOrganizer(lease) && onHostFolder(lease),
+  appliesTo: (lease) => onHostFolder(lease),
   async cleanup(caps, lease) {
     const workdir = await leaseWorkdir(caps, lease);
     const closed = await closeCompanionProcesses(
@@ -127,7 +109,7 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
 // Muse のスレッドから引き継いだタスクは、スレッドの人間の発言を原文で指示書に載せる。エージェントの種類によらない
 export const MUSE_THREAD_WORDS_STEP: LifecycleStep = {
   name: "muse-thread-words",
-  appliesTo: (lease) => notOrganizer(lease) && museThreadOf(lease) !== null,
+  appliesTo: (lease) => museThreadOf(lease) !== null,
   brief: museThreadWords,
 };
 
@@ -142,7 +124,7 @@ export const PROGRESS_ARTIFACT_BRIEF = [
 // 人間は途中経過を Console のタスクから見て方針を伝えるので、画や動きを Artifact に載せて報告に書かせる。Muse には Artifact の道具が無い
 export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
   name: "progress-artifact",
-  appliesTo: (lease) => notOrganizer(lease) && profileOf(lease)?.publish === true,
+  appliesTo: (lease) => profileOf(lease)?.publish === true,
   brief: async () => ({ brief: PROGRESS_ARTIFACT_BRIEF }),
 };
 
@@ -156,7 +138,7 @@ export const RECORDING_BRIEF = [
 // 人間は録画を Console のタスクから再生するので、mp4 をホストに置いて報告に kind: video で書かせる (docs/design/worker-recordings.md)
 export const RECORDING_STEP: LifecycleStep = {
   name: "recording",
-  appliesTo: notOrganizer,
+  appliesTo: () => true,
   brief: async () => ({ brief: RECORDING_BRIEF }),
 };
 
@@ -164,7 +146,7 @@ export const RECORDING_STEP: LifecycleStep = {
 // 指示書の末尾の「プロジェクトの決まり」の節に載せる。行に無ければ何も足さない
 export const BRIEF_RULES_STEP: LifecycleStep = {
   name: "brief-rules",
-  appliesTo: (lease) => notOrganizer(lease) && briefRulesOf(lease.project).length > 0,
+  appliesTo: (lease) => briefRulesOf(lease.project).length > 0,
   brief: async (_caps, lease) => {
     const brief = briefRulesBrief(lease.project);
     return brief ? { brief } : null;
@@ -175,7 +157,6 @@ export const LIFECYCLE_STEPS: LifecycleStep[] = [
   WORKLOAD_BUDGET_STEP,
   // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
   SERVED_FOLDER_STEP,
-  ORGANIZER_STEP,
   // 別の clone を用意した後に、Worker が実際に使う作業フォルダを見る
   LEFTOVER_WORK_STEP,
   // 前の段が断ったときに無駄に入れ直さないよう、準備の最後に置く

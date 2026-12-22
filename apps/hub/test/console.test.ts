@@ -940,45 +940,6 @@ describe("snapshot のタスク (FIX-61)", () => {
   });
 });
 
-describe("整理役のタスクと lease", () => {
-  it("Console のタスク一覧・終わったタスク・検索・lease 一覧に出ない", async () => {
-    const ts = "2026-12-14T00:00:00.000Z";
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES ('org-proj', 'org-proj', NULL, '{}', 'active', ?, ?)",
-    )
-      .bind(ts, ts)
-      .run();
-    await env.DB.prepare(
-      "INSERT OR IGNORE INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at) VALUES ('org-agent', 'codex', 'org-agent', NULL, '[]', '[]', NULL, '{}', 1, 10, ?, ?)",
-    )
-      .bind(ts, ts)
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_org_open', 'org-proj', NULL, '記憶の整理役', 'in_progress', '', ?, ?, ?)",
-    )
-      .bind(JSON.stringify({ organizer: true }), ts, ts)
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_org_done', 'org-proj', NULL, '記憶の整理役', 'cancelled', '', ?, ?, ?)",
-    )
-      .bind(JSON.stringify({ organizer: true }), ts, ts)
-      .run();
-    await env.DB.prepare(
-      "INSERT INTO leases (id, agent_id, project_id, task_id, status, external_ref, acquired_at, updated_at) VALUES ('lse_org', 'org-agent', 'org-proj', 'tsk_org_open', 'active', ?, ?, ?)",
-    )
-      .bind(JSON.stringify({ organizer: true }), ts, ts)
-      .run();
-    const svc = createConsoleService(env.DB);
-    const snap = await svc.snapshot();
-    expect(snap.tasks.map((t) => t.id)).not.toContain("tsk_org_open");
-    expect(snap.leases.map((l) => l.id)).not.toContain("lse_org");
-    const finished = await svc.finishedTasks("org-proj");
-    expect(finished.tasks.map((t) => t.id)).not.toContain("tsk_org_done");
-    expect(finished.total).toBe(0);
-    expect((await svc.searchTasks("記憶の整理役")).map((t) => t.id)).not.toContain("tsk_org_open");
-  });
-});
-
 describe("終わったタスク (finishedTasks)", () => {
   it("そのプロジェクトの done / cancelled だけを updated_at の新しい順に返し、snapshot には入らない", async () => {
     const svc = createConsoleService(env.DB);

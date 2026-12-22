@@ -3,8 +3,6 @@ import type {
   ConsoleAgendaChange,
   ConsoleAgendaListStatus,
   ConsoleApiShape,
-  ConsoleMemoryCreate,
-  ConsoleMemoryReviewAnswer,
 } from "@quartetto/core/pure/console";
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
@@ -300,111 +298,6 @@ export async function handleConsoleRequest(
           display_name: displayName,
         }),
       );
-    }
-    // 記憶の画面 (docs/design/memory-review.md): 開いたときだけ引く
-    if (request.method === "GET" && url.pathname === "/api/memory") {
-      return Response.json(await env.HUB.memoryData());
-    }
-    // 整理役の担当の保存: 候補に出ない組は Hub の 422 と理由をそのまま返す
-    if (request.method === "POST" && url.pathname === "/api/organizer/settings") {
-      const input = (await request.json().catch(() => null)) as {
-        agent_id?: unknown;
-        provider_id?: unknown;
-        host_id?: unknown;
-      } | null;
-      const fields = [input?.agent_id, input?.provider_id, input?.host_id];
-      if (!input || fields.some((v) => v !== null && typeof v !== "string")) {
-        return Response.json(
-          {
-            error: {
-              code: "validation_failed",
-              message: "agent_id・provider_id・host_id が要ります (null か文字列)",
-            },
-          },
-          { status: 400 },
-        );
-      }
-      const triple = {
-        agent_id: input.agent_id as string | null,
-        provider_id: input.provider_id as string | null,
-        host_id: input.host_id as string | null,
-      };
-      const result = await env.HUB.updateOrganizerSettings(triple);
-      return result.ok
-        ? Response.json(result)
-        : Response.json(
-            {
-              error: {
-                code: result.status === 422 ? "not_a_candidate" : "validation_failed",
-                message: result.error,
-              },
-            },
-            { status: result.status },
-          );
-    }
-    // 「いま整理する」: Hub の POST /v1/dreaming/run と同じ。失敗は 502 で返す
-    if (request.method === "POST" && url.pathname === "/api/dreaming/run") {
-      try {
-        return Response.json(await env.HUB.runDreaming());
-      } catch (err) {
-        return Response.json(
-          { error: { code: "dreaming_failed", message: String(err) } },
-          { status: 502 },
-        );
-      }
-    }
-    const appliedMatch = /^\/api\/memory-reviews\/([^/]+)\/applied$/.exec(url.pathname);
-    if (request.method === "POST" && appliedMatch) {
-      return Response.json(
-        await env.HUB.markMemoryApplied(decodeURIComponent(appliedMatch[1] ?? "")),
-      );
-    }
-    const reviewAnswerMatch = /^\/api\/memory-reviews\/(.+)\/answer$/.exec(url.pathname);
-    if (request.method === "POST" && reviewAnswerMatch) {
-      const input = (await request.json()) as ConsoleMemoryReviewAnswer;
-      return Response.json(
-        await env.HUB.answerMemoryReview(decodeURIComponent(reviewAnswerMatch[1] ?? ""), input),
-      );
-    }
-    const instructionMatch = /^\/api\/memories\/(.+)\/instruction$/.exec(url.pathname);
-    if (request.method === "POST" && instructionMatch) {
-      const input = (await request.json()) as { text?: unknown };
-      if (typeof input.text !== "string" || input.text.trim() === "") {
-        return Response.json(
-          { error: { code: "validation_failed", message: "text が要ります" } },
-          { status: 400 },
-        );
-      }
-      return Response.json(
-        await env.HUB.memoryInstruction(decodeURIComponent(instructionMatch[1] ?? ""), input.text),
-        { status: 201 },
-      );
-    }
-    // 人間が記憶を足す。種類と範囲の検証は Hub の memoryCreateSchema に任せる
-    if (request.method === "POST" && url.pathname === "/api/memories") {
-      const input = (await request.json()) as {
-        content?: unknown;
-        kind?: unknown;
-        scope?: unknown;
-      };
-      if (typeof input.content !== "string" || input.content.trim() === "") {
-        return Response.json(
-          { error: { code: "validation_failed", message: "content が要ります" } },
-          { status: 400 },
-        );
-      }
-      return Response.json(
-        await env.HUB.addMemory({
-          content: input.content.trim(),
-          kind: input.kind as ConsoleMemoryCreate["kind"],
-          scope: typeof input.scope === "string" ? input.scope : "",
-        }),
-        { status: 201 },
-      );
-    }
-    const deleteMatch = /^\/api\/memories\/(.+)\/delete$/.exec(url.pathname);
-    if (request.method === "POST" && deleteMatch) {
-      return Response.json(await env.HUB.deleteMemory(decodeURIComponent(deleteMatch[1] ?? "")));
     }
     const cancelMatch = /^\/api\/tasks\/(.+)\/cancel$/.exec(url.pathname);
     if (request.method === "POST" && cancelMatch) {

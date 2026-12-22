@@ -8,7 +8,6 @@ import {
   QT_MUSE_TIMEOUT_MS,
   createMuseAdapter,
   museHostOf,
-  museOrganizerRedeemBrief,
   musePanelIdentityTokens,
   runQtMuse,
   sshHost,
@@ -213,18 +212,6 @@ describe("muse アダプター (9.4, MU-04)", () => {
     );
     expect(sent).toContain("node ~/qt-muse-ssh.cjs ssh <host> hostname");
     expect(sent).not.toContain("人間の Mac へ SSH しない");
-  });
-
-  it("整理役の引換の文は、コードと Muse の鍵での受け取り方を書き、トークンの値は書かない", () => {
-    const text = museOrganizerRedeemBrief("https://hub.example/", "qtr_test_code");
-    expect(text).toContain("# 整理役のトークンの引換");
-    expect(text).toContain('{"code":"qtr_test_code"}');
-    expect(text).toContain("https://hub.example/v1/organizer/token");
-    expect(text).toContain("Authorization: Bearer $QT_MUSE_KEY");
-    expect(text).toContain("~/.config/quartetto/muse-key");
-    expect(text).toContain("QT_ORGANIZER_TOKEN=$(");
-    expect(text).toContain("1回だけ使える");
-    expect(text).not.toContain("qto_");
   });
 
   it("台の決まらない lease でエージェントの mac_access が無ければ、qt_agent_put を指して断る", async () => {

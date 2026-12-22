@@ -266,7 +266,7 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 {"sub":"owner@example.com","console_tools":["console_snapshot","console_answer_question"]}
 ```
 
-一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な参加コードを発行する。録画、添付、記憶、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
+一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な参加コードを発行する。録画、添付、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
 
 - `console_answer_question` に質問の `id`、`updated_at`、選択肢と一致する `answer` を渡す。回答を取り消すときは最新の版で `answer: null` を指定する。
 - `console_complete_human_task` は、人が作業完了を確認したときに使う。`console_reopen_task` は担当のいない中断タスクを未着手に戻す。どちらもタスクの `id` と最新の `updated_at` を `expected_updated_at` として渡す。新しい Worker の起動は別途依頼する。
@@ -278,7 +278,6 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 | プロジェクト・タスク | `projects`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `worker_instruction` |
 | 確認・判断 | `agenda`, `agenda_list`, `reminder`, `delete_agenda`, `answer_question`, `complete_human_task`, `reopen_task`, `attachment`, `media` |
 | 実行環境 | `agents`, `agent`, `hosts`, `host`, `providers`, `pools`, `runners`, `connection_keys`, `invite_runner`, `runner_settings`, `workspace`, `reorder`, `agent_settings`, `primary_agent`, `host_settings`, `provider_settings` |
-| 記憶 | `memory`, `organize`, `organizer_settings`, `add_memory`, `delete_memory`, `memory_instruction`, `memory_review`, `mark_memory_applied` |
 
 対応表のテストは `apps/hub/test/mcp-console-coverage.test.ts`。Console API に操作を追加した場合、対応先をテストに加えるまで型検査は通らない。
 

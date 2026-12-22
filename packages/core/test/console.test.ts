@@ -707,7 +707,6 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       { kind: "resources" } as const,
       { kind: "agent", agentId: "claude" } as const,
       { kind: "host", hostId: "mac-a" } as const,
-      { kind: "memory" } as const,
       { kind: "agenda" } as const,
       { kind: "artifacts" } as const,
     ]) {

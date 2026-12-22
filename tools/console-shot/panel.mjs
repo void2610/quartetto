@@ -39,7 +39,6 @@ function snapshot(empty) {
     prs: [],
     events: [],
     agenda_open_count: 0,
-    memory_review_count: 0,
   };
   if (empty) return base;
   const task = {

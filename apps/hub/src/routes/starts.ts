@@ -117,7 +117,6 @@ function view(row: Row | null) {
   if (!row) throw notFound("start");
   const input = JSON.parse(row.input) as z.infer<typeof request> & {
     origin?: "external";
-    organizer_delivery?: "direct" | "redeem";
   };
   const { requester: _requester, ...rest } = row;
   return {
@@ -192,7 +191,6 @@ async function reusableSource(
     !placement ||
     !source.host_id ||
     (hostId && placement.host_id !== hostId) ||
-    source.external_ref?.organizer ||
     !runnerProfile(source.kind)?.reuse
   )
     throw new ApiError("stale_base", "完了・返却済みの同じ担当の別タスクにだけ引き継げます");
@@ -1071,15 +1069,6 @@ async function record(
         ...params,
       ),
     ...schedule,
-    ...(terminal && previous.input.organizer_delivery
-      ? [
-          db
-            .prepare(
-              `UPDATE organizer_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE lease_id=? AND ${condition}`,
-            )
-            .bind(ts, row.lease_id, ...params),
-        ]
-      : []),
     ...(onlyActivity
       ? []
       : [

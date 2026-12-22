@@ -12,8 +12,6 @@ import {
 import {
   WORKER_PROFILES,
   isRunnerKind,
-  organizerTokenMode,
-  organizerUnavailable,
   resolveAdapterKind,
   runnerAdapterKind,
   workerOperations,
@@ -55,21 +53,13 @@ it("提供先の鍵とモデルを使う種類はプロファイルが決める"
   }
 });
 
-it("追加のプラグインと整理役の認証方式は実際の起動方法に従う", () => {
+it("追加のプラグインは実際の起動方法に従う", () => {
   expect(
     Object.entries(WORKER_PROFILES)
       .filter(([, profile]) => profile.workerPlugin)
       .map(([kind]) => kind)
       .sort(),
   ).toEqual(["claude-api", "claude-cli", "claude-local"]);
-  expect(organizerTokenMode("claude-api")).toBe("file");
-  expect(organizerTokenMode("codex")).toBe("directory");
-  expect(organizerTokenMode("muse")).toBe("redeem");
-  expect(organizerUnavailable("muse", null)).toBeNull();
-  expect(organizerUnavailable("codex", null)).toContain("ホスト");
-  expect(organizerUnavailable("codex", "mac")).toBeNull();
-  for (const kind of ["antigravity", "claude", "claude-cloud", "unknown"])
-    expect(organizerUnavailable(kind, "mac")).toContain("対応していません");
 });
 
 it("提供元のモデルは働き方で決まり、未知の名前は解釈しない", () => {

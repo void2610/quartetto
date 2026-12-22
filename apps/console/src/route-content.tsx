@@ -6,7 +6,6 @@ import type {
 import { AgendaView } from "./agenda.js";
 import type { AppProps } from "./app-props.js";
 import { ArtifactsView } from "./artifacts.js";
-import { MemoryView } from "./memory.js";
 import { Overview } from "./overview.js";
 import { ProjectView } from "./project-view.js";
 import { AgentDetailView, HostDetailView, ResourceSkeleton } from "./resource-detail.js";
@@ -64,21 +63,6 @@ export function RouteContent({
           projects={snapshot.projects ?? []}
           now={now}
           onLoad={props.onLoadArtifacts ?? loadNoArtifacts}
-        />
-      );
-    case "memory":
-      return (
-        <MemoryView
-          projects={snapshot.projects ?? []}
-          reviewCount={snapshot.memory_review_count ?? 0}
-          onLoad={props.onLoadMemory ?? (async () => ({ memories: [], reviews: [] }))}
-          onApplied={props.onMemoryApplied}
-          onAnswer={props.onAnswerMemoryReview ?? (async () => undefined)}
-          onInstruction={props.onMemoryInstruction ?? (async () => undefined)}
-          onAdd={props.onAddMemory ?? (async () => undefined)}
-          onDelete={props.onDeleteMemory ?? (async () => undefined)}
-          onDreamingRun={props.onDreamingRun ?? (async () => undefined)}
-          onOrganizerSettingsSave={props.onOrganizerSettingsSave}
         />
       );
     case "overview":

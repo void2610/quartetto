@@ -1,4 +1,4 @@
-// Hub: Cloudflare Workers + Hono (H-01)。状態と記憶の正本。自分からは何も実行しない。
+// Hub: Cloudflare Workers + Hono (H-01)。状態の正本。自分からは何も実行しない。
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
@@ -12,19 +12,12 @@ import { mcpRpc } from "./mcp-events.js";
 import { mcpOAuthMetadata, mcpResourceMetadataPath } from "./mcp-oauth.js";
 import { mcpReadPath, mcpReadRpc } from "./mcp-read.js";
 import { d1MuseKeyLookup, museKeyAllows } from "./muse-keys.js";
-import {
-  d1OrganizerTokenLookup,
-  organizerTokenAllows,
-  organizerTokenRoutes,
-} from "./organizer-tokens.js";
 import { agentHostRoutes } from "./routes/agents-hosts.js";
 import { connectionRoutes, invitationRoutes } from "./routes/connections.js";
 import { deploymentRoutes } from "./routes/deployments.js";
-import { dreamingRoutes } from "./routes/dreaming.js";
 import { githubRoutes } from "./routes/github.js";
 import { leaseRoutes } from "./routes/leases.js";
 import { mediaRoutes } from "./routes/media.js";
-import { memoryReviewRoutes } from "./routes/memory-reviews.js";
 import { monitorRoutes } from "./routes/monitor.js";
 import { museKeyRoutes, museRoutes } from "./routes/muse.js";
 import { recordRoutes } from "./routes/records.js";
@@ -165,33 +158,12 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
       if (key.role !== "hub" && path !== "/v1/agenda") return next();
     }
     const principal =
-      c.get("principal") ??
-      (await authenticate(
-        auth,
-        c.env,
-        d1MuseKeyLookup(c.env.DB),
-        d1OrganizerTokenLookup(c.env.DB),
-      ));
+      c.get("principal") ?? (await authenticate(auth, c.env, d1MuseKeyLookup(c.env.DB)));
     if (principal.kind === "muse_key") {
       // Muse の鍵は証明書・中継・ホスト鍵・道具の取得・引換だけに限る
       const path = new URL(c.req.url).pathname;
       if (!museKeyAllows(c.req.method, path, principal.hosts)) {
         throw new ApiError("forbidden", "この鍵では使えない API です");
-      }
-    }
-    if (principal.kind === "organizer_token") {
-      const path = new URL(c.req.url).pathname;
-      let allowed = organizerTokenAllows(c.req.method, path);
-      if (allowed && c.req.method === "PUT" && path === "/v1/artifacts") {
-        // 記録は整理役の回のものだけに限るため、本文の kind まで確かめる
-        const body = (await c.req.raw
-          .clone()
-          .json()
-          .catch(() => null)) as { kind?: unknown } | null;
-        allowed = body?.kind === "organizer_run";
-      }
-      if (!allowed) {
-        throw new ApiError("forbidden", "このトークンでは使えない API です");
       }
     }
     c.set("principal", principal);
@@ -202,9 +174,7 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
       });
     }
     // 平文を返す口は、冪等の保存に応答を残さないため除く
-    const secretPath =
-      path.startsWith("/v1/connections/") ||
-      ["/v1/organizer/tokens", "/v1/organizer/token", "/v1/muse-keys"].includes(path);
+    const secretPath = path.startsWith("/v1/connections/") || path === "/v1/muse-keys";
     // H-06: POST の冪等キー
     const headerKey =
       c.req.method === "POST" &&
@@ -260,9 +230,6 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
   v1.route("/", connectionRoutes());
   v1.route("/", recordRoutes());
   v1.route("/", deploymentRoutes());
-  v1.route("/", memoryReviewRoutes());
-  v1.route("/", dreamingRoutes());
-  v1.route("/", organizerTokenRoutes());
   v1.route("/", systemRoutes());
   v1.route("/", sshRoutes());
   v1.route("/", relayRoutes());

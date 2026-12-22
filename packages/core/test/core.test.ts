@@ -317,7 +317,7 @@ describe("Worker の設定はエージェントと台の行から引く (docs/de
 
 describe("ids (6.2)", () => {
   it("prefix + 16進16桁の ID を生成する", () => {
-    for (const kind of ["task", "lease", "artifact", "memory", "agenda", "utterance"] as const) {
+    for (const kind of ["task", "lease", "artifact", "agenda", "utterance"] as const) {
       const id = generateId(kind);
       expect(isValidId(kind, id)).toBe(true);
     }
@@ -526,68 +526,5 @@ describe("qt-report (8.1)", () => {
   });
   it("形式が壊れていれば null", () => {
     expect(parseQtReport("```qt-report\n{bad json}\n```")).toBeNull();
-  });
-});
-
-import { buildDreamingProposals } from "../src/pure/dreaming.js";
-describe("dreaming の提案", () => {
-  const base = {
-    scope: "global",
-    kind: "fact",
-    source_kind: "human" as const,
-    created_at: "2026-12-01T00:00:00Z",
-    last_used_at: null,
-  };
-  it("正規化して一致する重複は自動統合の提案になる", () => {
-    const proposals = buildDreamingProposals([
-      { ...base, id: "mem_a", content: "同じ事実です", updated_at: "2026-12-01T00:00:00Z" },
-      { ...base, id: "mem_b", content: "同じ事実です。", updated_at: "2026-12-02T00:00:00Z" },
-    ]);
-    const merges = proposals.filter((p) => p.type === "merge_duplicate");
-    expect(merges).toHaveLength(1);
-    expect(merges[0]).toMatchObject({ auto: true, keepId: "mem_b", dropId: "mem_a" });
-  });
-  const conflictsOf = (contents: string[]) =>
-    buildDreamingProposals(
-      contents.map((content, i) => ({
-        ...base,
-        kind: "decision",
-        id: `mem_c${i}`,
-        content,
-        updated_at: "2026-12-02T00:00:00Z",
-      })),
-    ).filter((p) => p.type === "conflict");
-  it("関係の無い決定どうしは語が重なっても矛盾にならない (2026-12-02 の4組)", () => {
-    const pairs: [string, string][] = [
-      ["セッションを変えない", "成果物の最後の関門"],
-      ["Muse の催促", "Muse の作業の取り込み"],
-      ["使用量が尽きそうなら Muse に任せる", "上限の手前では返事と振り分けだけ"],
-      ["Console はリアルタイムのチャット", "Console の見た目は手本に従う"],
-    ];
-    for (const pair of pairs) {
-      expect(conflictsOf(pair), pair.join(" / ")).toHaveLength(0);
-    }
-    // 4組を全部並べても矛盾は出ない
-    expect(conflictsOf(pairs.flat())).toHaveLength(0);
-  });
-  it("同じ行為の担い手が逆の組は矛盾になり、理由と出典・日付が1行で付く", () => {
-    const conflicts = conflictsOf(["マージは人間が行う", "Duet がマージする"]);
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]).toMatchObject({ auto: false, ids: ["mem_c0", "mem_c1"] });
-    if (conflicts[0]?.type === "conflict") {
-      expect(conflicts[0].reason).toContain("マージ");
-      expect(conflicts[0].reason).toContain("人間");
-      expect(conflicts[0].reason).toContain("Duet");
-      expect(conflicts[0].detail).toContain(conflicts[0].reason);
-      expect(conflicts[0].detail).toContain("2026-12-02");
-      expect(conflicts[0].detail).toContain("human");
-    }
-  });
-  it("同じ対象への肯定と否定は矛盾になる", () => {
-    expect(conflictsOf(["セッションは変える", "セッションは変えない"])).toHaveLength(1);
-  });
-  it("同じ対象への反対語は矛盾になるが、対象が違えばならない", () => {
-    expect(conflictsOf(["マージは自動で行う", "マージは手動で行う"])).toHaveLength(1);
-    expect(conflictsOf(["マージは自動で行う", "デプロイは手動で行う"])).toHaveLength(0);
   });
 });

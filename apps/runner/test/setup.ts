@@ -8,7 +8,6 @@ beforeEach(() => {
   state.operations = {
     repository: "sample-team/quartetto",
     runner_owners: ["sample-team-org", "sample-team"],
-    organizer_environment_id: "env_demo",
   };
   clearHubConfigCache();
 });

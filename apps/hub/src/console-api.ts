@@ -5,8 +5,6 @@ import type {
   ConsoleAgendaChange,
   ConsoleAgendaListQuery,
   ConsoleArtifactQuery,
-  ConsoleMemoryCreate,
-  ConsoleMemoryReviewAnswer,
 } from "@quartetto/core/pure/console";
 import type {
   RunnerChange,
@@ -202,48 +200,6 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   /** CN-25: 返事・伝言・様子の変化を待つ (最大25秒) */
   async waitForChange(timeoutMs: number) {
     return this.service().waitForChange(timeoutMs);
-  }
-
-  /** 記憶の画面の中身 (active と置き換え済みの記憶、答え待ちの見直し) */
-  async memoryData() {
-    return this.service().memoryData();
-  }
-
-  /** 「いま整理する」: dreaming をその場で回す (POST /v1/dreaming/run と同じ) */
-  async runDreaming() {
-    return this.service().runDreaming();
-  }
-
-  /** 整理役の担当の保存 (PUT /v1/organizer/settings と同じ判定) */
-  async updateOrganizerSettings(input: {
-    agent_id: string | null;
-    provider_id: string | null;
-    host_id: string | null;
-  }) {
-    return this.service().updateOrganizerSettings(input);
-  }
-
-  /** 見直しに答える (POST /v1/memory-reviews/:id/answer と同じ直し) */
-  async answerMemoryReview(id: string, input: ConsoleMemoryReviewAnswer) {
-    return this.service().answerMemoryReview(id, input);
-  }
-
-  async markMemoryApplied(id: string) {
-    return this.service().markMemoryApplied(id);
-  }
-
-  async memoryInstruction(memoryId: string, text: string) {
-    return this.service().memoryInstruction(memoryId, text);
-  }
-
-  /** 記憶を足す (POST /v1/memories と同じ。人間が Console で足したもの) */
-  async addMemory(input: ConsoleMemoryCreate) {
-    return this.service().addMemory(input);
-  }
-
-  /** 記憶を消す (PATCH /v1/memories/:id {status: "deleted"} と同じ) */
-  async deleteMemory(id: string) {
-    return this.service().deleteMemory(id);
   }
 
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ) */

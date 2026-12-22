@@ -13,7 +13,6 @@ export type WorkerProfile = (
 ) & {
   hostFolder: boolean;
   workerPlugin?: boolean;
-  organizerToken?: "file" | "directory" | "redeem";
   model: "work_kind" | "api" | "config" | "none";
   reuse: boolean;
   interrupt: boolean;
@@ -109,7 +108,6 @@ export const AGENT_CATALOG = {
       hostFolder: true,
       model: "api",
       workerPlugin: true,
-      organizerToken: "file",
     },
   },
   muse: {
@@ -124,7 +122,6 @@ export const AGENT_CATALOG = {
     config: { control_host: "string" },
     legacy: { ...host, mac_access: "string|null" },
     profile: {
-      organizerToken: "redeem",
       session: "browser",
       thread: { urlKey: "task_url", ownerKey: "muse_control_host", validUrl: isMuseThread },
       hostFolder: false,
@@ -152,7 +149,7 @@ export const AGENT_CATALOG = {
     runner: "codex",
     logo: "codex",
     usage: { measuredBy: "codex", poolId: "chatgpt-subscription", measureEveryMs: 5 * 60_000 },
-    profile: { ...headless, hostFolder: true, organizerToken: "directory" },
+    profile: { ...headless, hostFolder: true },
   },
 } as const satisfies Record<string, Definition>;
 

@@ -61,7 +61,7 @@ export function showToast(text: string, kind: Toast["kind"] = "success"): void {
 export const UNDOABLE_DELETE_DELAY_MS = 6000;
 
 export interface UndoableDeleteRequest {
-  /** 知らせの文 (例: 「…」を消しました / 記憶を消しました) */
+  /** 知らせの文 (例: 「…」を消しました) */
   message: string;
   /** 対象を画面から外す */
   remove: () => void;

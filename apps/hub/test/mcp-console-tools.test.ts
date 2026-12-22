@@ -74,7 +74,6 @@ it("publishes callable strict schemas and delegates Console operations to D1", a
     "leases",
     "pools",
     "agenda",
-    "memory",
     "events",
     "prs",
     "runners",
@@ -177,64 +176,5 @@ it("中断したタスクの同じ版は一度だけ未着手に戻し、Worker 
     await env.DB.prepare("SELECT count(*) n FROM events WHERE task_id=? AND type='task.reopened'")
       .bind(id)
       .first("n"),
-  ).toBe(1);
-});
-
-it("MCP で見直し候補に回答し、修正待ちだけを対応済みにできる", async () => {
-  const allowed = [
-    "console_memory",
-    "console_add_memory",
-    "console_organize",
-    "console_memory_review",
-    "console_memory_instruction",
-    "console_mark_memory_applied",
-  ];
-  env.MCP_EVENTS_CLIENTS = JSON.stringify([
-    { ...(await owner()), console_tools: [...allowed, "console_conversation", "console_message"] },
-  ]);
-  const exposed = (await rpc("tools/list")).result?.tools
-    .map((t) => t.name)
-    .filter((t) => t.startsWith("console_"));
-  expect(exposed?.sort()).toEqual([...allowed].sort());
-  expect((await tool("console_message", { text: "old" })).error).toBeTruthy();
-  const invoke = async (name: string, args: object = {}) =>
-    (await tool(`console_${name}`, args)).result?.structuredContent.data;
-  const add = async (content: string) =>
-    (await invoke("add_memory", { kind: "decision", scope: "quartetto", content })) as {
-      id: string;
-    };
-  const first = await add("マージは人間が行う");
-  const second = await add("Worker がマージする");
-  const load = async () =>
-    (await invoke("memory")) as {
-      reviews: { id: string; memory_ids: string[] }[];
-      waiting: { id: string; memory_ids: string[] }[];
-      memories: { id: string; content: string }[];
-    };
-  await invoke("organize");
-  const review = (await load()).reviews.find((r) => r.memory_ids.includes(first.id));
-  expect(review?.memory_ids).toContain(second.id);
-  expect((await tool("console_mark_memory_applied", { id: review?.id })).error).toBeTruthy();
-  await invoke("memory_review", { id: review?.id, choice: "keep" });
-  await invoke("memory_instruction", { id: first.id, text: "修正内容を確認する" });
-  const pending = (await load()).waiting.find((r) => r.memory_ids.includes(first.id));
-  expect(pending).toBeTruthy();
-  const id = pending?.id;
-  const twice = await Promise.all([
-    tool("console_mark_memory_applied", { id }),
-    tool("console_mark_memory_applied", { id }),
-  ]);
-  expect(twice.filter((r) => r.result)).toHaveLength(1);
-  const updated = await load();
-  expect(updated.waiting.map((r) => r.id)).not.toContain(id);
-  expect(updated.memories.find((m) => m.id === first.id)?.content).toBe("マージは人間が行う");
-  expect(
-    (
-      await env.DB.prepare(
-        "SELECT count(*) n FROM events WHERE type='memory_review.applied' AND json_extract(payload,'$.id')=?",
-      )
-        .bind(id)
-        .first()
-    )?.n,
   ).toBe(1);
 });

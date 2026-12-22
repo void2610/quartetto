@@ -14,7 +14,6 @@ import { getConsoleAttachment } from "./attachments.js";
 import { listDevices } from "./connection-keys.js";
 import { agendaQueries } from "./console-agenda.js";
 import { type EventRow, eventOut } from "./console-events.js";
-import { memoryActions } from "./console-memory.js";
 import { resourceQueries } from "./console-resources.js";
 import { settingsActions } from "./console-settings.js";
 import { taskQueries } from "./console-tasks.js";
@@ -63,17 +62,6 @@ export function createConsoleService(
     reorderHosts,
     reorderProviders,
   } = settingsActions(db, notifyInbox);
-  const {
-    memoryReviewCount,
-    memoryData,
-    runDreaming,
-    updateOrganizerSettings,
-    answerReview,
-    markMemoryApplied,
-    memoryInstruction,
-    addMemory,
-    deleteMemory,
-  } = memoryActions(db, runners, notifyInbox);
   const prs = async (): Promise<ConsolePrItem[]> => {
     // COALESCE(state, 'open') NOT IN ('merged', 'closed') と同じ意味を、artifacts_kind_state の範囲の OR で書く
     const { results } = await db
@@ -147,7 +135,6 @@ export function createConsoleService(
       agentsR,
       hostsR,
       providersR,
-      memoryReviewR,
       agendaOpenCountR,
     ] = await Promise.all([
       summary(),
@@ -162,7 +149,6 @@ export function createConsoleService(
       agents(),
       hosts(),
       providers(),
-      memoryReviewCount(),
       agendaOpenCount(),
     ]);
     return {
@@ -178,7 +164,6 @@ export function createConsoleService(
       agents: agentsR,
       hosts: hostsR,
       providers: providersR,
-      memory_review_count: memoryReviewR,
       agenda_open_count: agendaOpenCountR,
     };
   };
@@ -221,14 +206,6 @@ export function createConsoleService(
     updateProviderSettings,
     attachment,
     waitForChange,
-    memoryData,
-    runDreaming,
-    updateOrganizerSettings,
-    answerMemoryReview: answerReview,
-    markMemoryApplied,
-    memoryInstruction,
-    addMemory,
-    deleteMemory,
     async reopenTask(id, expectedUpdatedAt) {
       await writeTask({ DB: db }, (write) =>
         write({

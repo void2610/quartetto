@@ -7,7 +7,6 @@ import {
   validProviderKeyFile,
 } from "./pure/agents-hosts.js";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
-import { MEMORY_RULE_CONTENT_MAX } from "./pure/memory-review.js";
 import { workerTextArtifact } from "./pure/report.js";
 
 import { USAGE_FAILURES } from "./pure/usage.js";
@@ -323,64 +322,6 @@ export const deploymentRecordSchema = z.object({
   surface: z.enum(["hub", "console"]),
   sha: z.string().regex(/^[0-9a-f]{7,64}$/i),
   includes: z.array(z.string().regex(/^[0-9a-f]{7,64}$/i)).max(500),
-});
-
-// --- Memory ---
-export const memorySourceKindSchema = z.enum(["human", "system", "external"]);
-export type MemorySourceKind = z.infer<typeof memorySourceKindSchema>;
-const memoryCreateBase = z.object({
-  scope: z.string().min(1),
-  kind: z.enum(["decision", "preference", "fact", "lesson"]),
-  content: z.string().min(1).max(1000),
-  source: z.string().min(1),
-  source_kind: memorySourceKindSchema,
-  utterance_id: z
-    .string()
-    .regex(/^utt_[0-9a-f]{16}$/)
-    .nullable()
-    .optional(),
-  quote: z.string().nullable().optional(),
-});
-const memoryRuleLength = (m: { kind: string; content: string }) =>
-  m.kind === "fact" || m.content.length <= MEMORY_RULE_CONTENT_MAX;
-const memoryRuleLengthIssue = {
-  path: ["content"],
-  message: `教訓・決定・好みは、何をする・しないを${MEMORY_RULE_CONTENT_MAX}字までの1行で書く。経緯・日付・発言は書かない（発言は quote へ）`,
-};
-/** 記憶を変えた理由。置き換え済み・消した古い行に残す */
-const memoryChangeReasonSchema = z.string().min(1).max(200).nullable().optional();
-
-export const memoryCreateSchema = memoryCreateBase.refine(memoryRuleLength, memoryRuleLengthIssue);
-
-export const memorySupersedeSchema = memoryCreateBase
-  .extend({ reason: memoryChangeReasonSchema })
-  .refine(memoryRuleLength, memoryRuleLengthIssue);
-
-export const memoryPatchSchema = z.object({
-  status: z.enum(["deleted", "superseded"]),
-  reason: memoryChangeReasonSchema,
-});
-
-// --- 記憶の見直し (docs/design/memory-review.md) ---
-const memoryIdSchema = z.string().regex(/^mem_[0-9a-f]{16}$/);
-
-export const memoryReviewCreateSchema = z.object({
-  kind: z.enum(["conflict", "overlap", "empty", "stale"]),
-  scope: z.string().min(1),
-  title: z.string().min(1).max(200),
-  why: z.string().min(1).max(500),
-  memory_ids: z.array(memoryIdSchema).min(1).max(20),
-  proposal: z.string().min(1).max(1000).nullable().optional(),
-});
-
-export const memoryReviewAnswerSchema = z.object({
-  choice: z.string().min(1),
-  instruction: z.string().max(2000).nullable().optional(),
-  selected_ids: z.array(memoryIdSchema).max(20).nullable().optional(),
-});
-
-export const memoryInstructionSchema = z.object({
-  text: z.string().min(1).max(2000),
 });
 
 export const attachmentInputSchema = z.object({

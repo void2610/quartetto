@@ -68,8 +68,6 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
     case "agent":
     case "host":
       return "リソース";
-    case "memory":
-      return "記憶";
     case "agenda":
       return "確認事項";
     case "artifacts":
@@ -80,10 +78,8 @@ function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const route = resolveRoute(props.route);
-  const hasPanelButton =
-    route.kind !== "memory" && route.kind !== "agenda" && route.kind !== "artifacts";
-  // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる (記憶の画面も同じ AppView の中)
-  // 記憶の画面には作業パネルのボタンが無いので、左スワイプでは何も開かない
+  const hasPanelButton = route.kind !== "agenda" && route.kind !== "artifacts";
+  // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる
   // 作業パネルのタブはここで持ち、パネル内スワイプでのタブ移動とボタンでの切り替えで共有する
   const [panelTab, setPanelTab] = React.useState<PanelTab>("waiting");
   useSidebarSwipe({
@@ -125,7 +121,7 @@ export function AppView(props: AppProps) {
     <CtxMenuHost>
       <ImageViewerHost />
       <div className="app-shell">
-        <div className={`mobile-header${route.kind === "memory" ? " is-hidden" : ""}`}>
+        <div className="mobile-header">
           <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
             <Menu size={20} />
           </button>

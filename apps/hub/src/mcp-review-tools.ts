@@ -127,7 +127,6 @@ const artifactKinds = new Set([
   WORKER_TEXT_ARTIFACT_KIND,
   HUMAN_DONE_KIND,
   "verify_check",
-  "organizer_run",
   "deployment",
 ]);
 const artifactStates = new Set([

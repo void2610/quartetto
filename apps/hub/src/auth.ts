@@ -3,7 +3,6 @@ import type { ConnectionKey } from "./connection-keys.js";
 import { addEvent, parseJson } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
 import type { MuseKeyPrincipal } from "./muse-keys.js";
-import type { OrganizerTokenPrincipal } from "./organizer-tokens.js";
 
 export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -44,8 +43,7 @@ export type AuthPrincipal =
   | { kind: "hub_token" }
   | ConnectionKey
   | { kind: "relay_token"; host: string }
-  | MuseKeyPrincipal
-  | OrganizerTokenPrincipal;
+  | MuseKeyPrincipal;
 
 export interface AuthSecrets {
   HUB_TOKEN?: string;
@@ -56,7 +54,6 @@ export async function authenticate(
   header: string | undefined,
   secrets: AuthSecrets,
   lookupMuseKey?: (tokenHash: string) => Promise<MuseKeyPrincipal | null>,
-  lookupOrganizerToken?: (tokenHash: string) => Promise<OrganizerTokenPrincipal | null>,
 ): Promise<AuthPrincipal> {
   const relayTokens = Object.entries(parseRelayAgentTokens(secrets.RELAY_AGENT_TOKENS));
   if (!secrets.HUB_TOKEN && relayTokens.length === 0) {
@@ -77,9 +74,6 @@ export async function authenticate(
     if (matched && principal === null) principal = { kind: "relay_token", host };
   }
   if (principal === null && lookupMuseKey) principal = await lookupMuseKey(presentedHash);
-  if (principal === null && lookupOrganizerToken) {
-    principal = await lookupOrganizerToken(presentedHash);
-  }
   if (principal === null) {
     throw new ApiError("unauthorized", "invalid or missing bearer token");
   }

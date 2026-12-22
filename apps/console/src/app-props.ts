@@ -8,10 +8,6 @@ import type {
   ConsoleArtifactQuery,
   ConsoleFinishedTasksPage,
   ConsoleHostDetail,
-  ConsoleMemoryCreate,
-  ConsoleMemoryData,
-  ConsoleMemoryReviewAnswer,
-  ConsoleOrganizerSettingsResult,
   ConsoleRoute,
   ConsoleSnapshot,
   ConsoleTaskDetail,
@@ -48,24 +44,11 @@ export interface AppProps {
   ) => Promise<ConsoleFinishedTasksPage>;
   /** 終わったタスクの件数だけを先に引く (見出し用) */
   onLoadFinishedTasksCount?: (projectId: string | null) => Promise<number>;
-  /** 記憶の画面の中身を Hub から引く */
-  onLoadMemory?: () => Promise<ConsoleMemoryData>;
   /** 成果物の画面の1ページを引く。無ければ空の画面を出す */
   onLoadArtifacts?: (query: ConsoleArtifactQuery) => Promise<ConsoleArtifactPage>;
   onChangeAgenda?: (command: ConsoleAgendaChange) => Promise<void>;
   /** 確認事項の画面の1ページを引く。無ければ空の画面を出す */
   onLoadAgenda?: (query: ConsoleAgendaListQuery) => Promise<ConsoleAgendaListPage>;
-  onAnswerMemoryReview?: (id: string, answer: ConsoleMemoryReviewAnswer) => Promise<void>;
-  onMemoryApplied?: (id: string) => Promise<void>;
-  onMemoryInstruction?: (memoryId: string, text: string) => Promise<void>;
-  onAddMemory?: (input: ConsoleMemoryCreate) => Promise<void>;
-  onDeleteMemory?: (id: string, keepalive?: boolean) => Promise<void>;
-  onDreamingRun?: () => Promise<void>;
-  onOrganizerSettingsSave?: (input: {
-    agent_id: string | null;
-    provider_id: string | null;
-    host_id: string | null;
-  }) => Promise<ConsoleOrganizerSettingsResult>;
   /** プロジェクト画面でタスクを消す (Hub の取り消し)。6秒の戻せる知らせの後に呼ばれる */
   onCancelTask?: (id: string, keepalive?: boolean) => Promise<void>;
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */

@@ -20,9 +20,7 @@ const receiver = (lease: Lease) => ({
   runner_request_id: lease.external_ref?.runner_request_id,
 });
 export const supportsInstructions = (lease: Lease) =>
-  typeof lease.instruction_revision === "number" &&
-  !!lease.task_id &&
-  lease.external_ref?.organizer !== true;
+  typeof lease.instruction_revision === "number" && !!lease.task_id;
 
 export async function sealInstructions(
   fetch: HubFetch,

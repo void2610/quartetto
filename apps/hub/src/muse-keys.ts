@@ -106,7 +106,6 @@ const RELAY_METHODS: Record<string, string> = {
 /** /v1/ssh/cert の host は本文にあるため、ここでは通すかだけを決め、host は経路側で確かめる */
 export function museKeyAllows(method: string, path: string, hosts: string[]): boolean {
   if (method === "POST" && path === "/v1/ssh/cert") return true;
-  if (method === "POST" && path === "/v1/organizer/token") return true;
   if (method === "GET" && (path === "/v1/muse/hosts" || path === "/v1/muse/tool")) return true;
   const relay = RELAY_PATH.exec(path);
   if (!relay) return false;

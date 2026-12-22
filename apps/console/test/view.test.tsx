@@ -4142,7 +4142,7 @@ describe("確認事項の画面", () => {
     ref_title: null,
     ...over,
   });
-  it("左の一覧の「記憶」の下の「確認事項」から開き、区切り・チップ・関わるものを出す。行を押すと開閉する", async () => {
+  it("左の一覧の「確認事項」から開き、区切り・チップ・関わるものを出す。行を押すと開閉する", async () => {
     const onLoad = vi.fn(async (q: { status: string; cursor?: string | null }) => ({
       items:
         q.status === "done"
@@ -4187,8 +4187,6 @@ describe("確認事項の画面", () => {
     expect(nav?.classList.contains("is-active")).toBe(true);
     expect(nav?.textContent).toContain("確認事項");
     expect(nav?.textContent).toContain("7");
-    // 「記憶」のすぐ下に置く
-    expect(container.querySelector('[data-nav="memory"]')?.nextElementSibling).toBe(nav);
     expect(container.querySelector(".center-header")).toBeNull();
     expect(container.querySelector(".mobile-header [data-panel-toggle]")).toBeNull();
     await findByText("期限超過確認事項");

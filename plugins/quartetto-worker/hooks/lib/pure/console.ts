@@ -15,7 +15,6 @@ export type ConsoleRoute =
   | { kind: "resources" }
   | { kind: "agent"; agentId: string }
   | { kind: "host"; hostId: string }
-  | { kind: "memory" }
   | { kind: "agenda" }
   | { kind: "artifacts" };
 
@@ -40,7 +39,6 @@ function readRoute(hash: string): ConsoleRoute {
   if (agent) return { kind: "agent", agentId: decodeURIComponent(agent[1] ?? "") };
   const host = /^\/resources\/hosts\/(.+)$/.exec(h);
   if (host) return { kind: "host", hostId: decodeURIComponent(host[1] ?? "") };
-  if (h === "/memory") return { kind: "memory" };
   if (h === "/agenda") return { kind: "agenda" };
   if (h === "/artifacts") return { kind: "artifacts" };
   return { kind: "overview" };
@@ -63,8 +61,6 @@ export function routeHash(route: ConsoleRoute): string {
       return `#/resources/agents/${encodeURIComponent(route.agentId)}`;
     case "host":
       return `#/resources/hosts/${encodeURIComponent(route.hostId)}`;
-    case "memory":
-      return "#/memory";
     case "agenda":
       return "#/agenda";
     case "artifacts":

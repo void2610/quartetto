@@ -12,7 +12,6 @@ import { type Obj, adapterFor } from "./exec-context.js";
 import { HubRequestError } from "./hub-client.js";
 import { LIFECYCLE_STEPS } from "./lifecycle-steps.js";
 import { type PrepareNote, runBrief, runCleanup, runPrepare } from "./lifecycle.js";
-import { isOrganizerLease } from "./organizer-lease.js";
 
 /** 調べ物の閉じの確かめ (research-follow-up) が読めるよう、lease に作業の種類を残す */
 function workKindOf(input: Record<string, unknown>): string {
@@ -33,14 +32,14 @@ export async function dispatchBrief(
   },
 ) {
   const lease = ctx.lease;
-  const organizer = isOrganizerLease(ctx);
-  // 整理役はコミットも PR も無いので、ブランチは base のまま、QT-PR は none にする
-  const { branch, pr } = organizer
-    ? {
-        branch: requireBranchPolicy(ctx.project.config, ctx.project.id).base,
-        pr: "none" as const,
-      }
-    : await briefBranchFor(caps, hubUrl, ctx.project, input, taskId, String(lease.id));
+  const { branch, pr } = await briefBranchFor(
+    caps,
+    hubUrl,
+    ctx.project,
+    input,
+    taskId,
+    String(lease.id),
+  );
   const briefed = await runBrief(LIFECYCLE_STEPS, caps, ctx, { hubUrl });
   const notes = [...prepared.notes, ...briefed.notes];
   const prepareOut = notes.length > 0 ? { prepare: notes } : {};
@@ -51,11 +50,7 @@ export async function dispatchBrief(
     pr,
     goal: String(input.goal),
     acceptance: (input.acceptance as string[]) ?? [],
-    constraints: organizer
-      ? ((input.constraints as string[] | undefined) ?? [])
-      : briefConstraintsFor(input),
-    replaceDefaultConstraints: organizer,
-    deliverableOptional: organizer,
+    constraints: briefConstraintsFor(input),
     extra:
       [input.extra as string | undefined, ...prepared.brief, ...briefed.brief]
         .filter(Boolean)
@@ -68,7 +63,6 @@ export async function dispatchBrief(
       brief_branch: branch,
       brief_pr: pr,
       work_kind: workKindOf(input),
-      ...(organizer ? { organizer: true } : {}),
     },
   };
 }

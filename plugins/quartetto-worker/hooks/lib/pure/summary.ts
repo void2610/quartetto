@@ -47,6 +47,4 @@ export interface SummaryResponse {
   agenda: { open_questions: number; due: SummaryDue[] };
   /** 未処理の依頼 (open な followup で ref が発言) の件数 */
   unprocessed_instructions?: number;
-  /** active な memory の件数 */
-  active_memories?: number;
 }

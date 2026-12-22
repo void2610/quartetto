@@ -91,7 +91,6 @@ try {
       ["resources", "resources", ".res-inner"],
       ["agenda", "agenda", "[data-agenda-view]", "agenda"],
       ["artifacts", "artifacts", "[data-artifacts-view]", "artifacts"],
-      ["memory", "memory", "[data-memory-screen]", "memory"],
     ];
     for (const [kind, collection, path] of [
       ["project", "projects", "projects"],

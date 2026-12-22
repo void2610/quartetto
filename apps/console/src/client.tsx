@@ -10,10 +10,6 @@ import type {
   ConsoleArtifactQuery,
   ConsoleFinishedTasksPage,
   ConsoleHostDetail,
-  ConsoleMemoryCreate,
-  ConsoleMemoryData,
-  ConsoleMemoryReviewAnswer,
-  ConsoleOrganizerSettingsResult,
   ConsoleSnapshot,
   ConsoleTaskDetail,
 } from "@quartetto/core/pure/console";
@@ -93,57 +89,6 @@ async function loadAgenda(query: ConsoleAgendaListQuery): Promise<ConsoleAgendaL
   return (await res.json()) as ConsoleAgendaListPage;
 }
 
-async function loadMemory(): Promise<ConsoleMemoryData> {
-  const res = await apiFetch("/api/memory");
-  if (!res.ok) throw new Error(`${res.status}`);
-  return (await res.json()) as ConsoleMemoryData;
-}
-
-async function answerMemoryReview(id: string, answer: ConsoleMemoryReviewAnswer): Promise<void> {
-  await postJson(`/api/memory-reviews/${encodeURIComponent(id)}/answer`, answer);
-  // 左の一覧の見直しの件数を読み直す
-  refreshAll();
-}
-
-async function sendMemoryInstruction(memoryId: string, text: string): Promise<void> {
-  await postJson(`/api/memories/${encodeURIComponent(memoryId)}/instruction`, { text });
-}
-
-async function addMemory(input: ConsoleMemoryCreate): Promise<void> {
-  await postJson("/api/memories", input);
-}
-
-async function deleteMemory(id: string, keepalive?: boolean): Promise<void> {
-  await postJson(`/api/memories/${encodeURIComponent(id)}/delete`, {}, { keepalive });
-}
-
-/** 整理役の担当の保存。候補に出ない組の 422 は理由つきの結果で返し、カードが選択を戻す */
-async function saveOrganizerSettings(input: {
-  agent_id: string | null;
-  provider_id: string | null;
-  host_id: string | null;
-}): Promise<ConsoleOrganizerSettingsResult> {
-  const res = await apiFetch("/api/organizer/settings", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  const body = (await res.json().catch(() => null)) as
-    | ConsoleOrganizerSettingsResult
-    | { error?: { message?: string } }
-    | null;
-  if (res.ok && body && "ok" in body) return body;
-  const message =
-    body && "error" in body && typeof body.error === "object" ? body.error?.message : undefined;
-  return { ok: false, status: res.status, error: message ?? `HTTP ${res.status}` };
-}
-
-/** 「いま整理する」。失敗したら HTTP の状態だけを文言にした Error を投げる (カードが1行で出す) */
-async function runDreaming(): Promise<void> {
-  const res = await apiFetch("/api/dreaming/run", { method: "POST" });
-  if (!res.ok) throw new Error(`${res.status}`);
-}
-
 async function cancelTask(id: string, keepalive?: boolean): Promise<void> {
   await postJson(`/api/tasks/${encodeURIComponent(id)}/cancel`, {}, { keepalive });
   // ページを離れる途中の送信では読み直さない
@@ -211,20 +156,9 @@ function renderApp(): void {
       }}
       onLoadFinishedTasks={loadFinishedTasks}
       onLoadFinishedTasksCount={loadFinishedTasksCount}
-      onLoadMemory={loadMemory}
       onLoadArtifacts={loadArtifacts}
       onLoadAgenda={loadAgenda}
       onChangeAgenda={changeAgenda}
-      onAnswerMemoryReview={answerMemoryReview}
-      onMemoryApplied={async (id) => {
-        await postJson(`/api/memory-reviews/${encodeURIComponent(id)}/applied`, {});
-        refreshAll();
-      }}
-      onMemoryInstruction={sendMemoryInstruction}
-      onAddMemory={addMemory}
-      onDeleteMemory={deleteMemory}
-      onDreamingRun={runDreaming}
-      onOrganizerSettingsSave={saveOrganizerSettings}
       onCancelTask={cancelTask}
       onSaveProjectLabel={saveProjectLabel}
       onSubmitInstruction={submitInstruction}

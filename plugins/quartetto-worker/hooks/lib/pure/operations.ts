@@ -7,7 +7,6 @@ export interface Operations {
   repository: string;
   runner_owners?: string[];
   github_auth_hosts?: string[];
-  organizer_environment_id?: string;
 }
 
 const ownerPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/i;
@@ -69,6 +68,7 @@ export function parseOperations(value: unknown): Operations {
         ![
           "repository",
           "runner_owners",
+          // 配布済みの connection.json に残っている鍵なので、受け取って捨てる
           "organizer_environment_id",
           "github_auth_hosts",
           "limit_handoffs",
@@ -77,7 +77,7 @@ export function parseOperations(value: unknown): Operations {
     typeof obj.repository !== "string"
   )
     throw new Error(
-      "operations には repository、runner_owners、organizer_environment_id、github_auth_hosts、limit_handoffs を指定できます",
+      "operations には repository、runner_owners、github_auth_hosts、limit_handoffs を指定できます",
     );
   const limits = handoffs(obj.limit_handoffs);
   const owners = obj.runner_owners;
@@ -93,12 +93,6 @@ export function parseOperations(value: unknown): Operations {
       trustedHosts.some((host) => typeof host !== "string" || !/^[a-z0-9][a-z0-9.-]*$/i.test(host)))
   )
     throw new Error("github_auth_hosts は信頼する SSH ホスト名の配列です");
-  const environment = obj.organizer_environment_id;
-  if (
-    environment !== undefined &&
-    (typeof environment !== "string" || !/^env_[a-zA-Z0-9_-]+$/.test(environment))
-  )
-    throw new Error("organizer_environment_id が不正です");
   return {
     repository: repositoryName(obj.repository),
     ...(limits ? { limit_handoffs: limits } : {}),
@@ -106,7 +100,6 @@ export function parseOperations(value: unknown): Operations {
     ...(owners
       ? { runner_owners: [...new Set(owners.map((owner: string) => owner.toLowerCase()))] }
       : {}),
-    ...(environment ? { organizer_environment_id: environment } : {}),
   };
 }
 
@@ -116,12 +109,10 @@ export function resolveOperations(
 ): Operations | undefined {
   const repository = env.QT_REPOSITORY?.trim();
   if (!repository && !settings) return;
-  const environment = env.QT_ORGANIZER_ENVIRONMENT_ID?.trim();
   const local =
     repository && repository.toLowerCase() !== settings?.repository ? undefined : settings;
   return parseOperations({
     ...local,
     repository: repository || local?.repository,
-    ...(environment ? { organizer_environment_id: environment } : {}),
   });
 }

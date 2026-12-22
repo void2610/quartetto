@@ -212,12 +212,6 @@ async function runnerAllows(env: Env, key: ConnectionKey, req: Request) {
     /^\/v1\/leases\/lse_[0-9a-f]+\/instructions\/(claim|result|seal)$/.test(path)
   )
     return true;
-  if (
-    req.method === "POST" &&
-    (path === "/v1/organizer/tokens" ||
-      /^\/v1\/organizer\/tokens\/org_[0-9a-f]{16}\/revoke$/.test(path))
-  )
-    return true;
   if (req.method === "POST" && path === "/v1/media") return owns(searchParams.get("task_id"));
   if (req.method === "POST" && path === "/v1/agenda") {
     const body = await req

@@ -32,7 +32,7 @@ Console は Hub に接続して、マシンと AI の状態を見たり、作業
 | `#/tasks/:id` | タスクの担当、経過、判断、成果物 |
 | `#/resources` | リソースの管理、端末の追加、接続用の鍵 |
 | `#/resources/hosts/:id` · `#/resources/agents/:id` | マシンと AI の詳細 |
-| `#/agenda` · `#/artifacts` · `#/memory` | 確認事項、成果物、[記憶](../memory-review.md) |
+| `#/agenda` · `#/artifacts` | 確認事項、成果物 |
 
 ID は URL エンコードする。認識できないリンクは稼働状況に戻る。
 
@@ -53,7 +53,6 @@ Claude API は提供先ごとに利用枠を持つため、提供先の `pool_id
 - `ui.tsx` が左右のパネルと枠組みを、`route-content.tsx` が画面の切替を、`overview.tsx` が稼働状況を扱う。`client.tsx` がスナップショットを読み、Hub の変更通知を待って更新する。
 - `task-actions.tsx` は回答とタスクの状態変更、`task-instructions.tsx` は Worker への追加指示を扱う。質問の `POST /api/agenda/:id/answer` と、タスクの `POST /api/tasks/:id/complete-human`、`POST /api/tasks/:id/reopen` は Hub の同じ操作を MCP と共有する。
 - 「確認事項」と「成果物」は `useCursorList` に読み込み条件をまとめた関数を渡す。タブやプロジェクトが替わると前の条件の応答は破棄する。件数は先頭ページだけに付くので、追加読み込みに失敗しても既存の行・件数・次の位置を残す。
-- 記憶の読み込みと選択は `memory.tsx`、一覧は `memory-list`、追加と詳細は `memory-editor`、整理と見直しは `memory-review` が扱う。
 
 ## 表示と操作のテスト
 

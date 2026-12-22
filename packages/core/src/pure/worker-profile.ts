@@ -34,17 +34,6 @@ export function workerProfile(kind: string): WorkerProfile | null {
   return isWorkerKind(kind) ? WORKER_PROFILES[kind] : null;
 }
 
-export function organizerTokenMode(kind?: string | null) {
-  return kind ? workerProfile(kind)?.organizerToken : undefined;
-}
-
-export function organizerUnavailable(kind: string, hostId: string | null) {
-  const mode = organizerTokenMode(kind);
-  if (!mode) return "この担当は記憶の整理に対応していません";
-  if (mode !== "redeem" && !hostId) return "記憶の整理を実行するホストがありません";
-  return null;
-}
-
 export function resolveAdapterKind(fallback: string, agent?: string, start?: string): string {
   return agent ? hostAdapter(agent, start) : fallback;
 }
