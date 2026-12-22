@@ -17,6 +17,10 @@ it("取り消しを受けたまま Runner が戻らない作業だけを Hub が
       acceptance: ["lease が残らない"],
     });
     const { key, lease_id } = started;
+    const taskStatus = () =>
+      env.DB.prepare("SELECT t.status FROM tasks t JOIN leases l ON l.task_id=t.id WHERE l.id=?")
+        .bind(lease_id)
+        .first<string>("status");
     const base = (await call(`starts/${key}`)).body;
     expect(base.status).toBe("running");
     await controlRunnerStart(
@@ -38,7 +42,9 @@ it("取り消しを受けたまま Runner が戻らない作業だけを Hub が
       .bind(new Date(Date.now()).toISOString())
       .run();
     expect(await releaseAbandonedCancels(env, Date.now() + 60_000)).toBe(0);
+    expect(await taskStatus()).toBe("in_progress");
     expect(await releaseAbandonedCancels(env, later)).toBe(1);
+    expect(await taskStatus()).toBe("interrupted");
     expect((await call(`starts/${key}`)).body).toMatchObject({
       status: "failed",
       reason: "cancelled",

@@ -1,5 +1,6 @@
 import { notifyConsoleView } from "./console-inbox.js";
 import type { Env } from "./env.js";
+import { recomputeTaskState } from "./task-state.js";
 
 // Runner は数秒ごとに生存を報告するので、これだけ途絶えていれば停止の確認を待てない
 export const ABANDONED_CANCEL_MS = 15 * 60_000;
@@ -55,7 +56,9 @@ export async function releaseAbandonedCancels(env: Env, nowMs = Date.now()) {
           version=version+1,updated_at=? WHERE ${guard}`)
         .bind(ts, ...params),
     ]);
-    if (outcome.at(-1)?.meta.changes) released++;
+    if (!outcome.at(-1)?.meta.changes) continue;
+    released++;
+    await recomputeTaskState(env, row.task_id);
   }
   if (released) await notifyConsoleView(env);
   return released;
