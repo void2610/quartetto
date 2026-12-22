@@ -172,10 +172,10 @@ export function askingLeases(leases: readonly ConsoleLeaseItem[]): ConsoleLeaseI
   return leases.filter((l) => l.status === "active" && l.asking);
 }
 
-/** 帯の数 (CN-19)。要対応 = 返事を待つ担当、稼働中 = active な lease の数 */
+/** 返事を待つ担当の数と、active な lease の数 (CN-19) */
 export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
   return {
-    // マージ可の PR は作業パネルのレビュー待ちに出すので、要対応には数えない
+    // マージ可の PR はレビュー待ちに出すので、返事待ちには数えない
     waiting: askingLeases(snapshot.leases).length,
     running: snapshot.leases.filter((l) => l.status === "active").length,
   };

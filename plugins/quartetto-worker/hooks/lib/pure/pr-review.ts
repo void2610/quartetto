@@ -1,4 +1,4 @@
-// 作業パネルのレビュー待ちの行の状態。PR の state と、webhook で覚えた CI・下書きから決める
+// レビュー待ちの PR の状態。PR の state と、webhook で覚えた CI・下書きから決める
 
 export type PrReviewStatus = "ok" | "running" | "changes" | "fail" | "draft" | "none";
 
@@ -12,7 +12,7 @@ export const PR_REVIEW_ORDER: readonly PrReviewStatus[] = [
   "none",
 ];
 
-/** アイコンの説明と読み上げに使う名前。画面には文字で出さない */
+/** 行のチップと読み上げに使う名前 */
 export const PR_REVIEW_LABELS: Record<PrReviewStatus, string> = {
   ok: "マージ可",
   running: "CI 実行中",

@@ -5,13 +5,15 @@ import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
 import type { InstructionInput, WorkerInstruction } from "./worker-instruction.js";
 
-/** 担当のいないタスクの、最後の起動依頼。開始を待つ理由と、始められなかった理由を出すために使う */
+/** 最後の起動依頼。担当のいないタスクが待つ理由や始められなかった理由と、終わったタスクの報告を出すために使う */
 export interface ConsoleTaskLastStart {
   status: string;
   reason: string | null;
   kind: string | null;
   /** Worker の報告の状態 (done など) */
   report_status: string | null;
+  /** Worker の報告の要約 */
+  summary?: string | null;
 }
 
 export interface ConsoleTaskItem {
@@ -238,9 +240,17 @@ export interface ConsoleTaskStart {
   reason: string | null;
 }
 
+/** Worker の最後の報告。全文は worker_text の成果物に入る */
+export interface ConsoleTaskReport {
+  status: string | null;
+  summary: string;
+  reported_at: string;
+}
+
 /** task(id) の中身 (CN-23)。タスク本体と lease・artifact・直近のイベント */
 export interface ConsoleTaskDetail {
   start?: ConsoleTaskStart;
+  report?: ConsoleTaskReport;
   instructions?: WorkerInstruction[];
   task: ConsoleTaskItem;
   leases: ConsoleLeaseItem[];
@@ -299,22 +309,27 @@ export interface ConsoleEventItem {
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   tasks: ConsoleTaskItem[];
+  /** 最近完了したタスク (ホームに出す)。依頼文は入れない */
+  finished?: ConsoleTaskItem[];
   leases: ConsoleLeaseItem[];
   prs: ConsolePrItem[];
   events: ConsoleEventItem[];
   projects: ConsoleProjectItem[];
   pools: ConsolePoolItem[];
-  /** エージェントとホスト (リソース画面)。古い Hub では届かない */
+  /** エージェントとホスト (マシンと AI の画面)。古い Hub では届かない */
   agents?: ConsoleAgentItem[];
   hosts?: ConsoleHostItem[];
-  /** API 提供先 (リソース画面)。古い Hub では届かない */
+  /** API 提供先 (マシンと AI の画面)。古い Hub では届かない */
   providers?: ConsoleProviderItem[];
 }
 
-/** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */
+/** 終わったタスクをプロジェクトで絞らずに読むときに、プロジェクトの id の代わりに渡す */
+export const ALL_PROJECTS = "*";
+
+/** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、一覧を開いたときに引く */
 export interface ConsoleFinishedTasksPage {
   tasks: ConsoleTaskItem[];
-  /** そのプロジェクトの終わったタスクの総数 */
+  /** 条件に合う終わったタスクの総数 */
   total: number;
   limit: number;
   offset: number;
@@ -333,7 +348,7 @@ export interface ConsoleMediaRead {
 export interface ConsoleApiShape extends RunnerConsole {
   summary(): Promise<SummaryResponse>;
   tasks(): Promise<ConsoleTaskItem[]>;
-  /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
+  /** 終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し、ALL_PROJECTS ならすべて */
   finishedTasks(
     projectId: string | null,
     limit?: number,

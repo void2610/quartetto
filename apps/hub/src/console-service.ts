@@ -35,7 +35,8 @@ export function createConsoleService(
 ): Omit<ConsoleApiShape, "media" | keyof RunnerConsole> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
-  const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
+  const { tasks, recentFinished, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } =
+    taskQueries(db);
   const { projects, pools, hosts, agents, providers, agent, host } = resourceQueries(db, leasesFor);
   const {
     updateProjectLabel,
@@ -67,7 +68,7 @@ export function createConsoleService(
          ORDER BY +a.updated_at DESC`,
       )
       .all<Omit<ConsolePrItem, "draft"> & { draft: number | null }>();
-    // 作業パネルのレビュー待ちは開いている PR をすべて並べる。json_extract の真偽は 1 / 0 で返る
+    // レビューの画面は開いている PR をすべて並べる。json_extract の真偽は 1 / 0 で返る
     return results.map((r) => ({
       ...r,
       title: r.title || null,
@@ -108,6 +109,7 @@ export function createConsoleService(
     const [
       summaryR,
       tasksR,
+      finishedR,
       leasesR,
       prsR,
       eventsR,
@@ -119,6 +121,7 @@ export function createConsoleService(
     ] = await Promise.all([
       summary(),
       tasks(),
+      recentFinished(),
       leases(),
       prs(),
       events(),
@@ -131,6 +134,7 @@ export function createConsoleService(
     return {
       summary: summaryR,
       tasks: tasksR,
+      finished: finishedR,
       leases: leasesR,
       prs: prsR,
       events: eventsR,

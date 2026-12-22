@@ -10,6 +10,7 @@ import {
   isArtifactGroup,
 } from "@quartetto/core/pure/artifact-view";
 import {
+  ALL_PROJECTS,
   type ConsoleArtifactBrief,
   type ConsoleArtifactItem,
   type ConsoleArtifactListItem,
@@ -20,6 +21,7 @@ import {
   type ConsoleTaskDetail,
   type ConsoleTaskItem,
   type ConsoleTaskLastStart,
+  type ConsoleTaskReport,
   type ConsoleTaskStart,
   FINISHED_TASKS_PAGE_SIZE,
   shownWorkerState,
@@ -95,7 +97,46 @@ const artifactBriefOut = (r: ArtifactBriefRow): ConsoleArtifactBrief => ({
   created_at: r.created_at,
 });
 
+/** ホームに出す最近完了したタスクの件数 */
+const RECENT_FINISHED = 8;
+
+// 一覧の行に要約の全文は要らないので、読める長さで切る
+const LAST_START_COLUMNS = `s.task_id, s.status, s.reason, json_extract(s.input, '$.kind') AS kind,
+  json_extract(s.result, '$.status') AS report_status,
+  substr(json_extract(s.result, '$.summary'), 1, 400) AS summary`;
+
+type LastStartRow = ConsoleTaskLastStart & { task_id: string };
+
 export function taskQueries(db: D1Database) {
+  const withLastStart = (rows: TaskRow[], starts: LastStartRow[]): ConsoleTaskItem[] => {
+    const last = new Map(starts.map(({ task_id, ...start }) => [task_id, start]));
+    return rows.map((row) => {
+      const start = last.get(row.id);
+      return { ...taskOut(row), ...(start ? { last_start: start } : {}) };
+    });
+  };
+
+  // 終わったタスクは依頼文とメモを落として返す (一覧には報告の要約だけを出す)
+  const finishedOut = async (rows: TaskRow[]): Promise<ConsoleTaskItem[]> => {
+    if (!rows.length) return [];
+    const { results } = await db
+      .prepare(
+        `SELECT ${LAST_START_COLUMNS} FROM json_each(?) j JOIN worker_starts s ON s.request_id = (
+           SELECT request_id FROM worker_starts WHERE task_id = j.value ORDER BY created_at DESC LIMIT 1)`,
+      )
+      .bind(JSON.stringify(rows.map((r) => r.id)))
+      .all<LastStartRow>();
+    return withLastStart(rows, results).map((task) => ({ ...task, data: {}, notes: "" }));
+  };
+
+  const recentFinished = async (): Promise<ConsoleTaskItem[]> => {
+    const { results } = await db
+      .prepare("SELECT * FROM tasks WHERE status = 'done' ORDER BY updated_at DESC LIMIT ?")
+      .bind(RECENT_FINISHED)
+      .all<TaskRow>();
+    return finishedOut(results);
+  };
+
   const tasks = async (): Promise<ConsoleTaskItem[]> => {
     // FIX-61 (16): active な lease のタスクは状態にかかわらず入れる。
     // 完了したタスクが lease の行で題名ではなく id で出てしまうのを防ぐ
@@ -107,21 +148,16 @@ export function taskQueries(db: D1Database) {
         .all<TaskRow>(),
       db
         .prepare(
-          `SELECT s.task_id, s.status, s.reason, json_extract(s.input, '$.kind') AS kind, json_extract(s.result, '$.status') AS report_status
-           FROM tasks t JOIN worker_starts s ON s.request_id = (
+          `SELECT ${LAST_START_COLUMNS} FROM tasks t JOIN worker_starts s ON s.request_id = (
              SELECT request_id FROM worker_starts WHERE task_id = t.id ORDER BY created_at DESC LIMIT 1)
            WHERE t.status IN ('open', 'interrupted')`,
         )
-        .all<ConsoleTaskLastStart & { task_id: string }>(),
+        .all<LastStartRow>(),
     ]);
-    const last = new Map(starts.results.map(({ task_id, ...start }) => [task_id, start]));
-    return results.map((row) => {
-      const start = last.get(row.id);
-      return { ...taskOut(row), ...(start ? { last_start: start } : {}) };
-    });
+    return withLastStart(results, starts.results);
   };
 
-  // 終わったタスク: snapshot には入れず、プロジェクト画面が開いたときにだけ引く。
+  // 終わったタスク: snapshot には入れず、一覧を開いたときにだけ引く。
   // done / cancelled を updated_at の新しい順に、limit / offset で1ページずつ返す。
   // limit = 0 は件数 (total) だけが要るときで、行は返さない (見出しの先読み用)
   const finishedTasks = async (
@@ -133,26 +169,29 @@ export function taskQueries(db: D1Database) {
       ? Math.max(0, Math.min(Math.floor(limit), 100))
       : FINISHED_TASKS_PAGE_SIZE;
     const pageOffset = Math.max(0, Math.floor(offset) || 0);
-    const where = `${
-      projectId === null
-        ? "project_id IS NULL AND status IN ('done', 'cancelled')"
-        : "project_id = ? AND status IN ('done', 'cancelled')"
-    }`;
-    const binds = projectId === null ? [] : [projectId];
+    const all = projectId === ALL_PROJECTS;
+    const project = all
+      ? ""
+      : projectId === null
+        ? "project_id IS NULL AND "
+        : "project_id = ? AND ";
+    const finished = "status IN ('done', 'cancelled')";
+    const binds = all || projectId === null ? [] : [projectId];
     const [countRow, { results }] = await Promise.all([
       db
-        .prepare(`SELECT COUNT(*) AS n FROM tasks WHERE ${where}`)
+        .prepare(`SELECT COUNT(*) AS n FROM tasks WHERE ${project}${finished}`)
         .bind(...binds)
         .first<{ n: number }>(),
       db
+        // すべてを読むときに状態の索引を選ぶと全件を並べ直すので、+ で外して新しい順の索引で先頭だけを読む
         .prepare(
-          `SELECT * FROM tasks WHERE ${where} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
+          `SELECT * FROM tasks WHERE ${project}${all ? "+" : ""}${finished} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
         )
         .bind(...binds, pageSize, pageOffset)
         .all<TaskRow>(),
     ]);
     return {
-      tasks: results.map(taskOut),
+      tasks: await finishedOut(results),
       total: countRow?.n ?? 0,
       limit: pageSize,
       offset: pageOffset,
@@ -409,7 +448,7 @@ export function taskQueries(db: D1Database) {
     if (!record) throw notFound("task");
     const { start_status, start_lease, start_kind, wait_reason, ...row } = record;
     // FIX-60: 本体が引けたら、残りは並べて引く
-    const [instructions, taskLeases, { results: artifactRows }, { results: eventRows }] =
+    const [instructions, taskLeases, { results: artifactRows }, { results: eventRows }, report] =
       await Promise.all([
         instructionsFor(db, { task_id: id }),
         // 別のタスクの lease の続きで作った PR も、成果物の lease_id でこのタスクの担当に数える
@@ -436,6 +475,14 @@ export function taskQueries(db: D1Database) {
           .prepare("SELECT * FROM events WHERE task_id = ? ORDER BY seq DESC LIMIT 30")
           .bind(id)
           .all<EventRow>(),
+        db
+          .prepare(
+            `SELECT json_extract(result, '$.status') AS status, json_extract(result, '$.summary') AS summary,
+               updated_at AS reported_at FROM worker_starts
+             WHERE task_id = ? AND json_extract(result, '$.summary') <> '' ORDER BY created_at DESC LIMIT 1`,
+          )
+          .bind(id)
+          .first<ConsoleTaskReport>(),
       ]);
     const artifacts: ConsoleArtifactItem[] = artifactRows.map((r) => ({
       ...r,
@@ -454,6 +501,7 @@ export function taskQueries(db: D1Database) {
     return {
       task: taskOut(row),
       ...(start ? { start } : {}),
+      ...(report ? { report } : {}),
       instructions,
       leases: taskLeases,
       artifacts,
@@ -461,5 +509,5 @@ export function taskQueries(db: D1Database) {
     };
   };
 
-  return { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task };
+  return { tasks, recentFinished, finishedTasks, searchTasks, leasesFor, leases, artifacts, task };
 }

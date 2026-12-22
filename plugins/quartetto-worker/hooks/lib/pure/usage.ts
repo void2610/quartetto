@@ -47,7 +47,7 @@ function thresholdOf(kind: string): { save: number; stop: number } {
   return USAGE_THRESHOLDS[kind] ?? DEFAULT_THRESHOLD;
 }
 
-/** 使用率を 0〜100 に収めた値。リソース画面とサイドバーで同じ読み方をする */
+/** 使用率を 0〜100 に収めた値。どの画面でも同じ読み方をする */
 export function usagePercentOf(w: UsageWindow): number {
   return Math.min(100, Math.max(0, w.percent_used));
 }

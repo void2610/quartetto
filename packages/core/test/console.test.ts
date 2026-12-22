@@ -442,6 +442,8 @@ describe("FIX-42: 停止中・文言・出来事・# (CN-19〜CN-23)", () => {
       taskId: "tsk_0123456789abcdef",
     });
     expect(parseRoute("#/resources")).toEqual({ kind: "resources" });
+    for (const hash of ["#/tasks", "#/tasks?finished", "#/reviews"])
+      expect(routeHash(parseRoute(hash))).toBe(hash);
     expect(parseRoute("#/resources/mac-a")).toEqual({ kind: "overview" });
     expect(parseRoute("#/resources/agents/claude")).toEqual({
       kind: "agent",
