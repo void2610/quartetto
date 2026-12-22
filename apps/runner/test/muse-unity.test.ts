@@ -119,10 +119,8 @@ function macWith(unities: FakeUnity[], front: string[] = []) {
         ? "Darwin"
         : script.includes("ps eww")
           ? unities
-              .filter((u) => u.remote !== false && script.includes(` -p ${u.pid} `))
-              .map(
-                (u) => `${u.pid} https://github.com/sample-team/${u.project.split("/").at(-1)}.git`,
-              )
+              .filter((u) => u.remote !== false && script.includes(`in ${u.pid};`))
+              .map((u) => u.pid)
               .join("\n")
           : script.includes("QT_IDLE")
             ? front.join("\n")
@@ -144,7 +142,7 @@ const withBefore = (before?: number[]) => {
   return ctx;
 };
 
-it("登録した作業フォルダと違う場所で開いた Unity も、同じリポジトリなら閉じる", async () => {
+it("登録した作業フォルダと違う場所で開いた Unity も、同じリポジトリのフォルダなら閉じる", async () => {
   const { caps, killed } = macWith([
     { pid: 10, project: "/Users/me/Documents/other" },
     { pid: 20, project: "/Users/me/Documents/demo" },

@@ -1,6 +1,5 @@
 // Muse は作業先の Mac に ssh で入り、本クローンで uloop から Unity を開く。
-// その場所は Hub に登録した作業フォルダと同じとは限らないので、パスではなくリポジトリで見分ける
-import { githubRepository } from "@quartetto/core/pure/operations";
+// その場所は Hub に登録した作業フォルダと同じとは限らないので、フォルダの名前で見分ける
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { sshHost as museHost } from "./adapters/muse.js";
 import { browserWorkHost } from "./adapters/workspace.js";
@@ -13,7 +12,7 @@ import {
   uloopUnities,
   withDescendants,
 } from "./companion-processes.js";
-import { runShellOnHost, shellQuote } from "./host-shell.js";
+import { runShellOnHost } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";
 import { HUMAN_ACTIVE_SEC, HUMAN_USE_SCAN_LINES, parseHostScan } from "./workload-budget.js";
@@ -37,17 +36,17 @@ export function unityInUse(scanOut: string): number[] {
     : [];
 }
 
-/** ssh 越しに開かれた Unity だけについて、開いているフォルダのリポジトリを出す。台の上の人やセッションが開いたものは出ない */
-export function remoteUnityScript(unities: readonly { pid: number; project: string }[]): string {
-  return [
-    "PATH=$PATH:/bin:/usr/bin",
-    ...unities.map(
-      ({ pid, project }) =>
-        `ps eww -o command= -p ${pid} | grep -q ' SSH_CONNECTION=' && echo "${pid} $(git -C ${shellQuote(project)} remote get-url origin 2>/dev/null)"`,
-    ),
+/** 渡した pid のうち、ssh 越しに開かれたものを出す。台の上の人やセッションが開いたものは出ない */
+export const openedOverSshScript = (pids: readonly number[]): string =>
+  [
+    "PATH=/bin:/usr/bin:$PATH",
+    `for p in ${pids.join(" ")}; do ps eww -o command= -p $p | grep -q ' SSH_CONNECTION=' && echo $p; done`,
     "true",
   ].join("\n");
-}
+
+/** リポジトリのクローンを置いたフォルダか。Runner は書類フォルダを読む許可が無いと止まるので、名前だけで決める */
+const isCloneOf = (repo: string, dir: string): boolean =>
+  dir.split("/").at(-1)?.toLowerCase() === repo.split("/").at(-1)?.toLowerCase();
 
 /** この作業で開いた Unity を閉じる。閉じたことか閉じなかった理由を1行で返し、何も無ければ null */
 export async function closeMuseUnity(
@@ -57,7 +56,7 @@ export async function closeMuseUnity(
 ): Promise<string | null> {
   const assigned = browserWorkHost(lease);
   const ref = lease.lease.external_ref;
-  const repo = lease.project.repo?.toLowerCase();
+  const repo = lease.project.repo;
   if (!repo || (ref?.runner_request_id && (!assigned || !ref.task_url))) return null;
   const before = ref?.unity_open_before;
   if (ref?.runner_request_id && !Array.isArray(before))
@@ -78,15 +77,14 @@ export async function closeMuseUnity(
   // Unity.app を探す走査は作業先が Mac のときだけ行う。
   if ((await run("uname -s")).trim() !== "Darwin") return null;
   const procs = parseCompanionPs(await run(COMPANION_SCAN_SCRIPT));
-  const opened = uloopUnities(procs).filter(
-    (u) => u.project && !((before as number[] | undefined) ?? []).includes(u.pid),
-  );
+  const opened = uloopUnities(procs)
+    .filter(
+      (u) =>
+        isCloneOf(repo, u.project) && !((before as number[] | undefined) ?? []).includes(u.pid),
+    )
+    .map((u) => u.pid);
   if (opened.length === 0) return null;
-  const mine = (await run(remoteUnityScript(opened)))
-    .split("\n")
-    .map((line) => line.split(" "))
-    .filter(([, remote]) => githubRepository(remote ?? "") === repo)
-    .map(([pid]) => Number(pid));
+  const mine = (await run(openedOverSshScript(opened))).split("\n").filter(Boolean).map(Number);
   if (mine.length === 0) return null;
   const inUse = unityInUse(await run(HUMAN_USE_SCAN_LINES.join("\n")));
   const roots = mine.filter((pid) => !inUse.includes(pid));

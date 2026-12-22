@@ -30,7 +30,7 @@
 | `recording`・`brief-rules` | 録画の報告方法、プロジェクトの規則を指示書に含める |
 | `unpushed-work` | 未送信の変更を確認する |
 | `companion-processes` | 作業フォルダに結びついた [関連プロセス](worker-reuse.md#4-一体プロセスcompanion-processes) を終了する |
-| `muse-thread`・`muse-unity` | 対象のスレッドをアーカイブし、その作業で開いた Unity を閉じる。対象は、始める前には無く、ssh 越しに開かれ、同じリポジトリのフォルダを開いているもの。人が操作している Unity は残す |
+| `muse-thread`・`muse-unity` | 対象のスレッドをアーカイブし、その作業で開いた Unity を閉じる。対象は、始める前には無く、ssh 越しに開かれ、リポジトリと同じ名前のフォルダを開いているもの。人が操作している Unity は残す |
 | `codex-thread` | Codex の会話を App Server の `thread/archive` でアーカイブし、Codex の一覧に残さない。再利用で続きを送る前に、アーカイブ済みなら `thread/unarchive` で戻す |
 
 Muse はタスクごとに新しいスレッドを使う。アーカイブしたスレッドは URL で経緯を確認できる。
