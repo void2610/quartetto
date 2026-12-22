@@ -1,3 +1,5 @@
+import type { MachineReport } from "./machine.js";
+
 export const RUNNER_HEALTH_TTL_MS = 150_000;
 export const WORKSPACE_CHECKS = [
   "ok",
@@ -23,6 +25,8 @@ export interface RunnerHealth {
   root: WorkspaceCheck;
   projects: Record<string, WorkspaceCheck>;
   muse: boolean;
+  /** 端末の今の状態。測れなければ付かない */
+  machine?: MachineReport;
 }
 
 export interface RunnerDevice {

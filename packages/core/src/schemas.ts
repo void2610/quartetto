@@ -7,7 +7,6 @@ import {
   validProviderKeyFile,
 } from "./pure/agents-hosts.js";
 import { EVENT_TYPE_RE, LABEL_RE, SLUG_RE, TASK_STATUS_LABEL_RE } from "./pure/ids.js";
-import { workerTextArtifact } from "./pure/report.js";
 
 import { USAGE_FAILURES } from "./pure/usage.js";
 

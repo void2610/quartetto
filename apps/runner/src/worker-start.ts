@@ -1,10 +1,5 @@
 import { buildBrief } from "@quartetto/core/pure/brief";
-import {
-  type LeaseWithContext,
-  WORK_KINDS,
-  requireBranchPolicy,
-  workerModelFor,
-} from "@quartetto/core/pure/worker";
+import { type LeaseWithContext, WORK_KINDS, workerModelFor } from "@quartetto/core/pure/worker";
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
 import type { Caps } from "./caps.js";
 import { briefBranchFor, briefConstraintsFor } from "./exec-branches.js";

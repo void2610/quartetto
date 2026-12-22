@@ -58,7 +58,6 @@ describe.skipIf(!OUT)("読み取り行数の計測", () => {
       ["console task(t003)", () => svc.task("t003")],
       ["console agent(e0)", () => svc.agent("e0")],
       ["console finishedTasks", () => svc.finishedTasks(null)],
-      ["console finishedTasks *", () => svc.finishedTasks("*")],
     ];
     const report: unknown[] = [];
     const bodies: Record<string, unknown> = {};

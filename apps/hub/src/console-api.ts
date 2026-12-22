@@ -25,6 +25,8 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
       : undefined;
     return createConsoleService(this.env.DB, {
       runners: () => readyRunners(this.env),
+      runnerDevices: () => runnerDevices(this.env),
+      version: this.env.VERSION,
       notifyInbox: notify,
       waitInbox: wait,
       scheduleTaskEvent: createTaskEventScheduler(this.env, this.ctx),
@@ -73,6 +75,12 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
     const result = await changeWorkspace(this.env.DB, input);
     await notifyConsoleView(this.env);
     return result;
+  }
+  async status() {
+    return this.service().status();
+  }
+  async refusals() {
+    return this.service().refusals();
   }
   async connectionKeys() {
     return this.service().connectionKeys();

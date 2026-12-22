@@ -18,7 +18,7 @@ import {
   runnerAdapterKind,
   workerOperations,
 } from "@quartetto/core/pure/worker-profile";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { notifyConsoleView } from "../console-inbox.js";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
 import { delegation, exhausted, isBusy } from "../delegation.js";

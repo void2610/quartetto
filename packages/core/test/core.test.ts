@@ -1,22 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  type LeaseWithContext,
-  adapterKindOf,
   branchPolicyOf,
   buildBrief,
-  extractQtReportRaw,
   generateId,
   isValidId,
-  leaseConfigNullable,
-  leaseConfigString,
   parseBriefHeaders,
-  parseQtReport,
   projectPutSchema,
   requireBranchPolicy,
   satisfies,
   satisfiesAll,
-  validateQtReport,
-  workerHostConfigOf,
   workerLabels,
 } from "../src/index.js";
 

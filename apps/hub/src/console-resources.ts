@@ -3,7 +3,6 @@ import { agentFitHostIds, providerKeyLabel } from "@quartetto/core/pure/agents-h
 import type {
   ConsoleAgentDetail,
   ConsoleAgentItem,
-  ConsoleEventItem,
   ConsoleHostDetail,
   ConsoleHostItem,
   ConsolePoolItem,
@@ -12,7 +11,7 @@ import type {
   ConsoleResourceEventItem,
 } from "@quartetto/core/pure/console";
 import type { PoolUsage, UsageFailure } from "@quartetto/core/pure/usage";
-import { type EventRow, eventOut } from "./console-events.js";
+import type { EventRow } from "./console-events.js";
 import type { taskQueries } from "./console-tasks.js";
 import { parseJson } from "./db/helpers.js";
 import { notFound } from "./errors.js";

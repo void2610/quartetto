@@ -12,7 +12,7 @@ import { notifyConsoleView } from "../console-inbox.js";
 import { artifactInsert } from "../db/artifact-insert.js";
 import { addEvent, now, pageParams, parseJson, stringifyJson } from "../db/helpers.js";
 import type { Env, HubVariables } from "../env.js";
-import { ApiError, notFound } from "../errors.js";
+import { ApiError } from "../errors.js";
 import { recomputeTaskState } from "../task-state.js";
 import { type VerifyJob, verifyStatusOf } from "./github.js";
 

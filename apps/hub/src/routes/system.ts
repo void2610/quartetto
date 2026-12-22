@@ -1,7 +1,7 @@
 // health / summary
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { Hono } from "hono";
-import { UNFINISHED_TASK_STATUS, parseJson } from "../db/helpers.js";
+import { parseJson } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { agentPoolSql } from "../pool-sql.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";

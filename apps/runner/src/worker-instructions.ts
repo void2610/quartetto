@@ -1,4 +1,3 @@
-import { validateQtReport } from "@quartetto/core/pure/report";
 import type { AgentAdapter, ExecStatus, LeaseWithContext } from "@quartetto/core/pure/worker";
 import {
   type ClaimedInstruction,
@@ -8,7 +7,7 @@ import {
   sessionInstructionTiming,
 } from "@quartetto/core/pure/worker-instruction";
 import { WORKER_PROFILES } from "@quartetto/core/pure/worker-profile";
-import { runnerProfile, sameThread } from "@quartetto/core/pure/worker-target";
+import { runnerProfile } from "@quartetto/core/pure/worker-target";
 import { InstructionRejected } from "./adapters/instruction-error.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { HubRequestError, hubGet, hubPost } from "./hub-client.js";

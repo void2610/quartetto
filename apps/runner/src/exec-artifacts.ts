@@ -23,7 +23,7 @@ export async function linkReportedPr(
   }).catch(() => undefined);
 }
 
-/** 報告の成果物のうち人間がブラウザで開ける URL を、タスクの成果物に結ぶ。Console のタスクから途中経過を見られるようにする */
+/** 報告の成果物のうち人間がブラウザで開ける URL を、タスクの成果物に結ぶ。対話エージェントが途中経過のリンクを示せるようにする */
 export async function linkReportedArtifacts(
   caps: Caps,
   hubUrl: string,

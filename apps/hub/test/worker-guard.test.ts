@@ -1,8 +1,10 @@
-import { CLAUDE_USAGE_POOL_ID } from "@quartetto/core/pure/usage";
+import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
 import { afterEach, expect, it } from "vitest";
 import { call, env, input, runner, withRunner } from "./runner-fixture.js";
 
 import { startOnMcp } from "./mcp-fixture.js";
+
+const CLAUDE_USAGE_POOL_ID = AGENT_CATALOG.claude.usage.poolId;
 
 const usage = async (resets_at: string | null = null) => {
   const result = await call(

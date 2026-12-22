@@ -2,10 +2,28 @@ import { requireBranchPolicy } from "@quartetto/core/pure/worker";
 import { Hono } from "hono";
 
 import { z } from "zod";
+import { now } from "../db/helpers.js";
 import type { Env } from "../env.js";
 import { ApiError } from "../errors.js";
 
 const ownerSchema = z.object({ owner: z.string().trim().min(1).max(200) }).strict();
+const count = z.number().int().nonnegative();
+const platformSchema = z
+  .object({
+    days: z
+      .array(
+        z
+          .object({
+            date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+            requests: count,
+            rows_read: count,
+            rows_written: count,
+          })
+          .strict(),
+      )
+      .max(31),
+  })
+  .strict();
 const TTL_SECONDS = 90;
 
 export function monitorRoutes() {
@@ -41,6 +59,15 @@ export function monitorRoutes() {
       .bind(TTL_SECONDS, owner)
       .run();
     if (!result.meta.changes) throw new ApiError("stale_base", "利用量の計測権が失効しました");
+    return c.json({ ok: true });
+  });
+  app.post("/monitor/platform", async (c) => {
+    const { days } = platformSchema.parse(await c.req.json());
+    await c.env.DB.prepare(`
+      INSERT INTO platform_usage(singleton,days,measured_at) VALUES(1,?,?)
+      ON CONFLICT(singleton) DO UPDATE SET days=excluded.days, measured_at=excluded.measured_at`)
+      .bind(JSON.stringify(days), now())
+      .run();
     return c.json({ ok: true });
   });
   app.post("/monitor/release", async (c) => {

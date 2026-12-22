@@ -40,6 +40,8 @@ const cases = {
   ],
   searchTasks: ["search_tasks", { query: "example" }],
   snapshot: ["snapshot"],
+  status: ["status"],
+  refusals: ["refusals"],
   updateProjectLabel: ["project_label", { id, display_name: null, emoji: null }],
   reorderProjects: order("projects"),
   reorderAgents: order("agents"),

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { installKey, requireProfile } from "@quartetto/connection/profile";
+import type { MachineReport } from "@quartetto/core/pure/machine";
 import type { RunnerPlan } from "@quartetto/core/pure/runner-setup";
 import { connect } from "./connection.js";
 import { checkWorkspaces } from "./workspace-check.js";
@@ -17,6 +18,7 @@ export function managedRunner(
   env: NodeJS.ProcessEnv,
   runner: ReturnType<typeof connect>,
   muse: boolean,
+  measure?: () => Promise<MachineReport | undefined>,
 ) {
   const path = `${runner.url}/v1/connections/runner`;
   let nextCheck = 0;
@@ -47,11 +49,14 @@ export function managedRunner(
     if (!reply.ok) throw new Error(`Runner の設定を取得できません（${reply.status}）`);
     const plan: RunnerPlan & { version: string } = JSON.parse(reply.text);
     if (!plan.enabled) return "disabled";
-    const health = await checkWorkspaces(plan, muse);
+    const [health, machine] = await Promise.all([checkWorkspaces(plan, muse), measure?.()]);
     const report = await runner.request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ health, version: plan.version }),
+      body: JSON.stringify({
+        health: { ...health, ...(machine ? { machine } : {}) },
+        version: plan.version,
+      }),
       timeoutMs: 10000,
     });
     if (!report.ok) throw new Error(`作業フォルダの確認結果を送信できません（${report.status}）`);

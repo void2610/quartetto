@@ -5,7 +5,6 @@ import {
   type UsageFailure,
   type UsageWindow,
 } from "@quartetto/core/pure/usage";
-import type { AgentSummary } from "./adapters/usage-common.js";
 import type { UsageSource } from "./adapters/usage.js";
 import type { Caps } from "./caps.js";
 import { hubGet, hubPut } from "./hub-client.js";

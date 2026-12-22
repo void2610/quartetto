@@ -1,6 +1,6 @@
 // Hub への HTTP (7.4, CM-02, FIX-13)。トークンは mod に持たず、プロキシの注入を受ける。
 // $.http.fetch には注入されないため (V-02 確定)、curl を子プロセスで呼んで運ぶ。
-import type { HubFetch, HubResponse, ProcessRun } from "./caps.js";
+import type { HubFetch, HubResponse } from "./caps.js";
 
 export class HubRequestError extends Error {
   readonly code: string;

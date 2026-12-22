@@ -83,13 +83,13 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
 
 export const PROGRESS_ARTIFACT_BRIEF = [
   "# 途中経過の見せ方",
-  "人間は途中経過の画や動きを Console のタスクから見て方針を伝える。見た目や動きの結果（画面の画像・動画・コマの一覧）を撮るたびに、Artifact の道具で publish する。",
+  "人間は途中経過の画や動きを、対話エージェントが示すリンクから見て方針を伝える。見た目や動きの結果（画面の画像・動画・コマの一覧）を撮るたびに、Artifact の道具で publish する。",
   "- 元のファイルは、作業が終わっても消えない場所に置く。動画は 15MB 以下に縮める。撮り直したら同じファイルのパスで publish し、同じ URL に版を重ねる。",
   "- 良し悪しを決める前でも、壊れた画でも載せ、どこが壊れているかを添える。",
   '- URL は qt-report の artifacts に {"kind": "doc", "ref": "<URL>"} で書く（Quartetto がタスクの成果物に結ぶ）。Artifact の道具が無ければ、ファイルのパスを報告に書く。',
 ].join("\n");
 
-// 人間は途中経過を Console のタスクから見て方針を伝えるので、画や動きを Artifact に載せて報告に書かせる。Muse には Artifact の道具が無い
+// 人間は途中経過をリンクから見て方針を伝えるので、画や動きを Artifact に載せて報告に書かせる。Muse には Artifact の道具が無い
 export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
   name: "progress-artifact",
   appliesTo: (lease) => profileOf(lease)?.publish === true,
@@ -98,12 +98,12 @@ export const PROGRESS_ARTIFACT_STEP: LifecycleStep = {
 
 export const RECORDING_BRIEF = [
   "# 録画の渡し方",
-  "人間は録画を Console のタスクから再生する。録画（前後の比べ・動きの確かめ）を作ったら、mp4（H.264・yuv420p・-movflags +faststart、64MB 以下）でホストに置く。",
+  "人間は録画を、対話エージェントが示すリンクから再生する。録画（前後の比べ・動きの確かめ）を作ったら、mp4（H.264・yuv420p・-movflags +faststart、64MB 以下）でホストに置く。",
   '- qt-report の artifacts に {"kind": "video", "ref": "<ホストでの mp4 の絶対パス>"} で書く。Quartetto がホストから取ってタスクの成果物にする。',
   "- コマの連番のままにせず、報告の前に mp4 にまとめる。",
 ].join("\n");
 
-// 人間は録画を Console のタスクから再生するので、mp4 をホストに置いて報告に kind: video で書かせる (docs/design/worker-recordings.md)
+// 人間は録画をリンクから再生するので、mp4 をホストに置いて報告に kind: video で書かせる (docs/design/worker-recordings.md)
 export const RECORDING_STEP: LifecycleStep = {
   name: "recording",
   appliesTo: () => true,

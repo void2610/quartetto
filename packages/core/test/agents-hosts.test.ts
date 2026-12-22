@@ -3,7 +3,6 @@ import {
   agentConfigProblems,
   agentFitHostIds,
   agentFitsHost,
-  agentMissingLabels,
   providerConfigProblems,
   providerKeyLabel,
 } from "../src/pure/agents-hosts.js";
@@ -48,18 +47,6 @@ describe("agentFitsHost / agentFitHostIds", () => {
     expect(agentFitsHost({ needs: ["tool:unreal"] }, hosts[0] as (typeof hosts)[number])).toBe(
       false,
     );
-  });
-
-  it("足りないものは、台が出していない要るものだけを出す", () => {
-    const api = { needs: ["tool:claude", "reach:ssh", "key:anthropic-api"] };
-    expect(agentMissingLabels(api, hosts[0] as (typeof hosts)[number])).toEqual([
-      "key:anthropic-api",
-    ]);
-    expect(agentMissingLabels(api, hosts[3] as (typeof hosts)[number])).toEqual([
-      "reach:ssh",
-      "key:anthropic-api",
-    ]);
-    expect(agentMissingLabels({ needs: ["tool"] }, hosts[0] as (typeof hosts)[number])).toEqual([]);
   });
 });
 

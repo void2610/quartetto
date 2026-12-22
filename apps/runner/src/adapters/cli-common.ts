@@ -7,7 +7,6 @@
 // - Antigravity CLI: https://antigravity.google/docs/cli/headless/ (agy -p --output-format stream-json)
 import {
   type AgentAdapter,
-  type ExecStatus,
   type LeaseWithContext,
   leaseConfigNullable,
   leaseConfigString,

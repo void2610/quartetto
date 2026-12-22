@@ -2,7 +2,6 @@ import {
   type GuardDecision,
   type ToolCallLike,
   bashCommand,
-  commandWords,
   deny,
   deploymentArgs,
   inputString,

@@ -101,7 +101,7 @@ const CI_FAILURE_CONCLUSIONS = new Set([
   "neutral",
 ]);
 
-/** いまの head の CI の結果。レビュー待ちの状態に使う (core の prReviewStatus) */
+/** いまの head の CI の結果。作業パネルのレビュー待ちの状態に使う (core の prReviewStatus) */
 export type PrCi = "pending" | "passed" | "failed";
 
 /** コミットの check suite をすべて見て CI 全体の結果を決める。走らせる中身の無い suite (ほかの App のもの) は queued のまま残るので数えない */

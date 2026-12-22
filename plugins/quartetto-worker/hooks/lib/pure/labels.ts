@@ -1,6 +1,3 @@
-// 能力ラベルの形式と照合 (6.7 M-01)。外部依存なし (MR-02)。
-import { LABEL_RE } from "./ids.js";
-
 /** 要求ラベル r を能力ラベル c が満たすのは c === r または c が r + ":" で始まるとき (M-01) */
 export function satisfies(capability: string, requirement: string): boolean {
   return capability === requirement || capability.startsWith(`${requirement}:`);

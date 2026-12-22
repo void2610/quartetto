@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { requireHost } from "@quartetto/connection";
 import { signalReady } from "@quartetto/connection/service";
+import { machineMeter } from "../src/machine.js";
 import { state } from "../src/state.js";
 import { runnerPollDelayMs } from "./cadence.js";
 import { connect } from "./connection.js";
@@ -39,7 +40,9 @@ const poll = createRunner(
       }
     : undefined,
 );
-const reconcile = managed ? managedRunner(process.env, runner, !!caps.museControl) : null;
+const reconcile = managed
+  ? managedRunner(process.env, runner, !!caps.museControl, machineMeter(caps))
+  : null;
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => stop.abort());
 
 if (args[0] === "--once") await poll(stop.signal);

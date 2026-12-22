@@ -1,5 +1,3 @@
-import { type Cwd, UNKNOWN_DIR, joinDir } from "./guard-context.js";
-
 interface ParsedArgs {
   operands: string[];
   values: Map<string, string[]>;

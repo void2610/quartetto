@@ -6,12 +6,13 @@ import type {
   ConsolePrItem,
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
-import type { RunnerConsole } from "@quartetto/core/pure/runner-setup";
+import type { RunnerConsole, RunnerDevice } from "@quartetto/core/pure/runner-setup";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { listDevices } from "./connection-keys.js";
 import { type EventRow, eventOut } from "./console-events.js";
 import { resourceQueries } from "./console-resources.js";
 import { settingsActions } from "./console-settings.js";
+import { statusQueries } from "./console-status.js";
 import { taskQueries } from "./console-tasks.js";
 import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
@@ -22,6 +23,8 @@ import { writeTask } from "./task-write.js";
 import { enqueueInstruction } from "./worker-instructions.js";
 
 interface ConsoleOptions {
+  version?: string;
+  runnerDevices?: () => Promise<RunnerDevice[]>;
   runners?: string[] | (() => Promise<import("./runner-hosts.js").RunnerSelection>);
   notifyInbox?: () => Promise<void>;
   waitInbox?: (timeoutMs: number) => Promise<boolean>;
@@ -31,13 +34,21 @@ interface ConsoleOptions {
 // 録画は D1 ではなく MediaStore にあるので、ConsoleApi が直に引く
 export function createConsoleService(
   db: D1Database,
-  { runners = [], notifyInbox, waitInbox, scheduleTaskEvent }: ConsoleOptions = {},
+  {
+    runners = [],
+    notifyInbox,
+    waitInbox,
+    scheduleTaskEvent,
+    version,
+    runnerDevices,
+  }: ConsoleOptions = {},
 ): Omit<ConsoleApiShape, "media" | keyof RunnerConsole> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
-  const { tasks, recentFinished, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } =
-    taskQueries(db);
-  const { projects, pools, hosts, agents, providers, agent, host } = resourceQueries(db, leasesFor);
+  const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);
+  const resources = resourceQueries(db, leasesFor);
+  const { projects, pools, hosts, agents, providers, agent, host } = resources;
+  const { status, refusals } = statusQueries(db, resources, { version, runnerDevices });
   const {
     updateProjectLabel,
     reorderProjects,
@@ -68,7 +79,7 @@ export function createConsoleService(
          ORDER BY +a.updated_at DESC`,
       )
       .all<Omit<ConsolePrItem, "draft"> & { draft: number | null }>();
-    // レビューの画面は開いている PR をすべて並べる。json_extract の真偽は 1 / 0 で返る
+    // 作業パネルのレビュー待ちは開いている PR をすべて並べる。json_extract の真偽は 1 / 0 で返る
     return results.map((r) => ({
       ...r,
       title: r.title || null,
@@ -109,7 +120,6 @@ export function createConsoleService(
     const [
       summaryR,
       tasksR,
-      finishedR,
       leasesR,
       prsR,
       eventsR,
@@ -121,7 +131,6 @@ export function createConsoleService(
     ] = await Promise.all([
       summary(),
       tasks(),
-      recentFinished(),
       leases(),
       prs(),
       events(),
@@ -134,7 +143,6 @@ export function createConsoleService(
     return {
       summary: summaryR,
       tasks: tasksR,
-      finished: finishedR,
       leases: leasesR,
       prs: prsR,
       events: eventsR,
@@ -158,6 +166,8 @@ export function createConsoleService(
     agents,
     hosts,
     connectionKeys: () => listDevices(db),
+    status,
+    refusals,
     providers,
     task,
     async submitWorkerInstruction(input) {

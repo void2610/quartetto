@@ -1,19 +1,18 @@
 import type { ArtifactGroup } from "./artifact-view.js";
 import type { ConnectionKeyInfo } from "./connection.js";
-import type { RunnerConsole } from "./runner-setup.js";
+import type { MachineReport } from "./machine.js";
+import type { RunnerConsole, RunnerDevice } from "./runner-setup.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
 import type { InstructionInput, WorkerInstruction } from "./worker-instruction.js";
 
-/** 最後の起動依頼。担当のいないタスクが待つ理由や始められなかった理由と、終わったタスクの報告を出すために使う */
+/** 担当のいないタスクの、最後の起動依頼。開始を待つ理由と、始められなかった理由を出すために使う */
 export interface ConsoleTaskLastStart {
   status: string;
   reason: string | null;
   kind: string | null;
   /** Worker の報告の状態 (done など) */
   report_status: string | null;
-  /** Worker の報告の要約 */
-  summary?: string | null;
 }
 
 export interface ConsoleTaskItem {
@@ -240,17 +239,9 @@ export interface ConsoleTaskStart {
   reason: string | null;
 }
 
-/** Worker の最後の報告。全文は worker_text の成果物に入る */
-export interface ConsoleTaskReport {
-  status: string | null;
-  summary: string;
-  reported_at: string;
-}
-
 /** task(id) の中身 (CN-23)。タスク本体と lease・artifact・直近のイベント */
 export interface ConsoleTaskDetail {
   start?: ConsoleTaskStart;
-  report?: ConsoleTaskReport;
   instructions?: WorkerInstruction[];
   task: ConsoleTaskItem;
   leases: ConsoleLeaseItem[];
@@ -309,27 +300,22 @@ export interface ConsoleEventItem {
 export interface ConsoleSnapshot {
   summary: SummaryResponse;
   tasks: ConsoleTaskItem[];
-  /** 最近完了したタスク (ホームに出す)。依頼文は入れない */
-  finished?: ConsoleTaskItem[];
   leases: ConsoleLeaseItem[];
   prs: ConsolePrItem[];
   events: ConsoleEventItem[];
   projects: ConsoleProjectItem[];
   pools: ConsolePoolItem[];
-  /** エージェントとホスト (マシンと AI の画面)。古い Hub では届かない */
+  /** エージェントとホスト (リソース画面)。古い Hub では届かない */
   agents?: ConsoleAgentItem[];
   hosts?: ConsoleHostItem[];
-  /** API 提供先 (マシンと AI の画面)。古い Hub では届かない */
+  /** API 提供先 (リソース画面)。古い Hub では届かない */
   providers?: ConsoleProviderItem[];
 }
 
-/** 終わったタスクをプロジェクトで絞らずに読むときに、プロジェクトの id の代わりに渡す */
-export const ALL_PROJECTS = "*";
-
-/** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、一覧を開いたときに引く */
+/** 終わったタスク (done / cancelled) の1ページ。snapshot には入れず、プロジェクト画面を開いたときに引く */
 export interface ConsoleFinishedTasksPage {
   tasks: ConsoleTaskItem[];
-  /** 条件に合う終わったタスクの総数 */
+  /** そのプロジェクトの終わったタスクの総数 */
   total: number;
   limit: number;
   offset: number;
@@ -337,6 +323,58 @@ export interface ConsoleFinishedTasksPage {
 
 /** 終わったタスクの1ページの大きさ */
 export const FINISHED_TASKS_PAGE_SIZE = 20;
+
+/** 端末の今の状態と、その端末の Runner の様子 */
+export interface ConsoleMachine extends ConsoleHostItem {
+  report: MachineReport | null;
+  runner: Pick<RunnerDevice, "state" | "enabled" | "checked_at"> | null;
+  /** 作業フォルダを使えないプロジェクト */
+  missing_projects: string[];
+}
+
+/** マシンの枠を使っている AI。何の作業かは対話エージェントの側で見る */
+export interface ConsoleOccupant {
+  host_id: string | null;
+  agent_id: string | null;
+  provider_id: string | null;
+  project_id: string;
+  acquired_at: string;
+}
+
+/** Hub を置いている Cloudflare の、1日 (UTC) ごとの使用量 */
+export interface PlatformDay {
+  date: string;
+  requests: number;
+  rows_read: number;
+  rows_written: number;
+}
+
+export interface ConsoleService {
+  version: string;
+  last_request_at: string | null;
+  last_github_at: string | null;
+  /** 利用枠を測る Monitor が動いているか */
+  monitor: boolean;
+  platform: { measured_at: string; days: PlatformDay[] } | null;
+}
+
+/** Console の画面に出すもの。タスクの内容は入れない */
+export interface ConsoleStatus {
+  machines: ConsoleMachine[];
+  occupants: ConsoleOccupant[];
+  agents: ConsoleAgentItem[];
+  providers: ConsoleProviderItem[];
+  pools: ConsolePoolItem[];
+  projects: ConsoleProjectItem[];
+  service: ConsoleService;
+}
+
+/** 始められなかった依頼の、理由ごとの件数 */
+export interface ConsoleRefusals {
+  since: string;
+  requests: number;
+  reasons: { reason: string; count: number; last_at: string }[];
+}
 
 /** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06, CN-23) */
 export interface ConsoleMediaRead {
@@ -348,7 +386,7 @@ export interface ConsoleMediaRead {
 export interface ConsoleApiShape extends RunnerConsole {
   summary(): Promise<SummaryResponse>;
   tasks(): Promise<ConsoleTaskItem[]>;
-  /** 終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し、ALL_PROJECTS ならすべて */
+  /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */
   finishedTasks(
     projectId: string | null,
     limit?: number,
@@ -363,6 +401,10 @@ export interface ConsoleApiShape extends RunnerConsole {
   providers(): Promise<ConsoleProviderItem[]>;
   hosts(): Promise<ConsoleHostItem[]>;
   connectionKeys(): Promise<ConnectionKeyInfo[]>;
+  /** マシン・AI・Quartetto の今の状態 */
+  status(): Promise<ConsoleStatus>;
+  /** この7日に始められなかった依頼 */
+  refusals(): Promise<ConsoleRefusals>;
   task(id: string): Promise<ConsoleTaskDetail>;
   submitWorkerInstruction(input: InstructionInput): Promise<WorkerInstruction>;
   /** エージェントの詳細: 本体・active な lease・経過 (新しい順、上限50件) */

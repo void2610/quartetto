@@ -1,6 +1,5 @@
 import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
 import {
-  CLAUDE_USAGE_POOL_ID,
   type PoolUsage,
   USAGE_REPORT_EVERY_MS,
   type UsageWindow,
@@ -15,6 +14,8 @@ import type { Caps, HubFetch } from "../src/caps.js";
 import { state } from "../src/state.js";
 import { poolUsageTick, usageTicks } from "../src/usage-scheduler.js";
 import { loadUsage, poolUsageEntry } from "../src/usage-store.js";
+
+const CLAUDE_USAGE_POOL_ID = AGENT_CATALOG.claude.usage.poolId;
 
 const { poolId: ANTIGRAVITY_POOL_ID } = AGENT_CATALOG.antigravity.usage;
 const { poolId: MUSE_POOL_ID } = AGENT_CATALOG.muse.usage;

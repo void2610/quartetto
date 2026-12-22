@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_CATALOG } from "@quartetto/core/pure/agent-catalog";
-import { usageWindowLabel } from "@quartetto/core/pure/usage";
 import { beforeEach, expect, it, vi } from "vitest";
 import { parseCodexUsage, readCodexUsage } from "../src/adapters/codex-usage.js";
 import { readUsage } from "../src/adapters/usage-common.js";
@@ -53,7 +52,7 @@ it("不明な期間を5時間と決めつけず、不正な値を0%に変換し�
     expect(read({ usedPercent })).toEqual([]);
   expect(read({ usedPercent: 3, resetsAt: Number.POSITIVE_INFINITY })[0]?.resets_at).toBeNull();
   const kind = read({ ...five, windowDurationMins: 15 })[0]?.kind;
-  expect(usageWindowLabel(kind ?? "")).toBe("15分");
+  expect(kind).toBe("minutes_15");
   expect(parseCodexUsage({ rateLimitsByLimitId: {} })).toEqual([]);
 });
 

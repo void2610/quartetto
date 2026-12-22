@@ -83,12 +83,23 @@ it("接続した端末の鍵は承認後に有効にし、フォルダが開け�
   expect((await readyRunners(env)).hosts).toEqual(["desk"]);
   const plan = (await call("connections/runner", key)).body;
   expect(plan.root).toBe("~/src");
-  const health = { root: "denied", projects: {}, muse: false };
+  const machine = {
+    cores: 8,
+    load: 1.5,
+    memory: { total_mb: 16384, used_mb: 9000 },
+    swap: null,
+    disk: { total_mb: 100, free_mb: 10 },
+    heavy: [{ workload: "unity", folder: "game", memory_mb: 5000, origin: "local", minutes: null }],
+    unity_room: 1,
+  };
+  const health = { root: "denied", projects: {}, muse: false, machine };
   expect((await call("connections/runner", key, { version: plan.version, health })).status).toBe(
     200,
   );
   expect((await readyRunners(env)).hosts).toEqual(["desk"]);
-  expect((await call("connections/runners")).body[0].state).toBe("blocked");
+  const blocked = (await call("connections/runners")).body[0];
+  expect(blocked.state).toBe("blocked");
+  expect(blocked.health.machine).toEqual(machine);
   health.root = "ok";
   expect((await call("connections/runner", key, { version: plan.version, health })).status).toBe(
     200,

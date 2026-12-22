@@ -181,6 +181,31 @@ export async function runnerPlan(env: Env, key: ConnectionKey) {
   };
 }
 
+const amount = z.number().finite().nonnegative().max(1e12);
+const machine = z
+  .object({
+    cores: z.number().int().positive().max(1024),
+    load: amount,
+    memory: z.object({ total_mb: amount, used_mb: amount }).strict(),
+    swap: z.object({ total_mb: amount, used_mb: amount }).strict().nullable(),
+    disk: z.object({ total_mb: amount, free_mb: amount }).strict().nullable(),
+    heavy: z
+      .array(
+        z
+          .object({
+            workload: z.string().regex(SLUG_RE),
+            folder: z.string().min(1).max(100).nullable(),
+            memory_mb: amount,
+            origin: z.enum(["ci", "ai", "local"]),
+            minutes: amount.nullable(),
+          })
+          .strict(),
+      )
+      .max(30),
+    unity_room: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+
 const check = z
   .object({
     version: keyHash,
@@ -189,6 +214,7 @@ const check = z
         root: z.enum(WORKSPACE_CHECKS),
         projects: z.record(z.enum(WORKSPACE_CHECKS)),
         muse: z.boolean(),
+        machine: machine.optional(),
       })
       .strict(),
   })

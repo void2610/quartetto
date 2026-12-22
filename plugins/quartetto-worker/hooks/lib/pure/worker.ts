@@ -1,10 +1,7 @@
-// AgentAdapter インターフェースと共通状態 (9.0)。外部依存なし (MR-02)。
-import { LEGACY_CONFIG } from "./agent-catalog.js";
 import { isAgentConfigKey } from "./agents-hosts.js";
 import type { QtReport } from "./report.js";
 import type { DeliveryResult } from "./worker-instruction.js";
 import {
-  WORKER_PROFILES,
   type WorkerKind,
   isRunnerKind,
   resolveAdapterKind,

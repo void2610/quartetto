@@ -122,6 +122,18 @@ const operations = [
   operation("host", "Read host details.", { id }, (s, a) => s.host(a.id)),
   operation("providers", "List providers.", {}, (s) => s.providers()),
   operation("pools", "Read usage pools.", {}, (s) => s.pools()),
+  operation(
+    "status",
+    "Read live machine load (memory, CPU, disk, running Unity), AI quotas and Quartetto health.",
+    {},
+    (s) => s.status(),
+  ),
+  operation(
+    "refusals",
+    "Count requests that could not start in the last 7 days, by reason.",
+    {},
+    (s) => s.refusals(),
+  ),
   operation("runners", "List Runner devices.", {}, (_, __, env) => runnerDevices(env)),
   operation(
     "connection_keys",
@@ -231,6 +243,8 @@ export async function callConsoleTool(
     throw new ApiError("forbidden", "Console operation is not permitted");
   const service = createConsoleService(env.DB, {
     runners: () => readyRunners(env),
+    runnerDevices: () => runnerDevices(env),
+    version: env.VERSION,
     waitInbox: env.CONSOLE_INBOX ? (ms) => consoleInboxClient(env).wait(ms) : undefined,
     notifyInbox: env.CONSOLE_INBOX ? () => consoleInboxClient(env).notify() : undefined,
     scheduleTaskEvent: env.scheduleTaskEvent,

@@ -1,5 +1,5 @@
 import { CONNECTION_ROLES } from "./connection.js";
-import { satisfies, satisfiesAll } from "./labels.js";
+import { satisfiesAll } from "./labels.js";
 // エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
 import { instructionTiming } from "./worker-instruction.js";
 
@@ -121,14 +121,6 @@ export function agentConfigProblems(kind: AgentKind, config: Record<string, unkn
 /** エージェントがその台で動けるか。組ごとの行は持たず、台に要るものを台が出すものと突き合わせる */
 export function agentFitsHost(agent: { needs: string[] }, host: { labels: string[] }): boolean {
   return satisfiesAll(host.labels, agent.needs);
-}
-
-/** その台に足りないもの。組めるかの突き合わせ (agentFitsHost) と同じ照合で出す */
-export function agentMissingLabels(
-  agent: { needs: string[] },
-  host: { labels: string[] },
-): string[] {
-  return agent.needs.filter((need) => !host.labels.some((label) => satisfies(label, need)));
 }
 
 /** Worker が出すもの。作業の条件 (requires) は、エージェントができることと台が出すものの両方に照らす */

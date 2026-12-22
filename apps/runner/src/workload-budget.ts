@@ -1,6 +1,5 @@
 import { type LeaseWithContext, workerHostConfigOf } from "@quartetto/core/pure/worker";
 import {
-  CHECK_EVERY_MS,
   FALLBACK_MEMORY_MB,
   RESERVED_MB,
   WORKLOADS,
@@ -11,17 +10,11 @@ import {
   hasWorkloadOverride,
   usedMb,
 } from "@quartetto/core/pure/workloads";
-import {
-  projectLocalOf,
-  workspaceOverride,
-  workspacePath,
-} from "@quartetto/core/pure/workspace-path";
+import { workspacePath } from "@quartetto/core/pure/workspace-path";
 import { browserWorkHost, workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { runShellOnHost } from "./host-shell.js";
-import { relayHostsOf } from "./host-sweep.js";
-import { hubGet, hubPatch } from "./hub-client.js";
-import { state } from "./state.js";
+import { hubPatch } from "./hub-client.js";
 export { CHECK_EVERY_MS, usedMb } from "@quartetto/core/pure/workloads";
 
 export interface HeavyProcess {
@@ -86,7 +79,7 @@ const FOOTPRINT_UNIT_MB: Record<string, number> = {
 };
 
 /** `QT_FP Unity [75455]: 64-bit    Footprint: 89 GB (...)` の行を pid → MB にする */
-function parseFootprints(stdout: string): Map<number, number> {
+export function parseFootprints(stdout: string): Map<number, number> {
   const out = new Map<number, number>();
   for (const m of stdout.matchAll(
     /^QT_FP .*\[(\d+)\].*Footprint:\s+([\d.]+)\s*(B|KB|MB|GB|TB)\b/gm,

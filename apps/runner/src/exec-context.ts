@@ -3,7 +3,6 @@ import {
   type LeaseWithContext,
   adapterKindOf,
 } from "@quartetto/core/pure/worker";
-import { runnerProfile, threadOwner } from "@quartetto/core/pure/worker-target";
 import { createAdapter } from "./adapters/registry.js";
 import type { Caps, HubFetch } from "./caps.js";
 import { HubRequestError, hubGet } from "./hub-client.js";

@@ -1,5 +1,3 @@
-import { AGENT_CATALOG } from "./agent-catalog.js";
-
 export const USAGE_FAILURES = [
   "timeout",
   "unauthenticated",
@@ -52,8 +50,6 @@ export function usagePercentOf(w: UsageWindow): number {
   return Math.min(100, Math.max(0, w.percent_used));
 }
 
-export const CLAUDE_USAGE_POOL_ID = AGENT_CATALOG.claude.usage.poolId;
-
 /** 1つの窓の水準 */
 export function windowLevelOf(w: UsageWindow): UsageLevel {
   const t = thresholdOf(w.kind);
@@ -100,32 +96,4 @@ export function stopUntilOf(windows: readonly UsageWindow[]): string | null {
     if (until === null || Date.parse(w.resets_at) > Date.parse(until)) until = w.resets_at;
   }
   return until;
-}
-
-export function usageWindowLabel(kind: string): string {
-  if (kind === "five_hour") return "5時間";
-  if (kind === "seven_day") return "1週間";
-  if (kind === "primary") return "第1枠";
-  if (kind === "secondary") return "第2枠";
-  if (/^minutes_\d+$/.test(kind)) {
-    const minutes = Number(kind.slice("minutes_".length));
-    if (minutes % 1440 === 0) return `${minutes / 1440}日`;
-    return minutes % 60 === 0 ? `${minutes / 60}時間` : `${minutes}分`;
-  }
-  if (kind === "spend_limit") return "利用額";
-  if (kind === "extra_tokens") return "追加トークン";
-  return kind;
-}
-
-/** 戻るまでの時間を「45m」「3h49m」「4d15h」の短い形で出す (手本のサイドバーの形) */
-export function resetsInCompact(resetsAt: string | null, now: Date): string | null {
-  if (!resetsAt) return null;
-  const ms = Date.parse(resetsAt) - now.getTime();
-  if (!Number.isFinite(ms)) return null;
-  if (ms <= 0) return "まもなく";
-  const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h${minutes % 60}m`;
-  return `${Math.floor(hours / 24)}d${hours % 24}h`;
 }

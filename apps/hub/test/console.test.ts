@@ -1,7 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALL_PROJECTS } from "@quartetto/core/pure/console";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -538,40 +537,6 @@ describe("終わったタスク (finishedTasks)", () => {
     const nonePage = await svc.finishedTasks(null);
     expect(nonePage.tasks.map((t) => t.id)).toContain("tsk_fin_none");
     expect(nonePage.tasks.map((t) => t.id)).not.toContain("tsk_fin_old");
-
-    // ALL_PROJECTS はプロジェクトをまたいで新しい順に返す
-    const all = await svc.finishedTasks(ALL_PROJECTS);
-    const ids = all.tasks.map((t) => t.id).filter((id) => id.startsWith("tsk_fin_"));
-    expect(ids).toEqual([
-      "tsk_fin_none",
-      "tsk_fin_other",
-      "tsk_fin_new",
-      "tsk_fin_mid",
-      "tsk_fin_old",
-    ]);
-  });
-
-  it("完了したタスクに Worker の報告の要約を付け、依頼文は一覧へ入れない", async () => {
-    const svc = createConsoleService(env.DB);
-    const at = "2027-01-01T00:00:00.000Z";
-    await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO tasks (id, project_id, parent_id, title, status, notes, data, created_at, updated_at) VALUES ('tsk_reported', 'demo42', NULL, '報告の確認', 'done', 'メモ', '{\"goal\":\"長い依頼文\"}', ?, ?)",
-      ).bind(at, at),
-      env.DB.prepare(
-        "INSERT INTO worker_starts (request_id, task_id, input, status, result, created_at, updated_at) VALUES ('reported-1', 'tsk_reported', '{\"kind\":\"claude\"}', 'finished', ?, ?, ?)",
-      ).bind(JSON.stringify({ status: "done", summary: "直しました" }), at, at),
-    ]);
-    const [recent] = (await svc.snapshot()).finished ?? [];
-    expect(recent).toMatchObject({
-      id: "tsk_reported",
-      notes: "",
-      data: {},
-      last_start: { kind: "claude", report_status: "done", summary: "直しました" },
-    });
-    const detail = await svc.task("tsk_reported");
-    expect(detail.task.data).toEqual({ goal: "長い依頼文" });
-    expect(detail.report).toEqual({ status: "done", summary: "直しました", reported_at: at });
   });
 
   it("20件ずつ読み足せる (limit / offset と総数)", async () => {

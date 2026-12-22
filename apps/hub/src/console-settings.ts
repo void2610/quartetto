@@ -84,7 +84,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     return { ok: true };
   };
 
-  // エージェントと台の使う／使わない・同時に動かせる数 (マシンと AI の画面の「…」)
+  // エージェントと台の使う／使わない・同時に動かせる数 (リソース画面の「…」)
   const updateAgentSettings = async (
     id: string,
     input: { is_primary?: unknown; enabled?: unknown; max_concurrency?: unknown },
