@@ -99,15 +99,66 @@ it("別の台でブラウザを操作しても Unity のメモリは作業先の
   expect(WORKLOAD_BUDGET_STEP.appliesTo(ctx, "prepare")).toBe(false);
 });
 
-it("作業先がない場合や以前から Unity が開いていた場合は閉じない", async () => {
+/** 作業先の Mac。Unity を閉じる指示を受けた pid を控える */
+function macWith(unity: string[], front: string[] = []) {
+  const killed: string[] = [];
+  const caps = {
+    selfHost: async () => ({ relayHost: "work", hostname: "work" }),
+    fetch: async () => ({ ok: true, status: 200, text: JSON.stringify({ items: [] }) }),
+    processRun: async (argv: string[]) => {
+      const script = argv.at(-1) ?? "";
+      const pids = /^pids="([^"]*)"/.exec(script)?.[1];
+      if (pids) killed.push(pids);
+      const stdout = script.includes("uname -s")
+        ? "Darwin\n"
+        : script.includes("printenv HOME")
+          ? "/Users/me\n"
+          : script.includes("QT_IDLE")
+            ? front.join("\n")
+            : unity.join("\n");
+      return { exitCode: 0, stderr: "", stdout };
+    },
+  } as unknown as Caps;
+  return { caps, killed };
+}
+const unity = (pid: number, project: string) =>
+  `${pid} 1 /Applications/Unity.app/Contents/MacOS/Unity -projectPath ${project} -launchedByUloop`;
+const hub = { hubUrl: "https://hub.example" };
+
+it("ほかのプロジェクトの Unity が開いていても、この作業で開いた Unity だけを閉じる", async () => {
+  const ctx = assignedMuse();
+  ctx.lease.external_ref = { ...ctx.lease.external_ref, unity_open_before: [10] };
+  const { caps, killed } = macWith([
+    unity(10, "/Users/me/Code/Other"),
+    unity(20, "/Users/me/Code/Game"),
+    "21 20 UnityShaderCompiler",
+    unity(30, "/Users/me/Code/Another"),
+  ]);
+  expect(await closeMuseUnity(caps, ctx, hub)).toBe("閉じた: work の Unity (pid 20, 21)");
+  expect(killed).toEqual(["20 21"]);
+});
+
+it("始める前から開いていた Unity と、人間が操作している Unity は閉じない", async () => {
   const ctx = assignedMuse();
   const ref = ctx.lease.external_ref;
-  const caps = {} as Caps;
-  for (const before of [undefined, false]) {
-    ctx.lease.external_ref = { ...ref, muse_unity_clear: before };
-    expect(await closeMuseUnity(caps, ctx, { hubUrl: "https://hub.example" })).toBeNull();
-  }
+  const game = [unity(20, "/Users/me/Code/Game")];
+  ctx.lease.external_ref = { ...ref, unity_open_before: [20] };
+  const kept = macWith(game);
+  expect(await closeMuseUnity(kept.caps, ctx, hub)).toBeNull();
+  ctx.lease.external_ref = { ...ref, unity_open_before: [] };
+  const used = macWith(game, ["QT_IDLE=5", 'QT_FRONT="pid"=20']);
+  expect(await closeMuseUnity(used.caps, ctx, hub)).toContain("人間が操作している");
+  expect([...kept.killed, ...used.killed]).toEqual([]);
+  // 開いた直後に前面へ出たまま、人が触っていない Unity は閉じる
+  const idle = macWith(game, ["QT_IDLE=600", 'QT_FRONT="pid"=20']);
+  expect(await closeMuseUnity(idle.caps, ctx, hub)).toContain("閉じた");
+});
+
+it("作業先や、始める前の記録が無ければ閉じない", async () => {
+  const ctx = assignedMuse();
+  const ref = ctx.lease.external_ref;
+  expect(await closeMuseUnity({} as Caps, ctx, hub)).toContain("記録が無い");
   ctx.lease.host_id = null;
-  ctx.lease.external_ref = { ...ref, muse_unity_clear: true };
-  expect(await closeMuseUnity(caps, ctx, { hubUrl: "https://hub.example" })).toBeNull();
+  ctx.lease.external_ref = { ...ref, unity_open_before: [] };
+  expect(await closeMuseUnity({} as Caps, ctx, hub)).toBeNull();
 });

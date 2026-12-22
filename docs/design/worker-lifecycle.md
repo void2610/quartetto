@@ -30,7 +30,7 @@
 | `muse-thread-words`・`recording`・`brief-rules` | 引き継いだ依頼、録画の報告方法、プロジェクトの規則を指示書に含める |
 | `unpushed-work` | 未送信の変更を確認する |
 | `companion-processes` | 作業フォルダに結びついた [関連プロセス](worker-reuse.md#4-一体プロセスcompanion-processes) を終了する |
-| `muse-thread`・`muse-unity` | 対象のスレッドをアーカイブし、Muse が作業に使った Unity の後片付けをする |
+| `muse-thread`・`muse-unity` | 対象のスレッドをアーカイブし、その作業で開いた Unity を閉じる。始める前から開いていた Unity、ほかのプロジェクトの Unity、人が操作している Unity は残す |
 | `codex-thread` | Codex の会話を App Server の `thread/archive` でアーカイブし、Codex の一覧に残さない。再利用で続きを送る前に、アーカイブ済みなら `thread/unarchive` で戻す |
 
 Muse はタスクごとに新しいスレッドを使う。アーカイブしたスレッドは URL で経緯を確認できる。

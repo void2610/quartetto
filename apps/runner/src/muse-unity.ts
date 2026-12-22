@@ -3,7 +3,12 @@ import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { sshHost as museHost } from "./adapters/muse.js";
 import { browserWorkHost, workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
-import { UNITY_EDITOR_KIND, closeCompanionProcesses } from "./companion-processes.js";
+import {
+  COMPANION_SCAN_SCRIPT,
+  UNITY_EDITOR_KIND,
+  closeCompanionProcesses,
+  companionPids,
+} from "./companion-processes.js";
 import { runShellOnHost } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";
@@ -20,11 +25,12 @@ export function otherLeaseOnProject(leasesOut: unknown, lease: LeaseWithContext)
   );
 }
 
-/** 人間がその Mac で Unity を前面にして最近操作していれば、作業に使っている */
-export function humanUsingUnity(scanOut: string): boolean {
-  const scan = parseHostScan(scanOut);
-  if (scan.humanIdleSec === null || scan.humanIdleSec >= HUMAN_ACTIVE_SEC) return false;
-  return /^Unity\b/.test(scan.frontApp ?? "");
+/** 人間がいま前面で操作している Unity の pid。無ければ空 */
+export function unityInUse(scanOut: string): number[] {
+  const { humanIdleSec, frontPid } = parseHostScan(scanOut);
+  return frontPid !== null && humanIdleSec !== null && humanIdleSec < HUMAN_ACTIVE_SEC
+    ? [frontPid]
+    : [];
 }
 
 /** 閉じたことを1行で返す。閉じなかった理由も返し、何も無ければ null */
@@ -35,8 +41,10 @@ export async function closeMuseUnity(
 ): Promise<string | null> {
   const assigned = browserWorkHost(lease);
   const ref = lease.lease.external_ref;
-  if (ref?.runner_request_id && (!assigned || !ref.task_url || ref.muse_unity_clear !== true))
-    return null;
+  if (ref?.runner_request_id && (!assigned || !ref.task_url)) return null;
+  const before = ref?.unity_open_before;
+  if (ref?.runner_request_id && !Array.isArray(before))
+    return "始める前に開いていた Unity の記録が無いので、Unity を閉じない";
   let dir: string;
   try {
     dir = workDirShell(lease);
@@ -58,12 +66,22 @@ export async function closeMuseUnity(
   };
   // Unity.app を探す走査は作業先が Mac のときだけ行う。
   if ((await run("uname -s")).trim() !== "Darwin") return null;
-  const activity = await run(HUMAN_USE_SCAN_LINES.join("\n"));
-  if (ref?.runner_request_id && parseHostScan(activity).humanIdleSec === null)
-    return "利用状況を確認できないので Unity を閉じない";
-  if (humanUsingUnity(activity)) return `${host} で人間が Unity を使っているので閉じない`;
+  const opened = (before as number[] | undefined) ?? [];
+  const inUse = unityInUse(await run(HUMAN_USE_SCAN_LINES.join("\n")));
   const workdir = dir.replace(/^\$HOME/, (await run("printenv HOME")).trim());
-  const closed = await closeCompanionProcesses(run, workdir, [UNITY_EDITOR_KIND]);
+  const closed = await closeCompanionProcesses(
+    run,
+    workdir,
+    [UNITY_EDITOR_KIND],
+    [...opened, ...inUse],
+  );
   const pids = closed[0]?.pids ?? [];
-  return pids.length > 0 ? `閉じた: ${host} の Unity (pid ${pids.join(", ")})` : null;
+  if (pids.length > 0) return `閉じた: ${host} の Unity (pid ${pids.join(", ")})`;
+  const left = companionPids(
+    await run(COMPANION_SCAN_SCRIPT),
+    workdir,
+    [UNITY_EDITOR_KIND],
+    opened,
+  );
+  return left.length > 0 ? `${host} で人間が操作しているので Unity を閉じない` : null;
 }
