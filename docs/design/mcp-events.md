@@ -260,6 +260,12 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 {"console_tools":["console_snapshot","console_wait","console_answer_question","console_complete_human_task","console_reopen_task"]}
 ```
 
+マネージド OAuth では、`MCP_EVENTS_OAUTH` を書き換えずに、既存の利用者 1 人へ `MCP_ACCESS_CONSOLE` で同じ許可を足せる。`sub` は `MCP_EVENTS_OAUTH` に登録済みのメールで、登録のない利用者には何も付かない。同じ利用者のすべての MCP クライアントに適用される。
+
+```json
+{"sub":"owner@example.com","console_tools":["console_snapshot","console_answer_question"]}
+```
+
 一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な参加コードを発行する。録画、添付、記憶、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
 
 - `console_answer_question` に質問の `id`、`updated_at`、選択肢と一致する `answer` を渡す。回答を取り消すときは最新の版で `answer: null` を指定する。

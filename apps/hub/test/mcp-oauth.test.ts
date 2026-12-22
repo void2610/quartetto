@@ -342,6 +342,25 @@ it("enables ordinary operations for only the chosen Access owner and project, wi
     );
     const restricted = await rpc(await mint(viewer), "tools/list");
     expect(restricted.result?.tools?.map((tool) => tool.name)).not.toContain("submit_worker_start");
+    const withConsole = {
+      ...secured,
+      MCP_ACCESS_CONSOLE: JSON.stringify({ sub: owner, console_tools: ["console_hosts"] }),
+    };
+    const consoleNames = async (token: string, bindings: typeof secured) =>
+      (await rpc(token, "tools/list", undefined, bindings)).result?.tools
+        ?.map((tool) => tool.name)
+        .filter((name) => name.startsWith("console_"));
+    const useConsole = (token: string, name: string) =>
+      rpc(token, "tools/call", { name, arguments: {} }, withConsole);
+    expect(await consoleNames(jwt, secured)).toEqual([]);
+    expect(await consoleNames(jwt, withConsole)).toEqual(["console_hosts"]);
+    expect(await consoleNames(await mint(viewer), withConsole)).toEqual([]);
+    expect(
+      await consoleNames(jwt, { ...withConsole, MCP_ACCESS_CONSOLE: "{" } as typeof secured),
+    ).toEqual([]);
+    expect((await useConsole(jwt, "console_hosts")).error).toBeUndefined();
+    expect((await useConsole(jwt, "console_tasks")).error).toBeDefined();
+    expect((await useConsole(await mint(viewer), "console_hosts")).error).toBeDefined();
     const submit = (project_id: string) =>
       rpc(jwt, "tools/call", {
         name: "submit_worker_start",

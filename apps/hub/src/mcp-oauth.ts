@@ -110,6 +110,23 @@ function configuredOperator(env: Env, cfg = oauth(env)) {
   }
 }
 
+const accessConsole = z
+  .object({
+    sub: z.string().email(),
+    console_tools: projectGrant.shape.console_tools.unwrap().min(1),
+  })
+  .strict();
+
+function accessConsoleTools(env: Env, sub: string): string[] {
+  if (!env.MCP_ACCESS_CONSOLE) return [];
+  try {
+    const grant = accessConsole.parse(JSON.parse(env.MCP_ACCESS_CONSOLE));
+    return grant.sub === sub ? grant.console_tools : [];
+  } catch {
+    return [];
+  }
+}
+
 // Only an authenticated MCP principal may use a configured start grant.
 export function mcpStartGrants(env: Env): ExternalGrant[] {
   const existing = configuredGrants(env.EXTERNAL_START_CLIENTS);
@@ -122,7 +139,11 @@ export function mcpStartGrants(env: Env): ExternalGrant[] {
 }
 
 function accessRights(env: Env, cfg: Config, owner: (typeof cfg.subjects)[number]) {
-  const { sub, ...rights } = owner;
+  const { sub, ...base } = owner;
+  const granted = "mode" in cfg ? accessConsoleTools(env, sub) : [];
+  const rights = granted.length
+    ? { ...base, console_tools: [...new Set([...(base.console_tools ?? []), ...granted])] }
+    : base;
   const operator = configuredOperator(env, cfg);
   const hasCollision = configuredGrants(env.EXTERNAL_START_CLIENTS).some(
     ({ id }) => id === mcpOperatorId,
