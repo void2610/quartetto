@@ -108,6 +108,8 @@ export interface ConsoleLeaseItem {
   last_activity_at: string | null;
   /** タスクの人間向けの成果物の新しい順の先頭 (作業カードに出す)。snapshot の lease だけに付く */
   artifacts?: ConsoleArtifactBrief[];
+  /** 人の返事や承認が無いと進まないときの、Worker の問いかけ。snapshot の lease だけに付く */
+  asking?: { kind: "input" | "approval"; text: string };
   /** タスクの人間向けの成果物の総数。snapshot の lease だけに付く */
   artifact_total?: number;
 }

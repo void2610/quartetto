@@ -267,11 +267,31 @@ export function taskQueries(db: D1Database) {
       )
       .all<LeaseRow>();
     const taskIds = [...new Set(results.flatMap((r) => (r.task_id ? [r.task_id] : [])))];
-    const [items, briefs] = await Promise.all([leasesOut(results), artifactBriefsByTask(taskIds)]);
+    const [items, briefs, held] = await Promise.all([
+      leasesOut(results),
+      artifactBriefsByTask(taskIds),
+      // 人が一時停止させた担当は、問いかけではないので含めない
+      db
+        .prepare(
+          `SELECT lease_id, reason, json_extract(result, '$.approval_waiting') AS approval FROM worker_starts
+           WHERE status = 'held' AND control IS NULL AND reason IS NOT NULL
+             AND json_extract(result, '$.state') = 'needs_input'
+             AND json_extract(result, '$.interrupted') IS NOT 1`,
+        )
+        .all<{ lease_id: string; reason: string; approval: number | null }>(),
+    ]);
+    const asking = new Map(
+      held.results.map((r) => [
+        r.lease_id,
+        { kind: r.approval ? ("approval" as const) : ("input" as const), text: r.reason },
+      ]),
+    );
     return items.map((item) => {
       const all = item.task_id ? (briefs.get(item.task_id) ?? []) : [];
+      const ask = asking.get(item.id);
       return {
         ...item,
+        ...(ask ? { asking: ask } : {}),
         artifacts: all.slice(0, LEASE_CARD_ARTIFACTS),
         artifact_total: all.length,
       };

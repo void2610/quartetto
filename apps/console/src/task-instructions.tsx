@@ -90,6 +90,47 @@ export function useTaskInstructions(
   return { items, dialogs, trigger, history, actions };
 }
 
+/** 一覧から直接、Worker の問いかけに返事を送る */
+export function ReplyButton({
+  leaseId,
+  taskId,
+  name,
+  kind,
+  timing,
+  submit,
+}: {
+  leaseId: string;
+  taskId: string;
+  name: string;
+  kind: string;
+  timing: InstructionTiming;
+  submit: Submit;
+}) {
+  const [target, setTarget] = React.useState<string | null>(null);
+  const [sent, setSent] = React.useState(false);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button type="button" ref={trigger} disabled={sent} onClick={() => setTarget(leaseId)}>
+        {sent ? "返事を送りました" : "返事を送る"}
+      </button>
+      <InstructionDialog
+        leaseId={leaseId}
+        taskId={taskId}
+        name={name}
+        kind={kind}
+        open={target === leaseId}
+        setTarget={setTarget}
+        trigger={trigger}
+        timing={timing}
+        instructions={[]}
+        submit={submit}
+        onAccepted={() => setSent(true)}
+      />
+    </>
+  );
+}
+
 function InstructionDialog({
   leaseId,
   taskId,

@@ -248,6 +248,7 @@ export function RightPanelContent({
   snapshot,
   now,
   onAnswerQuestion,
+  onSubmitInstruction,
   tab,
   onTabChange,
 }: {
@@ -255,6 +256,7 @@ export function RightPanelContent({
   snapshot: ConsoleSnapshot;
   now: Date;
   onAnswerQuestion?: AppProps["onAnswerQuestion"];
+  onSubmitInstruction?: AppProps["onSubmitInstruction"];
   /** タブの状態は AppView が持ち、スワイプでのタブ移動と共有する */
   tab: PanelTab;
   onTabChange: (tab: PanelTab) => void;
@@ -341,7 +343,7 @@ export function RightPanelContent({
       >
         {tab === "waiting" ? (
           <>
-            {vm.questions.length === 0 && vm.waitingTasks.length === 0 ? (
+            {vm.counts.waiting === 0 ? (
               <div className="empty-state">
                 <Inbox size={24} />
                 <span>対応が必要な項目はありません</span>
@@ -352,6 +354,7 @@ export function RightPanelContent({
               now={now}
               vm={vm}
               onAnswerQuestion={onAnswerQuestion}
+              onSubmitInstruction={onSubmitInstruction}
             />
           </>
         ) : tab === "running" ? (

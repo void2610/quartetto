@@ -243,7 +243,12 @@ export interface ConsoleCounts {
   running: number;
 }
 
-/** 帯の数 (CN-19)。判断待ち = open の question_to_human + human 待ちのタスク、稼働中 = active な lease の数 */
+/** 人の返事や承認を待って止まっている担当 */
+export function askingLeases(leases: readonly ConsoleLeaseItem[]): ConsoleLeaseItem[] {
+  return leases.filter((l) => l.status === "active" && l.asking);
+}
+
+/** 帯の数 (CN-19)。要対応 = 返事を待つ担当 + open の question_to_human + human 待ちのタスク、稼働中 = active な lease の数 */
 export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
   const questions = snapshot.agenda.filter(
     (a) => a.status === "open" && a.kind === "question_to_human",
@@ -251,7 +256,7 @@ export function consoleCounts(snapshot: ConsoleSnapshot): ConsoleCounts {
   const waitingTasks = waitingOnHumanTasks(snapshot.tasks).length;
   return {
     // マージ可の PR は作業パネルのレビュー待ちに出すので、要対応には数えない
-    waiting: questions + waitingTasks,
+    waiting: askingLeases(snapshot.leases).length + questions + waitingTasks,
     running: snapshot.leases.filter((l) => l.status === "active").length,
   };
 }

@@ -155,6 +155,31 @@ describe("画面の数と停止中判定 (CN-04)", () => {
     const task = s.tasks[0];
     expect(task && isWaitingOnHuman(task)).toBe(true);
   });
+  it("返事や承認を待つ担当を要対応に数え、返した担当は数えない", () => {
+    const lease = {
+      id: "lse_0123456789abcdef",
+      agent_id: "codex",
+      project_id: "demo",
+      task_id: null,
+      status: "active",
+      external_ref: {},
+      acquired_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      latest_worker_status: null,
+      latest_worker_status_at: null,
+      activity_text: null,
+      last_activity_at: null,
+    };
+    const asking = { kind: "input" as const, text: "どちらにしますか" };
+    const s = snapshot({
+      leases: [
+        lease,
+        { ...lease, id: "lse_1123456789abcdef", asking },
+        { ...lease, id: "lse_2123456789abcdef", asking, status: "released" },
+      ],
+    });
+    expect(consoleCounts(s)).toEqual({ waiting: 1, running: 2 });
+  });
   it("parent_id を持つ human 待ちタスクも、要対応の作業と数に入る", () => {
     const parent = {
       id: "tsk_parent0000000000",

@@ -44,6 +44,7 @@ import {
   projectDisplayName,
   relativeText,
 } from "./view.js";
+import { WorkerQuestion } from "./worker-question.js";
 import "./overview.css";
 
 type Props = {
@@ -374,6 +375,14 @@ export function Overview(props: Props) {
                     <ArrowUpRight size={14} />
                   </button>
                 </OverviewHeading>
+                {vm.asking.slice(0, 3).map((lease) => (
+                  <WorkerQuestion
+                    key={lease.id}
+                    lease={lease}
+                    snapshot={app.snapshot}
+                    onSubmit={app.onSubmitInstruction}
+                  />
+                ))}
                 {vm.questions.slice(0, 2).map((item) => (
                   <Question key={item.id} item={item} onAnswer={app.onAnswerQuestion} />
                 ))}

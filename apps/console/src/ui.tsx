@@ -225,6 +225,7 @@ export function AppView(props: AppProps) {
                 snapshot={snapshot}
                 now={now}
                 onAnswerQuestion={props.onAnswerQuestion}
+                onSubmitInstruction={props.onSubmitInstruction}
                 tab={panelTab}
                 onTabChange={setPanelTab}
               />

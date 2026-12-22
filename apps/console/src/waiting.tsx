@@ -16,6 +16,7 @@ import { ProjectMark } from "./project-mark.js";
 import { Question } from "./task-actions.js";
 import type { ConsoleViewModel } from "./view.js";
 import { projectDisplayName, relativeText } from "./view.js";
+import { WorkerQuestion } from "./worker-question.js";
 
 /** 要対応の節の見出し (判断・作業)。件数は入口・タブの数と同じ選び方で数えたもの */
 function WaitingSectionHead({ label, count }: { label: string; count: number }) {
@@ -116,14 +117,25 @@ export function WaitingSections({
   now,
   vm,
   onAnswerQuestion,
+  onSubmitInstruction,
 }: {
   snapshot: ConsoleSnapshot;
   now: Date;
   vm: ConsoleViewModel;
   onAnswerQuestion?: AppProps["onAnswerQuestion"];
+  onSubmitInstruction?: AppProps["onSubmitInstruction"];
 }) {
   return (
     <>
+      {vm.asking.length > 0 && <WaitingSectionHead label="返事" count={vm.asking.length} />}
+      {vm.asking.map((lease) => (
+        <WorkerQuestion
+          key={lease.id}
+          lease={lease}
+          snapshot={snapshot}
+          onSubmit={onSubmitInstruction}
+        />
+      ))}
       {vm.questions.length > 0 && <WaitingSectionHead label="判断" count={vm.questions.length} />}
       {vm.questions.map((item) => (
         <Question key={item.id} item={item} onAnswer={onAnswerQuestion} />

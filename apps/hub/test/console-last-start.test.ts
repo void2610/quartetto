@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { createConsoleService } from "../src/console-service.js";
 import { startOnMcp } from "./mcp-fixture.js";
 import { queryPlan } from "./read-cost.js";
-import { env, input } from "./runner-fixture.js";
+import { call, env, input, runner } from "./runner-fixture.js";
 
 it("Console には読めるタスク名と、最後の起動依頼の状態を渡す", async () => {
   const goal = "https://github.com/example/quartetto\n\n落ちるテストを直す。\n詳細は後述。";
@@ -55,4 +55,24 @@ it("最後の起動依頼は、タスクごとに索引で1件だけ引く", asy
   );
   expect(plan).not.toMatch(/SCAN (?:s|worker_starts)\b/);
   expect(plan).toContain("worker_starts_history");
+});
+
+it("返事と承認を待つ担当の問いかけを渡し、人が止めた担当や操作中の担当には付けない", async () => {
+  const { key } = await startOnMcp(env, { ...input, request_id: "asking", kind: "codex" });
+  const claimed = (await call(`${runner}${key}/claim?kinds=codex`, {}, "relay")).body.start;
+  const asking = async (result: object, control: string | null = null) => {
+    await env.DB.prepare(
+      "UPDATE worker_starts SET status='held',reason='どちらにしますか',result=?,control=? WHERE request_id=?",
+    )
+      .bind(JSON.stringify(result), control, key)
+      .run();
+    const { leases } = await createConsoleService(env.DB).snapshot();
+    return leases.find((l) => l.id === claimed.lease_id)?.asking;
+  };
+  const state = "needs_input";
+  expect(await asking({ state })).toEqual({ kind: "input", text: "どちらにしますか" });
+  expect(await asking({ state, approval_waiting: true })).toMatchObject({ kind: "approval" });
+  expect(await asking({ state, interrupted: true })).toBeUndefined();
+  expect(await asking({ state: "usage_limited" })).toBeUndefined();
+  expect(await asking({ state }, "cancel")).toBeUndefined();
 });

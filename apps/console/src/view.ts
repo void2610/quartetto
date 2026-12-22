@@ -5,6 +5,7 @@ import {
   type ConsolePrItem,
   type ConsoleSnapshot,
   type ConsoleTaskItem,
+  askingLeases,
   consoleCounts,
   filterConsoleEvents,
   routeHash,
@@ -69,6 +70,8 @@ export interface ConsoleViewModel {
   /** FIX-59: 今回の束で決めたもの (resolved_at 順)。番号と区切りの「決めた」側に使う */
   decidedQuestions: ConsoleSnapshot["agenda"];
   waitingTasks: ConsoleTaskItem[];
+  /** 返事や承認を待って止まっている担当 */
+  asking: ConsoleSnapshot["leases"];
   tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
   events: ConsoleSnapshot["events"];
   sidebarProjects: SidebarProject[];
@@ -156,6 +159,7 @@ export function buildViewModel(snapshot: ConsoleSnapshot, _now?: Date): ConsoleV
     questions,
     decidedQuestions,
     waitingTasks,
+    asking: askingLeases(snapshot.leases),
     tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
     events: filterConsoleEvents(snapshot.events),
     sidebarProjects,
