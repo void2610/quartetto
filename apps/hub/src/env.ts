@@ -16,6 +16,8 @@ export interface Env {
   MCP_EVENTS_OAUTH?: string;
   /** Optional MCP-only operation grant for one existing Access identity. */
   MCP_ACCESS_OPERATOR?: string;
+  /** 既存の Access 利用者 1 人に Console の操作だけを足す設定 */
+  MCP_ACCESS_CONSOLE?: string;
   /** Separate Access app for project-scoped task status and artifact-kind reads only. */
   MCP_READ_OAUTH?: string;
   MCP_EVENTS_ENCRYPTION_KEY?: string;
