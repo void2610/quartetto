@@ -18,6 +18,7 @@ describe("依頼文から作るタスクの名前", () => {
     ],
     ["順番待ちの動作確認 (1/2)。リポジトリには何も変更を加えない。", "順番待ちの動作確認 (1/2)"],
     ["Fix the flaky test. Do not push.", "Fix the flaky test."],
+    ["大事なこと: 応答は1回だけ返してください。\n落ちた2件を比べる", "落ちた2件を比べる"],
   ])("%s", (goal, title) => {
     expect(taskTitleOf(goal)).toBe(title);
   });
