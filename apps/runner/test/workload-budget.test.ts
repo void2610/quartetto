@@ -8,6 +8,7 @@ import { state } from "../src/state.js";
 import {
   type HostScan,
   hostScanScript,
+  localFullWorkloads,
   parseHostScan,
   parseProcesses,
   refusalMessage,
@@ -78,12 +79,12 @@ describe("Unity のプロセスの読み取り", () => {
 
 describe("Unity の同時に動かせる数", () => {
   it.each([
-    [16 * 1024, 2],
-    [32 * 1024, 6],
-    [8 * 1024, 1],
-    [null, 2],
+    [16 * 1024, 5],
+    [32 * 1024, 12],
+    [8 * 1024, 2],
+    [null, 5],
   ])("メモリ %s MB → 枠 %s", (mem, want) => {
-    expect(slotsFor(mem, 4096)).toBe(want);
+    expect(slotsFor(mem, unity.estimateMb)).toBe(want);
   });
 });
 
@@ -91,7 +92,7 @@ describe("Worker を始める前の枠の確認", () => {
   const second = ps(110, 2 * GB, "-projectPath /Users/user/Documents/GitHub/other");
 
   it("枠がいっぱいなら、数とプロジェクトを添えて断る", () => {
-    const scan = parseHostScan(scanOut({ unity: true, lines: [CI, WORKER, second] }));
+    const scan = parseHostScan(scanOut({ memGb: 8, unity: true, lines: [CI, WORKER, second] }));
     const refusal = budgetRefusal("mac-a", scan);
     expect(refusal).toContain("mac-a で Unity が 2 個動いていて、枠 (2) がいっぱい");
     expect(refusal).toContain("color-journal");
@@ -125,17 +126,28 @@ describe("異なる重い作業が同じ Mac のメモリを使う", () => {
     expect(scan.procs.map((p) => p.projectPath)).toEqual(["/src/My Game", "/src/Demo"]);
   });
   it("登録していない作業も必要量を指定でき、普通のタスクは妨げない", () => {
-    const scan = parseHostScan(scanOut({ lines: [CI] }));
-    expect(budgetRefusal("host", scan, { memory_mb: 6144 })).toBeNull();
-    expect(budgetRefusal("host", scan, { memory_mb: 6145 })).toBeTruthy();
+    const scan = parseHostScan(scanOut({ memGb: 8, lines: [CI] }));
+    expect(budgetRefusal("host", scan, { memory_mb: 3072 })).toBeNull();
+    expect(budgetRefusal("host", scan, { memory_mb: 3073 })).toBeTruthy();
     expect(budgetRefusal("host", scan, { workload: "unreal" })).toBeTruthy();
     expect(budgetRefusal("host", scan)).toBeNull();
   });
   it("検出した Unreal、指定したビルドにも稼働中の実測を反映する", () => {
     const scan = parseHostScan(
-      `QT_UNREAL_PROJECT=1\n${scanOut({ lines: [ps(101, 7 * GB, "-batchMode")] })}`,
+      `QT_UNREAL_PROJECT=1\n${scanOut({ lines: [ps(101, 11 * GB, "-batchMode")] })}`,
     );
     expect(budgetRefusal("host", scan)).toContain("Unreal Editor");
     expect(budgetRefusal("host", scan, { workload: "xcodebuild" })).toContain("Xcode");
   });
+});
+
+it("自分の台でいま始められない重い作業を返し、調べられなければ空きがあるとみなす", async () => {
+  const scan = (lines: string[], memGb = 16, exitCode = 0) =>
+    localFullWorkloads({
+      processRun: async () => ({ exitCode, stdout: scanOut({ memGb, lines }), stderr: "" }),
+    } as unknown as Caps);
+  const other = ps(110, 2 * GB, "-projectPath /Users/user/Documents/GitHub/other");
+  expect(await scan([])).toEqual([]);
+  expect(await scan([CI, WORKER, other], 8)).toEqual(["unity", "unreal", "xcodebuild"]);
+  expect(await scan([CI, other], 8, 1)).toEqual([]);
 });

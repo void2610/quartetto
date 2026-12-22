@@ -13,7 +13,7 @@ it("判定の定義をすべてホストの画面に載せる", () => {
 });
 
 it("このタスクが拒否された当時の値を表示し、他のタスクや壊れた記録を混ぜない", () => {
-  const result = assessWorkload({ memory_mb: 12288 }, { detected: null, memMb: 16384, procs: [] });
+  const result = assessWorkload({ memory_mb: 15360 }, { detected: null, memMb: 16384, procs: [] });
   const lease = {
     id: "l",
     task_id: "t",
@@ -33,5 +33,5 @@ it("このタスクが拒否された当時の値を表示し、他のタスク�
   );
   expect(container.querySelectorAll(".memory-result")).toHaveLength(1);
   expect(container.textContent).toContain("予算不足で見送り");
-  expect(container.textContent).toContain("今回 12 GiB");
+  expect(container.textContent).toContain("今回 15 GiB");
 });

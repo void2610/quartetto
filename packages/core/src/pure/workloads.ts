@@ -14,7 +14,7 @@ export const WORKLOADS: readonly Workload[] = [
     allowFirst: true,
     refusalCode: "unity_slots_full",
     label: "Unity",
-    estimateMb: 4096,
+    estimateMb: 2560,
     alertMb: 8192,
     binary: "Unity.app/Contents/MacOS/Unity",
     projectMarker: "ProjectSettings/ProjectVersion.txt",
@@ -48,7 +48,7 @@ export interface Demand {
   estimateMb: number;
 }
 
-export const RESERVED_MB = 6144;
+export const RESERVED_MB = 2048;
 export const FALLBACK_MEMORY_MB = 16384;
 export const CHECK_EVERY_MS = 5 * 60_000;
 
@@ -121,5 +121,17 @@ export function assessWorkload(data: unknown, scan: WorkloadScan | null): Worklo
   if (!estimateMb) return { ...result, outcome: "unmatched" };
   if (used + estimateMb <= budgetMb) return { ...result, outcome: "allow" };
   if (!running.length && rule?.allowFirst && !override) return { ...result, outcome: "first" };
-  return { ...result, outcome: "block", code: rule?.refusalCode ?? "workload_memory_full" };
+  return { ...result, outcome: "block", code: workloadFullReason(rule?.id ?? "") };
+}
+
+/** 空きが無いときの理由の名前 */
+export function workloadFullReason(id: string): string {
+  return WORKLOADS.find((w) => w.id === id)?.refusalCode ?? "workload_memory_full";
+}
+
+/** この台でいま始められない重い作業の id */
+export function fullWorkloads(scan: WorkloadScan | null): string[] {
+  return WORKLOADS.filter(
+    ({ id }) => assessWorkload({ workload: id }, scan).outcome === "block",
+  ).map(({ id }) => id);
 }

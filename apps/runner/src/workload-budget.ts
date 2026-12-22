@@ -7,6 +7,7 @@ import {
   type Workload,
   type WorkloadDecision,
   assessWorkload,
+  fullWorkloads,
   hasWorkloadOverride,
   usedMb,
 } from "@quartetto/core/pure/workloads";
@@ -170,6 +171,16 @@ export function refusalMessage(
       ? `${demand.label} が ${running.length} 個動いていて、枠 (${slots}) がいっぱいです`
       : `${demand.label} に必要な ${gb(demand.estimateMb)} を確保できません (予算 ${gb(Math.max(0, available))}、使用見込み ${gb(used)})`;
   return `${host} で ${reason} (${list})。ほかの重い作業が終わってから始めること`;
+}
+
+/** この台でいま始められない重い作業。調べられなければ空きがあるとみなす */
+export async function localFullWorkloads(caps: Pick<Caps, "processRun">): Promise<string[]> {
+  try {
+    const out = await caps.processRun(["/bin/sh", "-c", hostScanScript()]);
+    return out.exitCode === 0 ? fullWorkloads(parseHostScan(out.stdout)) : [];
+  } catch {
+    return [];
+  }
 }
 
 async function readScan(caps: Caps, lease: LeaseWithContext, host: unknown) {

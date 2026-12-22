@@ -426,7 +426,7 @@ const reuseRun = {
 const startStatusTool = {
   name: "get_worker_start",
   description:
-    "Track the original submission. For pending or queued, check again without resubmitting. wait_reason is the latest placement check; muse_profile_queue waits for an earlier Muse send on the same browser profile and queue_ahead counts requests ahead. host_confirmed verifies a requested work host. For Muse, delivery_status=unknown means do not resubmit. not_sent confirms no dispatch.",
+    "Track the original submission. For pending or queued, check again without resubmitting. wait_reason is the latest placement check; muse_profile_queue waits for an earlier Muse send on the same browser profile and queue_ahead counts requests ahead; unity_slots_full and workload_memory_full wait for heavy work on the host to finish and then start by themselves. host_confirmed verifies a requested work host. For Muse, delivery_status=unknown means do not resubmit. not_sent confirms no dispatch.",
   inputSchema: {
     type: "object",
     properties: { ...projectSchema.properties, request_id: { type: "string" } },

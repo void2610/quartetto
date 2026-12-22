@@ -6,16 +6,16 @@ if (!unity) throw new Error("Unity の定義がありません");
 const scan = {
   detected: unity,
   memMb: 16384,
-  procs: [{ workload: unity, worker: false, rssMb: 6144, footprintMb: null }],
+  procs: [{ workload: unity, worker: false, rssMb: 11776, footprintMb: null }],
 };
 
 it("依頼文にかかわらずフォルダから判定し、予算と同額なら許可する", () => {
   expect(assessWorkload({ goal: "README の編集" }, scan)).toMatchObject({
     outcome: "allow",
     matchedBy: "ProjectSettings/ProjectVersion.txt",
-    budgetMb: 10240,
-    usedMb: 6144,
-    estimateMb: 4096,
+    budgetMb: 14336,
+    usedMb: 11776,
+    estimateMb: 2560,
   });
 });
 it("タスクの作業指定とメモリ指定を順に優先する", () => {
@@ -31,7 +31,7 @@ it("タスクの作業指定とメモリ指定を順に優先する", () => {
   });
 });
 it("初回の特例、計測失敗、対象外を区別する", () => {
-  const small = { ...scan, memMb: 8192, procs: [] };
+  const small = { ...scan, memMb: 4096, procs: [] };
   expect(assessWorkload({}, small).outcome).toBe("first");
   expect(assessWorkload({ memory_mb: 4096 }, small).outcome).toBe("block");
   expect(assessWorkload({}, null).outcome).toBe("unavailable");

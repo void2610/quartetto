@@ -4,6 +4,8 @@ import type { ConsoleSnapshot, ConsoleTaskItem } from "./console-types.js";
 
 const waits: Record<string, string> = {
   muse_profile_queue: "前の Muse への送信が終わるのを待っています",
+  unity_slots_full: "マシンで動いている Unity が終わるのを待っています",
+  workload_memory_full: "マシンのメモリが空くのを待っています",
   project_busy: "同じプロジェクトの作業が終わるのを待っています",
   capacity_exceeded: "同時に動かせる数の空きを待っています",
   pool_paused: "利用枠を一時停止しています",

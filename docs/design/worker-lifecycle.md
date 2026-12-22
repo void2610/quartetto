@@ -23,7 +23,7 @@
 
 | 名前 | 役割 |
 | --- | --- |
-| `workload-budget` | Mac で重い処理を始める前に端末の余裕を調べる |
+| `workload-budget` | Mac で重い処理を始める前に端末の余裕を調べる。余裕の無い間は、Runner が依頼を引き受けずに並ばせておく。引き受けた直後に埋まったときだけ断る |
 | `served-folder` | ほかのセッションが使っているフォルダを避ける |
 | `leftover-work` | 前回中断した作業の変更を確認する |
 | `worker-plugin` | Claude Code の Worker 用プラグインを準備する |

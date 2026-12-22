@@ -9,6 +9,7 @@ import {
   runnerProfile,
   validRunnerTarget,
 } from "@quartetto/core/pure/worker-target";
+import { workloadFullReason } from "@quartetto/core/pure/workloads";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -638,6 +639,8 @@ async function museQueueAhead(db: D1Database, key: string) {
 }
 
 const waitReasons = new Set([
+  "unity_slots_full",
+  "workload_memory_full",
   "muse_profile_queue",
   "pool_paused",
   "capacity_exceeded",
@@ -749,12 +752,16 @@ export async function ownedExternalRun(
   return view(row);
 }
 
+const fullQuery = (value: string | undefined) => value?.split(",").filter(Boolean) ?? [];
+
 async function claim(
   env: Env,
   host: string,
   key: string,
   kinds: readonly string[],
   assigned: boolean,
+  /** その台に、いま始める空きの無い重い作業 */
+  full: readonly string[],
   missingOk = false,
 ) {
   const db = env.DB;
@@ -886,6 +893,9 @@ async function claim(
     if (all.some((c) => c.available)) return null;
     return wait(all[0]?.reason ?? `no_${kind}_candidate`);
   }
+  // 引き受けてから断ると依頼元が出し直すことになるので、並ばせたまま次の問い合わせで空きを見る
+  const noRoom = full.find((id) => requires.includes(`tool:${id}`));
+  if (noRoom) return wait(workloadFullReason(noRoom));
   if (kind === "muse" && (await museSubmitting(db, candidate.agent_id, key)))
     return wait("muse_profile_queue");
   const leaseId = generateId("lease");
@@ -1334,8 +1344,9 @@ export function startRoutes() {
       const host = c.req.param("host");
       const kinds = supported(c.req.query("kinds"));
       const assigned = c.req.query("assigned") === "all" && c.req.query("kinds") !== undefined;
+      const full = fullQuery(c.req.query("full"));
       for (const [index, key] of [...new Set(keys)].entries()) {
-        const start = await claim(c.env, host, key, kinds, assigned, true);
+        const start = await claim(c.env, host, key, kinds, assigned, full, true);
         // The runner records each grant before asking for the next one.
         if (start) return c.json({ start, examined: index + 1 });
       }
@@ -1360,6 +1371,7 @@ export function startRoutes() {
         c.req.param("key"),
         supported(c.req.query("kinds")),
         c.req.query("assigned") === "all" && c.req.query("kinds") !== undefined,
+        fullQuery(c.req.query("full")),
       ),
     }),
   );

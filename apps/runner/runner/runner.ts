@@ -21,6 +21,7 @@ import {
   recordWorkerOutputs,
 } from "../src/worker-runtime.js";
 import { startLeasedWorker } from "../src/worker-start.js";
+import { localFullWorkloads } from "../src/workload-budget.js";
 import { closeStopsWorker, instructionHolds } from "./control.js";
 import { observeOwnedThread, requestThreadCancel } from "./muse-cancel.js";
 import { openOutbox } from "./outbox.js";
@@ -645,6 +646,8 @@ async function runPass(
   let examinedThrough = 0;
   let batchOutcomeUnknown = false;
   let claimGranted = false;
+  const full = queued.length > 0 ? (await localFullWorkloads(caps)).join(",") : "";
+  const claimQuery = `kinds=${encodeURIComponent(kinds)}&assigned=all${full ? `&full=${full}` : ""}`;
   async function claim(key: string) {
     try {
       if (claim_batch === true) {
@@ -654,7 +657,7 @@ async function runPass(
         const { start: row, examined } = (await hubPost(
           caps.fetch,
           hubUrl,
-          `${path}/claim-batch?kinds=${encodeURIComponent(kinds)}&assigned=all`,
+          `${path}/claim-batch?${claimQuery}`,
           { keys },
         )) as { start: Start | null; examined: number };
         if (
@@ -675,7 +678,7 @@ async function runPass(
       const { start: row } = (await hubPost(
         caps.fetch,
         hubUrl,
-        `${path}/${key}/claim?kinds=${encodeURIComponent(kinds)}&assigned=all`,
+        `${path}/${key}/claim?${claimQuery}`,
         {},
       )) as {
         start: Start | null;

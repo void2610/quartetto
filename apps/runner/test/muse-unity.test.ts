@@ -78,7 +78,7 @@ it("別の台でブラウザを操作しても Unity のメモリは作業先の
           "QT_MEM=17179869184",
           "QT_UNITY_PROJECT=1",
           "QT_PS",
-          ...[1, 2, 3, 4].map(
+          ...[1, 2, 3, 4, 5].map(
             (pid) =>
               `${pid} 2345678 /Applications/Unity.app/Contents/MacOS/Unity -projectPath /tmp/p${pid} -launchedByUloop`,
           ),
