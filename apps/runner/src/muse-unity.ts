@@ -1,15 +1,19 @@
-// Muse は 実行ホストの本クローンで uloop から Unity を開くが、Muse の lease には作業フォルダが無く companion-processes の段が当たらない
+// Muse は作業先の Mac に ssh で入り、本クローンで uloop から Unity を開く。
+// その場所は Hub に登録した作業フォルダと同じとは限らないので、パスではなくリポジトリで見分ける
+import { githubRepository } from "@quartetto/core/pure/operations";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { sshHost as museHost } from "./adapters/muse.js";
-import { browserWorkHost, workDirShell } from "./adapters/workspace.js";
+import { browserWorkHost } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import {
   COMPANION_SCAN_SCRIPT,
   UNITY_EDITOR_KIND,
-  closeCompanionProcesses,
-  companionPids,
+  companionCloseScript,
+  parseCompanionPs,
+  uloopUnities,
+  withDescendants,
 } from "./companion-processes.js";
-import { runShellOnHost } from "./host-shell.js";
+import { runShellOnHost, shellQuote } from "./host-shell.js";
 import { hubGet } from "./hub-client.js";
 import type { StepEnv } from "./lifecycle.js";
 import { HUMAN_ACTIVE_SEC, HUMAN_USE_SCAN_LINES, parseHostScan } from "./workload-budget.js";
@@ -33,7 +37,19 @@ export function unityInUse(scanOut: string): number[] {
     : [];
 }
 
-/** 閉じたことを1行で返す。閉じなかった理由も返し、何も無ければ null */
+/** ssh 越しに開かれた Unity だけについて、開いているフォルダのリポジトリを出す。台の上の人やセッションが開いたものは出ない */
+export function remoteUnityScript(unities: readonly { pid: number; project: string }[]): string {
+  return [
+    "PATH=$PATH:/bin:/usr/bin",
+    ...unities.map(
+      ({ pid, project }) =>
+        `ps eww -o command= -p ${pid} | grep -q ' SSH_CONNECTION=' && echo "${pid} $(git -C ${shellQuote(project)} remote get-url origin 2>/dev/null)"`,
+    ),
+    "true",
+  ].join("\n");
+}
+
+/** この作業で開いた Unity を閉じる。閉じたことか閉じなかった理由を1行で返し、何も無ければ null */
 export async function closeMuseUnity(
   caps: Caps,
   lease: LeaseWithContext,
@@ -41,16 +57,11 @@ export async function closeMuseUnity(
 ): Promise<string | null> {
   const assigned = browserWorkHost(lease);
   const ref = lease.lease.external_ref;
-  if (ref?.runner_request_id && (!assigned || !ref.task_url)) return null;
+  const repo = lease.project.repo?.toLowerCase();
+  if (!repo || (ref?.runner_request_id && (!assigned || !ref.task_url))) return null;
   const before = ref?.unity_open_before;
   if (ref?.runner_request_id && !Array.isArray(before))
     return "始める前に開いていた Unity の記録が無いので、Unity を閉じない";
-  let dir: string;
-  try {
-    dir = workDirShell(lease);
-  } catch {
-    return null;
-  }
   // ほかの lease を確かめられないまま閉じると、動いている Worker の Unity を落としうる
   if (!env.hubUrl) return "Hub の URL が無く、ほかの lease を確かめられないので閉じない";
   const leases = await hubGet(caps.fetch, env.hubUrl, "/v1/leases", { status: "active" });
@@ -66,22 +77,23 @@ export async function closeMuseUnity(
   };
   // Unity.app を探す走査は作業先が Mac のときだけ行う。
   if ((await run("uname -s")).trim() !== "Darwin") return null;
-  const opened = (before as number[] | undefined) ?? [];
+  const procs = parseCompanionPs(await run(COMPANION_SCAN_SCRIPT));
+  const opened = uloopUnities(procs).filter(
+    (u) => u.project && !((before as number[] | undefined) ?? []).includes(u.pid),
+  );
+  if (opened.length === 0) return null;
+  const mine = (await run(remoteUnityScript(opened)))
+    .split("\n")
+    .map((line) => line.split(" "))
+    .filter(([, remote]) => githubRepository(remote ?? "") === repo)
+    .map(([pid]) => Number(pid));
+  if (mine.length === 0) return null;
   const inUse = unityInUse(await run(HUMAN_USE_SCAN_LINES.join("\n")));
-  const workdir = dir.replace(/^\$HOME/, (await run("printenv HOME")).trim());
-  const closed = await closeCompanionProcesses(
-    run,
-    workdir,
-    [UNITY_EDITOR_KIND],
-    [...opened, ...inUse],
-  );
-  const pids = closed[0]?.pids ?? [];
-  if (pids.length > 0) return `閉じた: ${host} の Unity (pid ${pids.join(", ")})`;
-  const left = companionPids(
-    await run(COMPANION_SCAN_SCRIPT),
-    workdir,
-    [UNITY_EDITOR_KIND],
-    opened,
-  );
-  return left.length > 0 ? `${host} で人間が操作しているので Unity を閉じない` : null;
+  const roots = mine.filter((pid) => !inUse.includes(pid));
+  if (roots.length === 0) return `${host} で人間が操作しているので Unity を閉じない`;
+  const { graceSeconds } = UNITY_EDITOR_KIND;
+  await run(companionCloseScript(withDescendants(procs, roots), graceSeconds), {
+    timeoutMs: (graceSeconds + 30) * 1000,
+  });
+  return `閉じた: ${host} の Unity (pid ${roots.join(", ")})`;
 }

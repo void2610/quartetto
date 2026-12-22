@@ -55,18 +55,26 @@ export function withDescendants(
 const UNITY_BIN_RE = /Unity\.app\/Contents\/MacOS\/Unity(?:\s|$)/;
 const PROJECT_PATH_RE = /-projectPath\s+(.+?)(?=\s+-[A-Za-z]|$)/;
 
-/** workdir を -projectPath に持ち -launchedByUloop で開いた Unity のエディターの pid (子は含まない) */
-export function uloopUnityRoots(procs: readonly CompanionProc[], workdir: string): number[] {
-  const target = trimSlash(workdir);
+/** -launchedByUloop で開いた Unity のエディター (子は含まない) と、開いているプロジェクト */
+export function uloopUnities(procs: readonly CompanionProc[]): { pid: number; project: string }[] {
   return procs
     .filter(
       (p) =>
         UNITY_BIN_RE.test(p.command) &&
         !/\s-adb2(\s|$)/.test(p.command) &&
-        /\s-launchedByUloop(\s|$)/.test(p.command) &&
-        trimSlash(PROJECT_PATH_RE.exec(p.command)?.[1] ?? "") === target,
+        /\s-launchedByUloop(\s|$)/.test(p.command),
     )
-    .map((p) => p.pid);
+    .map((p) => ({
+      pid: p.pid,
+      project: trimSlash(PROJECT_PATH_RE.exec(p.command)?.[1] ?? ""),
+    }));
+}
+
+/** workdir を開いている uloop の Unity の pid */
+export function uloopUnityRoots(procs: readonly CompanionProc[], workdir: string): number[] {
+  return uloopUnities(procs)
+    .filter((u) => u.project === trimSlash(workdir))
+    .map((u) => u.pid);
 }
 
 export const UNITY_EDITOR_KIND: CompanionKindDef = {
@@ -119,13 +127,11 @@ export function companionPids(
   ps: string,
   workdir: string,
   kinds: readonly CompanionKindDef[] = COMPANION_KINDS,
-  keep: readonly number[] = [],
 ): CompanionPids[] {
   const procs = parseCompanionPs(ps);
   const out: CompanionPids[] = [];
   for (const def of kinds) {
-    const roots = def.roots(procs, workdir).filter((pid) => !keep.includes(pid));
-    const pids = withDescendants(procs, roots);
+    const pids = withDescendants(procs, def.roots(procs, workdir));
     if (pids.length > 0) out.push({ kind: def.kind, graceSeconds: def.graceSeconds, pids });
   }
   return out;
@@ -157,10 +163,8 @@ export async function closeCompanionProcesses(
   run: (script: string, init?: { timeoutMs?: number }) => Promise<string>,
   workdir: string,
   kinds: readonly CompanionKindDef[] = COMPANION_KINDS,
-  /** 閉じずに残す根の pid */
-  keep: readonly number[] = [],
 ): Promise<ClosedCompanions[]> {
-  const found = companionPids(await run(COMPANION_SCAN_SCRIPT), workdir, kinds, keep);
+  const found = companionPids(await run(COMPANION_SCAN_SCRIPT), workdir, kinds);
   const closed: ClosedCompanions[] = [];
   for (const group of found) {
     await run(companionCloseScript(group.pids, group.graceSeconds), {
