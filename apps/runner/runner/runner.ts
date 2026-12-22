@@ -58,6 +58,8 @@ export function createRunner(caps: Caps, hubUrl: string, host: string, restartRu
   const warnSlowPoll = createPollTiming();
   const cancelAttempts = new Map<string, boolean>();
   const contendedStops = new Map<string, number>();
+  /** 停止を試みて、停止ボタンが無かった lease */
+  const absentStops = new Set<string>();
   const queue: { cursor?: string } = {};
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
     if (signal?.aborted) return;
@@ -74,6 +76,7 @@ export function createRunner(caps: Caps, hubUrl: string, host: string, restartRu
         timing,
         cancelAttempts,
         contendedStops,
+        absentStops,
         queue,
         { restarts, startedAt },
         signal,
@@ -95,6 +98,7 @@ async function runPass(
   timing: { museReads: number; museStatus: number },
   cancelAttempts: Map<string, boolean>,
   contendedStops: Map<string, number>,
+  absentStops: Set<string>,
   queue: { cursor?: string },
   restart: { restarts: ReturnType<typeof createRestarts>; startedAt: string },
   signal?: AbortSignal,
@@ -335,7 +339,7 @@ async function runPass(
         ref.cancel_requested = true;
         if (adapter.kind === "muse" && outcome.clickAcknowledged)
           ref.cancel_click_acknowledged = true;
-      }
+      } else absentStops.add(row.lease_id);
       if (shortProfileLock && !outcome.requested) return;
       await report(row, "held", { external_ref: ref, reason: outcome.reason });
     }
@@ -425,7 +429,10 @@ async function runPass(
     const turnEnded = status.state === "needs_input" && status.turn_ended === true;
     if (thread && cancelled && status.state !== "finished" && !turnEnded) {
       const explicitMuse = row.control === "cancel" && adapter.kind === "muse";
-      const observedStop = thread.control.stopped(status, ref.cancel_click_acknowledged === true);
+      const observedStop = thread.control.stopped(
+        status,
+        ref.cancel_click_acknowledged === true || absentStops.has(row.lease_id),
+      );
       // Absence of a Stop button is not proof that Muse is idle. Its exact,
       // matched thread must also have a readable, positively idle panel.
       const linkedMuseStop =
@@ -612,6 +619,7 @@ async function runPass(
     const active = new Set(owned.map((row) => row.lease_id));
     for (const id of cancelAttempts.keys()) if (!active.has(id)) cancelAttempts.delete(id);
     for (const id of contendedStops.keys()) if (!active.has(id)) contendedStops.delete(id);
+    for (const id of absentStops) if (!active.has(id)) absentStops.delete(id);
   }
   async function observe(row: Start) {
     try {

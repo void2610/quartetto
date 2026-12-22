@@ -427,13 +427,13 @@ export function museThreadControl(caps: Caps): ThreadControl | null {
     lookup: async (lease, reconnect) =>
       (await runQtMuse(caps, lease, reconnect ? ["lookup", "--refresh"] : ["lookup"])).task_url,
     // Stop 非表示でも、このスレッドの未完了項目が残ることがある。欠落は 0 件と見なさない。
-    // 返事を書く前に止めた会話には項目が1つも出ないので、押した記録がある場合に限り、件数が無くても止まったとみなす。
-    stopped: (status, clicked) =>
+    // 返事を書く前に止めた会話には項目が1つも出ないので、停止を試みた後に限り、件数が無くても止まったとみなす。
+    stopped: (status, attempted) =>
       status.state === "working" &&
       status.stop_visible === false &&
       status.busy === false &&
       (status.thread_open_items === 0 ||
-        (clicked &&
+        (attempted &&
           status.reply_pending === true &&
           status.thread_open_items === null &&
           Boolean(status.panel_status) &&

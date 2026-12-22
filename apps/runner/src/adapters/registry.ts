@@ -29,8 +29,8 @@ import type { UsageReader } from "./usage-common.js";
 export interface ThreadControl {
   host: string;
   lookup(lease: LeaseWithContext, reconnect?: boolean): Promise<unknown>;
-  /** clicked は停止を押した記録があるか */
-  stopped(status: ExecStatus, clicked: boolean): boolean;
+  /** attempted は、停止を押したか、押そうとして停止ボタンが無かった記録があるか */
+  stopped(status: ExecStatus, attempted: boolean): boolean;
 }
 type Factory = (caps: Caps) => AgentAdapter | null;
 type AdapterStep = Omit<LifecycleStep, "appliesTo">;

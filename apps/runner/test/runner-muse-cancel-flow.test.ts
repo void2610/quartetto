@@ -78,6 +78,15 @@ it.each([
     true,
   ],
   [
+    "返事を書く前に自分で止まっていて、停止ボタンが無い",
+    "cancel",
+    "owned",
+    ["status", "cancel", "status", "archive"],
+    { state: "needs_input", stop_visible: false, busy: false, panel_status: "リンク済み" },
+    false,
+    false,
+  ],
+  [
     "返事を書く前に止まり、項目の件数が出ない",
     "cancel",
     "owned",
@@ -228,6 +237,10 @@ it.each([
       return;
     }
     expect(reports).toHaveLength(2);
+    if (expected.at(-1) === "archive") {
+      expect(reports.map((report) => report.status)).toEqual(["held", "failed"]);
+      return;
+    }
     expect(reports.every((report) => report.status === "held")).toBe(true);
     if (observed?.state === "missing_launch_receipt") {
       expect(reports.every((report) => String(report.reason).includes("起動記録"))).toBe(true);
