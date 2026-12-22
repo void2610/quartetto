@@ -206,7 +206,13 @@ function timelineRow(
   };
 }
 
-/** 経過の時系列 (2枚目と3枚目で共通)。artifacts を渡すと finished の行に commit 行を添える */
+function runLabel(type: string, n: number): string {
+  if (type === "worker.activity") return `作業の記録 ${n} 件`;
+  if (type === "artifact") return `成果物の登録 ${n} 件`;
+  return `状態が ${n} 回変わりました`;
+}
+
+/** 経過の時系列。artifacts を渡すと finished の行に commit 行を添える */
 export function TimelineList({
   events,
   leases,
@@ -224,7 +230,7 @@ export function TimelineList({
     const p = ev.payload as { status?: unknown; state?: unknown };
     return ev.type === "worker.status" && (p.status === "finished" || p.state === "finished");
   });
-  // FIX-61 (17): 状態の行き来は1行にまとめ、開くと中身が見える
+  // 続けて並ぶ同じ種類の記録は1行にまとめ、開くと中身が見える
   const [openRuns, setOpenRuns] = React.useState<ReadonlySet<number>>(new Set());
   const groups = groupTimelineEvents(events);
   let cursor = 0;
@@ -313,7 +319,7 @@ export function TimelineList({
                     })
                   }
                 >
-                  状態が {runEvents.length} 回変わりました
+                  {runLabel(first.type, runEvents.length)}
                   {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                 </button>
                 <span className="tl-time">
@@ -325,7 +331,7 @@ export function TimelineList({
                     const row = timelineRow(ev, leases, snapshot, withinTask);
                     return (
                       <div className="tl-subrow" key={ev.seq}>
-                        <span>{row.typeChip ?? row.title}</span>
+                        <span>{row.desc ?? row.typeChip ?? row.title}</span>
                         <span className="tl-time">{formatHm(ev.created_at)}</span>
                       </div>
                     );

@@ -32,7 +32,7 @@ export interface AppProps {
   onSearchOpenChange?: (open: boolean) => void;
   /** タスクの検索 (Hub の searchTasks)。無ければ snapshot から探す */
   onSearchTasks?: (q: string) => Promise<ConsoleTaskItem[]>;
-  /** 終わったタスクを Hub から引く (プロジェクト画面を開いたとき)。無ければ snapshot から出す */
+  /** 終わったタスクを Hub から引く (一覧を開いたとき)。ALL_PROJECTS を渡すとすべて。無ければ snapshot から出す */
   onLoadFinishedTasks?: (
     projectId: string | null,
     offset: number,
@@ -46,7 +46,5 @@ export interface AppProps {
   /** 終わったタスクの最初のページ (テストや事前に引いた場合に渡す) */
   finishedTasks?: ConsoleFinishedTasksPage;
   sidebarOpen?: boolean;
-  panelOpen?: boolean;
   onSidebarOpenChange?: (open: boolean) => void;
-  onPanelOpenChange?: (open: boolean) => void;
 }

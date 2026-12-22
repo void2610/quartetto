@@ -62,7 +62,7 @@ try {
     const response = await snap;
     assert.equal(response.status(), 200);
     const data = await response.json();
-    await page.locator("[data-overview]").waitFor();
+    await page.locator('[data-page="home"]').waitFor();
     const capture = async (suffix) => {
       const name = `${prefix}-${suffix}`;
       if (only && !only.includes(name)) return;
@@ -70,7 +70,7 @@ try {
       await page.screenshot({ path: join(out, `${name}.png`), animations: "disabled" });
       const overflow = await page.evaluate(() =>
         Array.from(
-          document.querySelectorAll("html,.overview,.ov-card,.page-wrap,.panel-sheet,.mem-screen"),
+          document.querySelectorAll("html,.overview,.ov-card,.page-wrap,.res-pool,.tab-bar"),
         )
           .filter((el) => el.scrollWidth > el.clientWidth + 1)
           .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
@@ -79,16 +79,12 @@ try {
       assert.deepEqual(overflow, [], name);
       console.log(`OK ${name}`);
     };
-    await capture("overview");
-    if (!only || only.includes(`${prefix}-panel`)) {
-      await page.locator("[data-panel-toggle]:visible").first().click();
-      await page.locator(".panel-sheet").waitFor();
-      await capture("panel");
-      await page.keyboard.press("Escape");
-      await page.locator(".panel-sheet").waitFor({ state: "hidden" });
-    }
+    await capture("home");
     const routes = [
-      ["resources", "resources", ".res-inner"],
+      ["tasks", "tasks", '[data-page="tasks"]'],
+      ["finished", "tasks?finished", ".ov-item"],
+      ["reviews", "reviews", '[data-page="reviews"]'],
+      ["resources", "resources", '[data-page="resources"]'],
       ["artifacts", "artifacts", "[data-artifacts-view]", "artifacts"],
     ];
     for (const [kind, collection, path] of [
@@ -102,7 +98,7 @@ try {
         routes.push([
           kind,
           `${path}/${encodeURIComponent(id)}`,
-          "main .page-wrap:not([aria-busy=true])",
+          "main :is(.page-wrap:not([aria-busy=true]),[data-page])",
         ]);
     }
     for (const [name, route, selector, api] of routes) {

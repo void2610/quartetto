@@ -20,6 +20,7 @@ import { apiFetch } from "./session.js";
 import { AppView } from "./ui.js";
 import { isSearchShortcut } from "./view.js";
 import "./styles.css";
+import "./pages.css";
 
 let refreshedAt: Date | undefined;
 let syncError: string | null = null;
@@ -31,7 +32,6 @@ const agentStore = new DetailStore<ConsoleAgentDetail>();
 const hostStore = new DetailStore<ConsoleHostDetail>();
 let searchOpen = false;
 let sidebarOpen = false;
-let panelOpen = false;
 
 const rootEl = document.getElementById("app");
 const root = rootEl ? createRoot(rootEl) : null;
@@ -135,13 +135,8 @@ function renderApp(): void {
       onSaveProjectLabel={saveProjectLabel}
       onSubmitInstruction={submitInstruction}
       sidebarOpen={sidebarOpen}
-      panelOpen={panelOpen}
       onSidebarOpenChange={(open) => {
         sidebarOpen = open;
-        renderApp();
-      }}
-      onPanelOpenChange={(open) => {
-        panelOpen = open;
         renderApp();
       }}
     />,
@@ -209,7 +204,7 @@ async function refresh(): Promise<void> {
     if (!lastSnapshot) {
       root?.render(
         <main className="overview-error" role="alert">
-          <h1>稼働状況を読み込めませんでした</h1>
+          <h1>Hub の状態を読み込めませんでした</h1>
           <p>{syncError}</p>
           <button type="button" onClick={refreshAll}>
             再読み込み
@@ -253,21 +248,14 @@ document.addEventListener("click", (event) => {
     renderApp();
     return;
   }
-  // CN-24: ハンバーガーは帯の左端、作業パネルのボタンは帯の右端
   if (target.closest("[data-hamburger]")) {
     sidebarOpen = true;
     renderApp();
     return;
   }
-  if (target.closest("[data-panel-toggle]")) {
-    panelOpen = true;
-    renderApp();
-    return;
-  }
-  // シートは Portal で [data-sidebar] の外に出て、同じ # のリンクでは hashchange も来ないので、ここで両方閉じる
-  if (target.closest("[data-sidebar] a, .sidebar-sheet a, .panel-sheet a")) {
+  // シートは Portal で [data-sidebar] の外に出て、同じ # のリンクでは hashchange も来ないので、ここで閉じる
+  if (target.closest("[data-sidebar] a, .sidebar-sheet a")) {
     sidebarOpen = false;
-    panelOpen = false;
     renderApp();
     return;
   }
@@ -286,8 +274,6 @@ window.addEventListener("keydown", (event) => {
 // FIX-60: snapshot と詳細を同時に取り始める
 window.addEventListener("hashchange", () => {
   sidebarOpen = false;
-  // メニューの「開く」など # の代入で開いた場合も、シートが出たままにならないよう作業パネルも閉じる
-  panelOpen = false;
   renderApp();
   refreshAll();
 });

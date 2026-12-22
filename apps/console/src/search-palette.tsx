@@ -3,7 +3,7 @@ import {
   type ConsoleTaskItem,
   taskStatusLabel,
 } from "@quartetto/core/pure/console";
-import { CornerDownLeft, LayoutDashboard, SearchX, Server } from "lucide-react";
+import { CornerDownLeft, SearchX, Server } from "lucide-react";
 import * as React from "react";
 import { AgentAvatar } from "./agent-logo.js";
 import {
@@ -21,6 +21,7 @@ import {
   DialogPortal,
   DialogTitle,
 } from "./components/ui/dialog.js";
+import { MAIN_SCREENS } from "./navigation.js";
 import { ProjectMark } from "./project-mark.js";
 import { kindLabel } from "./resource-status.js";
 import { statusIcon, statusTone, taskLabel } from "./task-status.js";
@@ -124,8 +125,12 @@ export function SearchPalette({
     (e) => includesQuery(e.name, q) || includesQuery(kindLabel(e.kind), q),
   );
   const navItems = [
-    { hash: "#/", label: "稼働状況", icon: <LayoutDashboard size={16} /> },
-    { hash: "#/resources", label: "すべてのリソース", icon: <Server size={16} /> },
+    ...MAIN_SCREENS.map(({ href, label, icon: Icon }) => ({
+      hash: href,
+      label,
+      icon: <Icon size={16} />,
+    })),
+    { hash: "#/resources", label: "マシンと AI", icon: <Server size={16} /> },
   ].filter((n) => includesQuery(n.label, q));
   const go = (hash: string) => {
     window.location.hash = hash;
@@ -147,7 +152,7 @@ export function SearchPalette({
           <Command shouldFilter={false} className="search-command" label="検索">
             <div className="search-input-row">
               <CommandInput
-                placeholder="タスク・プロジェクト・エージェントを探す"
+                placeholder="タスク・プロジェクト・AI を探す"
                 value={query}
                 onValueChange={setQuery}
                 autoFocus
@@ -220,7 +225,7 @@ export function SearchPalette({
                 </CommandGroup>
               ) : null}
               {agents.length > 0 ? (
-                <CommandGroup heading="エージェント" className="search-group">
+                <CommandGroup heading="AI" className="search-group">
                   {agents.map((agent) => (
                     <CommandItem
                       key={agent.id}

@@ -48,7 +48,6 @@ export function openProjectLabelEditor(projectId: string): void {
 export function taskMenuItems(
   snapshot: ConsoleSnapshot,
   task: ConsoleTaskItem,
-  _waiting: boolean,
   opts?: { onDelete?: () => void; withinTask?: boolean; instructions?: CtxMenuItem[] },
 ): CtxMenuItem[] {
   const href = routeHash({ kind: "task", taskId: task.id });

@@ -76,7 +76,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
         title={done ? "端末を登録しました" : ticket ? `${host} を接続` : "端末を追加"}
         description={
           done
-            ? "ホストの詳細で、作業フォルダの確認結果を見られます。"
+            ? "マシンの詳細で、作業フォルダの確認結果を見られます。"
             : ticket
               ? "コマンドを実行し、参加コードとリポジトリの親フォルダを入力します。"
               : "AI に作業を任せる端末の名前を決めてください。"

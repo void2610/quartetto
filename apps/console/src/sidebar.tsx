@@ -14,14 +14,13 @@ import {
   Eye,
   EyeOff,
   Inbox,
-  LayoutDashboard,
-  Package,
   Search,
   Server,
 } from "lucide-react";
 import * as React from "react";
 import { hiddenProjectMessage, projectMenuItems } from "./action-menus.js";
 import { type CtxMenuItem, CtxTarget, NavMoreButton, showUndoToast } from "./context-menu.js";
+import { MainNav, screenOf } from "./navigation.js";
 import { ProjectMark } from "./project-mark.js";
 import { hostStateOf, workingLeaseCount } from "./resource-status.js";
 import { apiFetch } from "./session.js";
@@ -207,29 +206,7 @@ export function SidebarContent({
           <Search size={18} />
         </button>
       </div>
-      <a
-        className={`nav-item${route.kind === "overview" ? " is-active" : ""}`}
-        data-nav="overview"
-        href="#/"
-        aria-current={route.kind === "overview" ? "page" : undefined}
-      >
-        <LayoutDashboard size={18} />
-        <span style={{ flex: 1 }}>稼働状況</span>
-        {vm.counts.waiting > 0 ? (
-          <span className="count-badge" aria-label={`要対応 ${vm.counts.waiting} 件`}>
-            {vm.counts.waiting}
-          </span>
-        ) : null}
-      </a>
-      <a
-        className={`nav-item${route.kind === "artifacts" ? " is-active" : ""}`}
-        data-nav="artifacts"
-        href="#/artifacts"
-        aria-current={route.kind === "artifacts" ? "page" : undefined}
-      >
-        <Package size={18} />
-        <span style={{ flex: 1 }}>成果物</span>
-      </a>
+      <MainNav vm={vm} route={route} />
       <p className="nav-label">プロジェクト</p>
       {displayProjects.map((p) => {
         const active =
@@ -388,18 +365,14 @@ export function SidebarContent({
       {saveError ? <output className="nav-save-error">保存できませんでした</output> : null}
       <div style={{ height: 12 }} />
       <a
-        className={`nav-item nav-item-resources${
-          route.kind === "resources" || route.kind === "agent" || route.kind === "host"
-            ? " is-active"
-            : ""
-        }`}
+        className={`nav-item nav-item-resources${screenOf(route) === "resources" ? " is-active" : ""}`}
         data-nav="resources"
         href="#/resources"
         style={{ fontWeight: 500 }}
       >
         <span className="nav-item-row">
           <Server size={18} />
-          <span style={{ flex: 1 }}>リソース</span>
+          <span style={{ flex: 1 }}>マシンと AI</span>
           {activeLeaseCount > 0 ? (
             <span style={{ fontSize: 12, fontWeight: 400, color: "var(--muted)" }}>
               {activeLeaseCount} 件作業中

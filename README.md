@@ -36,7 +36,7 @@ flowchart LR
 | マシンと AI の組み合わせや優先順位を決める | [エージェントとホスト](docs/design/agents-hosts.md) |
 | Muse を Worker として使う | [ブラウザの操作先と許可の扱い](tools/qt-muse/README.md) |
 | 完了・停滞や一定間隔の通知を受ける | [MCP の通知](docs/design/mcp-events.md#通知) |
-| 稼働状況を見て、質問に答える | [Console の使い方](docs/design/console/README.md) |
+| 動いている作業と結果を見て、質問に答える | [Console の使い方](docs/design/console/README.md) |
 
 ## ローカルで試す
 
@@ -67,9 +67,9 @@ export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
 ./quartetto dev console
 ```
 
-Console の起動後に表示された `file://` のファイルを同じ端末のブラウザで開き、「リソース」で登録を確認します。ファイルには 1 時間有効なログイン情報が含まれます。共有しないでください。
+Console の起動後に表示された `file://` のファイルを同じ端末のブラウザで開き、「マシンと AI」で登録を確認します。ファイルには 1 時間有効なログイン情報が含まれます。共有しないでください。
 
-Relay の起動前は `doctor` に未接続の注意が出ます。ここまでで Console の「稼働状況」と「リソース」を確認できます。
+Relay の起動前は `doctor` に未接続の注意が出ます。ここまでで Console の「ホーム」と「マシンと AI」を確認できます。
 
 ### 3. ローカルの MCP を確かめる
 
@@ -109,7 +109,7 @@ export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
 ./quartetto status relay runner
 ```
 
-「リソース」で実行許可、利用枠、作業先を確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
+「マシンと AI」で実行許可、利用枠、作業先を確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
 
 試用後は実行中の作業がないことを確認し、同じ設定で `./quartetto stop relay runner` を実行します。Hub と Console はそれぞれ `Ctrl+C` で終了します。端末鍵とローカルデータは残ります。
 

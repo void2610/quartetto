@@ -172,7 +172,7 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
 
   beforeAll(async () => {
     document.body.innerHTML = '<div id="app"></div>';
-    // スマホ幅 (390px) として扱う。作業パネルのボタンがシートを開く側になる
+    // スマホ幅 (390px) として扱う
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
     vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -218,24 +218,6 @@ describe("スマホ幅でシートから開く (client.tsx の document 側の�
     await waitFor(() => {
       expectSheetClosed();
       expect(window.location.hash).toBe("#/projects/demo");
-    });
-  });
-
-  it("作業パネルのシートでタスクのリンクを押すとシートが閉じてタスクが見える", async () => {
-    window.location.hash = "#/";
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    const toggle = document.querySelector("[data-panel-toggle]");
-    if (!toggle) throw new Error("作業パネルのボタンがありません");
-    fireEvent.click(toggle);
-    const dialog = await waitForDialog();
-    const link = dialog.querySelector('a[href="#/tasks/tsk_0123456789abcdef"]');
-    if (!link) throw new Error("シート内にタスクのリンクがありません");
-    fireEvent.click(link);
-    await waitFor(() => {
-      expectSheetClosed();
-      expect(window.location.hash).toBe("#/tasks/tsk_0123456789abcdef");
     });
   });
 

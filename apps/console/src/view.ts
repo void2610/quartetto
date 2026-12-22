@@ -7,7 +7,6 @@ import {
   type ConsoleTaskItem,
   askingLeases,
   consoleCounts,
-  filterConsoleEvents,
   routeHash,
 } from "@quartetto/core/pure/console";
 import { type PrReviewStatus, sortForReview } from "@quartetto/core/pure/pr-review";
@@ -57,11 +56,9 @@ export function projectEmoji(project: { emoji?: string | null }): string | null 
 }
 
 export interface ConsoleViewModel {
-  counts: { waiting: number; running: number };
+  counts: { waiting: number; running: number; open: number; reviews: number };
   /** 返事や承認を待って止まっている担当 */
   asking: ConsoleSnapshot["leases"];
-  tasksByProject: { project: string; tasks: ConsoleTaskItem[] }[];
-  events: ConsoleSnapshot["events"];
   sidebarProjects: SidebarProject[];
 }
 
@@ -108,11 +105,6 @@ export function mergeFinishedTasks(
 }
 
 export function buildViewModel(snapshot: ConsoleSnapshot, _now?: Date): ConsoleViewModel {
-  const byProject = new Map<string, ConsoleTaskItem[]>();
-  for (const task of snapshot.tasks) {
-    const key = task.project_id ?? "(プロジェクトなし)";
-    byProject.set(key, [...(byProject.get(key) ?? []), task]);
-  }
   const tasks = openTasks(snapshot);
   const sidebarProjects: SidebarProject[] = projectsInOrder(snapshot.projects ?? []).map((p) => {
     const own = tasks.filter((t) => t.project_id === p.id);
@@ -135,54 +127,107 @@ export function buildViewModel(snapshot: ConsoleSnapshot, _now?: Date): ConsoleV
     hidden: false,
   });
   return {
-    counts: consoleCounts(snapshot),
+    counts: {
+      ...consoleCounts(snapshot),
+      open: tasks.length,
+      reviews: reviewRows(snapshot).length,
+    },
     asking: askingLeases(snapshot.leases),
-    tasksByProject: [...byProject.entries()].map(([project, list]) => ({ project, tasks: list })),
-    events: filterConsoleEvents(snapshot.events),
     sidebarProjects,
   };
 }
 
-/** 稼働中のタブに並べる lease。動きが止まっていても active なものはすべて出す */
-export function panelRunningLeases(snapshot: ConsoleSnapshot): ConsoleLeaseItem[] {
-  return snapshot.leases.filter((l) => l.status === "active");
+/** 作業の1行。担当が動いていれば lease、まだ・もう動いていなければ task だけを持つ */
+export interface WorkRow {
+  task?: ConsoleTaskItem;
+  lease?: ConsoleLeaseItem;
 }
 
-/** レビュー待ち: 開いている PR を状態の順に並べる */
-export function panelReviewRows(
+/** 終わっていない作業を、次に何を待っているかで分ける (画面に並べる順) */
+export const WORK_GROUPS = ["asking", "running", "queued", "review", "stopped", "open"] as const;
+export type WorkGroup = (typeof WORK_GROUPS)[number];
+
+export const WORK_GROUP_LABELS: Record<WorkGroup, string> = {
+  asking: "返事待ち",
+  running: "実行中",
+  queued: "開始待ち",
+  review: "レビュー待ち",
+  stopped: "止まっている作業",
+  open: "未着手",
+};
+
+function taskGroup(task: ConsoleTaskItem): WorkGroup {
+  // 報告だけで終わった作業は、止まったのではなく、人が読んで閉じるのを待っている
+  const reported =
+    task.last_start?.status === "finished" && task.last_start.report_status === "done";
+  if (task.status === "review" || (task.status === "interrupted" && reported)) return "review";
+  if (task.status === "open") return task.last_start?.status === "queued" ? "queued" : "open";
+  return "stopped";
+}
+
+/** projectId を渡すとそのプロジェクトだけ、null は未分類、省略はすべて */
+export function workGroups(
   snapshot: ConsoleSnapshot,
+  projectId?: string | null,
+): Record<WorkGroup, WorkRow[]> {
+  const groups = Object.fromEntries(WORK_GROUPS.map((g) => [g, [] as WorkRow[]])) as Record<
+    WorkGroup,
+    WorkRow[]
+  >;
+  const mine = (id: string | null) => projectId === undefined || id === projectId;
+  const tasks = new Map(snapshot.tasks.map((t) => [t.id, t]));
+  const assigned = new Set<string | null>();
+  for (const lease of snapshot.leases) {
+    if (lease.status !== "active") continue;
+    const task = lease.task_id ? tasks.get(lease.task_id) : undefined;
+    assigned.add(lease.task_id);
+    if (mine(task ? task.project_id : lease.project_id))
+      groups[lease.asking ? "asking" : "running"].push({ task, lease });
+  }
+  for (const task of openTasks(snapshot))
+    if (!assigned.has(task.id) && mine(task.project_id)) groups[taskGroup(task)].push({ task });
+  return groups;
+}
+
+/** 開いている PR を状態の順に並べる */
+export function reviewRows(
+  snapshot: ConsoleSnapshot,
+  projectId?: string | null,
 ): { pr: ConsolePrItem; status: PrReviewStatus }[] {
   return sortForReview(
-    snapshot.prs.map((pr) => ({ ...pr, data: { draft: pr.draft, ci: pr.ci } })),
+    snapshot.prs
+      .filter((pr) => projectId === undefined || pr.project_id === projectId)
+      .map((pr) => ({ ...pr, data: { draft: pr.draft, ci: pr.ci } })),
   ).map(({ pr, status }) => ({ pr, status }));
 }
 
-/** 最近のタブの数: 直近24時間の出来事の数 */
-export function recentEventCount(events: ConsoleEventItem[], now: Date): number {
-  const since = now.getTime() - 24 * 60 * 60 * 1000;
-  return filterConsoleEvents(events).filter((e) => Date.parse(e.created_at) >= since).length;
+/** レビュー待ちなのに、開いている PR が無いタスク。PR の一覧からは見つからない */
+export function reviewTasksWithoutPr(
+  snapshot: ConsoleSnapshot,
+  projectId?: string | null,
+): WorkRow[] {
+  const linked = new Set(reviewRows(snapshot).map(({ pr }) => pr.task_id));
+  return workGroups(snapshot, projectId).review.filter(({ task }) => !linked.has(task?.id ?? null));
 }
 
-/**
- * FIX-61 (17): 経過の並びで、同じ lease の worker.status が続けて3件以上
- * 並んだら1行にまとめる (状態の行き来で埋まるのを防ぐ)。まとめた行は
- * 開くと中身をそのまま見られる。Hub のデータは変えない。
- */
+/** 経過の並びで、続けて3件以上並んだら1行にまとめる種類。まとめた行は開くと中身を見られる */
+const TIMELINE_RUNS = new Set(["worker.status", "worker.activity", "artifact"]);
+
 export type TimelineGroup =
   | { kind: "single"; event: ConsoleEventItem }
-  | { kind: "statusRun"; events: ConsoleEventItem[] };
+  | { kind: "run"; events: ConsoleEventItem[] };
 
 export function groupTimelineEvents(events: ConsoleEventItem[]): TimelineGroup[] {
   const groups: TimelineGroup[] = [];
   let run: ConsoleEventItem[] = [];
   const flush = () => {
-    if (run.length >= 3) groups.push({ kind: "statusRun", events: run });
+    if (run.length >= 3) groups.push({ kind: "run", events: run });
     else for (const event of run) groups.push({ kind: "single", event });
     run = [];
   };
   for (const ev of events) {
-    if (ev.type === "worker.status" && run.length > 0 && run[0]?.lease_id !== ev.lease_id) flush();
-    if (ev.type === "worker.status") run.push(ev);
+    if (run[0] && (run[0].type !== ev.type || run[0].lease_id !== ev.lease_id)) flush();
+    if (TIMELINE_RUNS.has(ev.type)) run.push(ev);
     else {
       flush();
       groups.push({ kind: "single", event: ev });

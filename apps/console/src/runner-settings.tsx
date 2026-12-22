@@ -153,7 +153,7 @@ export function RunnerSettings({
   };
   const status = device?.state;
   const notes = !host.enabled
-    ? "先にホストの設定で有効にしてください。"
+    ? "先にマシンの設定で有効にしてください。"
     : status === "pending"
       ? "有効にすると、この端末で AI がファイルを変更し、コマンドを実行できます。"
       : status === "offline"

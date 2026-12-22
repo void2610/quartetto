@@ -8,14 +8,14 @@
 | --- | --- |
 | 対話相手にツールが出ない | [MCP の接続先と権限](design/mcp-events.md) を確認し、接続先の `tools/list` と手元のツール一覧を比較する。`/mcp-read` は状態と成果物の種類の照会専用 |
 | 依頼が届いたか分からない | [MCP の受付と実行](clients.md#3-受付実行タスクの完了を順に確かめる) で元の接続から照会する。別の接続では同じ ID を使っても見えないことがある |
-| 依頼が `queued` のまま | Console の「リソース」で実行許可、Runner の最終接続、[割り当て条件](design/agents-hosts.md)、利用枠、[作業先](design/runner-install.md#作業フォルダ) を確認する。管理端末の CLI で起動したサービスは `./quartetto status relay runner` で確認する |
+| 依頼が `queued` のまま | Console の「マシンと AI」で実行許可、Runner の最終接続、[割り当て条件](design/agents-hosts.md)、利用枠、[作業先](design/runner-install.md#作業フォルダ) を確認する。管理端末の CLI で起動したサービスは `./quartetto status relay runner` で確認する |
 | 特定の Mac で動かない | `host_id` に指定した実行先と、Muse のブラウザを開く [`control_host`](design/worker-starts.md#muse-の操作先) を区別する。Hub の更新後は [端末のプログラムの版](design/runner-install.md) も確認する |
 | Worker が `held` になった | [実行の状態](design/mcp-events.md#runner-の作業操作) を読み、質問、承認待ち、成果物の不足を見分ける。担当が残っている間は同じ作業を重ねて起動しない |
 | 結果や通知が届かない | [タスクの状態](design/task-state.md) と実行結果を別々に確認し、[イベント購読と配信先](design/mcp-events.md#通知) を点検する。通知を受けた後の会話の再開はクライアント側で確認する |
 
 [接続先と鍵](design/connections.md) を調べるには、対象端末で `./quartetto connection check relay`、`./quartetto connection check runner` のように役割を指定する。`./quartetto doctor` で [接続と常駐状態を診断](design/self-hosting.md#診断) できる。
 
-Console の表示だけが古い場合は「稼働状況」の更新時刻を確認して再読み込みする。MCP でも同じタスクの `get_task_status` を照会する。旧版を使っている場合は [更新手順](design/self-hosting.md#既存の環境を更新する) を参照。
+Console の表示だけが古い場合は見出しの行の更新時刻を確認して再読み込みする。MCP でも同じタスクの `get_task_status` を照会する。旧版を使っている場合は [更新手順](design/self-hosting.md#既存の環境を更新する) を参照。
 
 ## デプロイ
 

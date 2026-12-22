@@ -9,8 +9,9 @@ import {
   routeHash,
 } from "@quartetto/core/pure/console";
 import { instructionTiming } from "@quartetto/core/pure/worker-instruction";
-import { ArrowRight, Cloud, Copy, Eye, Inbox, Laptop, Moon } from "lucide-react";
+import { ArrowRight, Cloud, Copy, Cpu, Eye, Laptop, Moon } from "lucide-react";
 import { AgentAvatar } from "./agent-logo.js";
+import { ListEmpty, Page } from "./cards.js";
 import { ConnectionKeys } from "./connection-keys.js";
 import { type CtxMenuItem, CtxTarget, copyWithToast } from "./context-menu.js";
 import {
@@ -19,7 +20,7 @@ import {
   useAgentSettings,
   useSettingsControls,
 } from "./resource-settings.js";
-import { resourceCards, workingLeaseCount } from "./resource-status.js";
+import { resourceCards } from "./resource-status.js";
 import { AddDevice } from "./runner-invite.js";
 import { PoolHeader } from "./usage-meters.js";
 import { projectDisplayName, relativeText } from "./view.js";
@@ -80,8 +81,6 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
   const pools = snapshot.pools ?? [];
   const hostById = new Map(hosts.map((h) => [h.id, h] as const));
   const activeLeases = snapshot.leases.filter((l) => l.status === "active");
-  const connected = hosts.filter((h) => h.enabled && h.connected === true).length;
-  const working = workingLeaseCount(snapshot);
   const cards = resourceCards(agents, providers, pools);
   const agentRow = (agent: ConsoleAgentItem) => {
     const workingHostIds = new Set(
@@ -163,7 +162,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
           無効
         </span>
       )}
-      <span className="res-prov-meta">API キー設定済みのホスト {provider.key_host_count}</span>
+      <span className="res-prov-meta">API キー設定済みのマシン {provider.key_host_count}</span>
       {provider.last_used_at ? (
         <span className="res-prov-meta">
           最後に使った {relativeText(provider.last_used_at, now)}
@@ -211,7 +210,7 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
     const max = host.max_concurrency;
     const pct = max !== null && max > 0 ? Math.min(100, Math.round((host.active / max) * 100)) : 0;
     return (
-      <CtxTarget key={host.id} label="ホストのメニュー" excerpt={host.name} items={menuItems}>
+      <CtxTarget key={host.id} label="マシンのメニュー" excerpt={host.name} items={menuItems}>
         <article className={host.enabled ? "res-host" : "res-host res-dim"} data-host={host.id}>
           <div className="res-host-top">
             <span className="res-avatar res-av-k" aria-hidden="true">
@@ -320,63 +319,51 @@ export function ResourcesView({ snapshot, now }: { snapshot: ConsoleSnapshot; no
   };
 
   return (
-    <div className="page-wrap">
-      <div className="page-inner res-inner">
-        <header className="res-head">
-          <h1 className="res-title">リソース</h1>
-          {connected > 0 ? (
-            <span className="chip chip-lg chip-green">
-              <span className="dot" />
-              接続中のホスト {connected}
-            </span>
-          ) : null}
-          {working > 0 ? (
-            <span className="chip chip-lg chip-blue">
-              <span className="dot" />
-              {working} 件が作業中
-            </span>
-          ) : null}
-        </header>
-        {agents.length === 0 && hosts.length === 0 && pools.length === 0 ? (
-          <div className="empty-state">
-            <Inbox size={24} />
-            <span>エージェントとホストが未登録です</span>
-          </div>
-        ) : (
-          <>
-            {agents.length > 0 || pools.length > 0 ? (
-              <>
-                <div className="res-label">
-                  エージェント <span>{agents.length}</span>
-                </div>
-                {cards.map(({ pools: headers, members }) => (
-                  <section
-                    className="res-pool"
-                    key={headers[0] ? `pool:${headers[0].id}` : "unassigned-agents"}
-                    aria-label={
-                      headers.map((pool) => pool.description || pool.id).join("・") ||
-                      "エージェント"
-                    }
-                  >
-                    {headers.map((pool) => (
-                      <PoolHeader key={pool.id} pool={pool} now={now} />
-                    ))}
-                    {members.map(agentRow)}
-                  </section>
-                ))}
-              </>
-            ) : null}
-          </>
-        )}
+    <Page name="resources">
+      <div className="res-section">
         <div className="runner-heading">
-          <div className="res-label">
-            ホスト <span>{hosts.length}</span>
-          </div>
+          <h2 className="res-label">
+            マシン <span>{hosts.length}</span>
+          </h2>
           <AddDevice now={now} hosts={hosts} />
         </div>
-        {hosts.length > 0 && <div className="res-host-grid">{hosts.map(hostCard)}</div>}
+        {hosts.length > 0 ? (
+          <div className="res-host-grid">{hosts.map(hostCard)}</div>
+        ) : (
+          <section className="ov-card">
+            <ListEmpty icon={<Laptop size={16} />}>マシンは未登録です</ListEmpty>
+          </section>
+        )}
+      </div>
+      <div className="res-section">
+        <h2 className="res-label">
+          AI <span>{agents.length}</span>
+        </h2>
+        {cards.length > 0 ? (
+          <div className="res-pool-grid">
+            {cards.map(({ pools: headers, members }) => (
+              <section
+                className="res-pool"
+                key={headers[0] ? `pool:${headers[0].id}` : "unassigned-agents"}
+                aria-label={headers.map((pool) => pool.description || pool.id).join("・") || "AI"}
+              >
+                {headers.map((pool) => (
+                  <PoolHeader key={pool.id} pool={pool} now={now} />
+                ))}
+                {members.map(agentRow)}
+              </section>
+            ))}
+          </div>
+        ) : (
+          <section className="ov-card">
+            <ListEmpty icon={<Cpu size={16} />}>AI は未登録です</ListEmpty>
+          </section>
+        )}
+      </div>
+      <div className="res-section">
+        <h2 className="res-label">接続</h2>
         <ConnectionKeys now={now} />
       </div>
-    </div>
+    </Page>
   );
 }

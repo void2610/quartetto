@@ -1,17 +1,16 @@
-import { type ConsoleRoute, type ConsoleSnapshot, parseRoute } from "@quartetto/core/pure/console";
-import { Menu, PanelRight, RefreshCw } from "lucide-react";
+import { type ConsoleRoute, parseRoute } from "@quartetto/core/pure/console";
 // 描画は React と shadcn/ui (CN-09)。判定と文言は core と view.ts の純粋関数を使う。
 import * as React from "react";
 import type { AppProps } from "./app-props.js";
 import { Sheet, SheetContent, SheetTitle } from "./components/ui/sheet.js";
 import { CtxMenuHost, SheetMenuLayer, keepSheetForCtxMenu } from "./context-menu.js";
+import { MobileHeader, PageHeader, TabBar } from "./navigation.js";
 import { ProjectLabelDialog } from "./project-label.js";
 import { RouteContent } from "./route-content.js";
 import { SearchPalette } from "./search-palette.js";
 import { SidebarContent } from "./sidebar.js";
-import { type PanelTab, useSidebarSwipe } from "./swipe.js";
-import { buildViewModel, formatHm, projectDisplayName } from "./view.js";
-import { RightPanelContent } from "./work-panel.js";
+import { useSidebarSwipe } from "./swipe.js";
+import { buildViewModel } from "./view.js";
 export type { AppProps } from "./app-props.js";
 export {
   type CtxMenuItem,
@@ -45,42 +44,13 @@ function resolveRoute(route: AppProps["route"]): ConsoleRoute {
   return typeof route === "string" ? parseRoute(route) : (route ?? { kind: "overview" });
 }
 
-function screenName(snapshot: ConsoleSnapshot, route: ConsoleRoute): string {
-  switch (route.kind) {
-    case "overview":
-      return "稼働状況";
-    case "project": {
-      const found = (snapshot.projects ?? []).find((p) => p.id === route.projectId);
-      return found ? projectDisplayName(found) : "プロジェクト";
-    }
-    case "project-none":
-      return "未分類";
-    case "task":
-      return "タスク";
-    case "resources":
-    case "agent":
-    case "host":
-      return "リソース";
-    case "artifacts":
-      return "成果物";
-  }
-}
-
 export function AppView(props: AppProps) {
   const { snapshot, now } = props;
   const route = resolveRoute(props.route);
-  const hasPanelButton = route.kind !== "artifacts";
-  // スマホでは左右のスワイプでもサイドバーと作業パネルを開け閉めできる
-  // 作業パネルのタブはここで持ち、パネル内スワイプでのタブ移動とボタンでの切り替えで共有する
-  const [panelTab, setPanelTab] = React.useState<PanelTab>("waiting");
+  // スマホでは左右のスワイプでもサイドバーを開け閉めできる
   useSidebarSwipe({
     sidebarOpen: props.sidebarOpen ?? false,
     onSidebarOpenChange: props.onSidebarOpenChange,
-    panelOpen: props.panelOpen ?? false,
-    onPanelOpenChange: props.onPanelOpenChange,
-    panelAvailable: props.onPanelOpenChange !== undefined && hasPanelButton,
-    panelTab,
-    onPanelTabChange: setPanelTab,
   });
   const vm = buildViewModel(snapshot, now);
   // FIX-58: 「名前と目印を変える」画面 (メニューと見出しの鉛筆から CustomEvent で開く)
@@ -107,31 +77,13 @@ export function AppView(props: AppProps) {
           ? `agent:${route.agentId}`
           : route.kind === "host"
             ? `host:${route.hostId}`
-            : route.kind;
+            : route.kind === "tasks" && route.finished
+              ? "tasks:finished"
+              : route.kind;
   return (
     <CtxMenuHost>
       <div className="app-shell">
-        <div className="mobile-header">
-          <button type="button" className="icon-button" data-hamburger aria-label="メニューを開く">
-            <Menu size={20} />
-          </button>
-          <div className="mh-center">
-            <span className="mh-name">{screenName(snapshot, route)}</span>
-          </div>
-          {route.kind === "artifacts" ? (
-            <span className="mh-spacer" aria-hidden="true" />
-          ) : (
-            <button
-              type="button"
-              className="icon-button"
-              data-panel-toggle
-              aria-label="作業パネルを開く"
-            >
-              <PanelRight size={20} />
-              {vm.counts.waiting > 0 ? <span className="header-dot" /> : null}
-            </button>
-          )}
-        </div>
+        <MobileHeader app={props} route={route} />
         <div className="columns">
           <aside className="sidebar" data-sidebar>
             <SidebarContent vm={vm} snapshot={snapshot} now={now} route={route} />
@@ -150,35 +102,7 @@ export function AppView(props: AppProps) {
             </SheetContent>
           </Sheet>
           <main className="center" key={routeKey}>
-            {!hasPanelButton ? null : (
-              <header className="center-header">
-                <h1 className="screen-title">{screenName(snapshot, route)}</h1>
-                <span className="spacer" />
-                {props.refreshedAt && (
-                  <span className="qt-last-update">
-                    {formatHm(props.refreshedAt.toISOString())} 更新
-                  </span>
-                )}
-                {props.onRefresh && (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    onClick={props.onRefresh}
-                    aria-label="再読み込み"
-                  >
-                    <RefreshCw size={16} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="icon-button surface"
-                  data-panel-toggle
-                  aria-label="作業パネルを開く"
-                >
-                  <PanelRight size={18} />
-                </button>
-              </header>
-            )}
+            <PageHeader app={props} route={route} />
             {props.syncError && (
               <div role="alert" className="qt-sync-error">
                 <span>更新に失敗しました。前回のデータを表示しています。</span>
@@ -187,36 +111,8 @@ export function AppView(props: AppProps) {
                 </button>
               </div>
             )}
-            <RouteContent
-              app={props}
-              route={route}
-              vm={vm}
-              onOpenPanel={(tab) => {
-                setPanelTab(tab);
-                props.onPanelOpenChange?.(true);
-              }}
-            />
+            <RouteContent app={props} route={route} />
           </main>
-          <Sheet open={props.panelOpen ?? false} onOpenChange={props.onPanelOpenChange}>
-            <SheetContent
-              side="right"
-              data-panel=""
-              className="panel-sheet overflow-y-auto"
-              onInteractOutside={keepSheetForCtxMenu}
-              onEscapeKeyDown={keepSheetForCtxMenu}
-            >
-              <SheetTitle className="sr-only">作業パネル</SheetTitle>
-              <RightPanelContent
-                vm={vm}
-                snapshot={snapshot}
-                now={now}
-                onSubmitInstruction={props.onSubmitInstruction}
-                tab={panelTab}
-                onTabChange={setPanelTab}
-              />
-              <SheetMenuLayer />
-            </SheetContent>
-          </Sheet>
           <SearchPalette
             snapshot={snapshot}
             open={props.searchOpen ?? false}
@@ -224,6 +120,7 @@ export function AppView(props: AppProps) {
             onSearchTasks={props.onSearchTasks}
           />
         </div>
+        <TabBar vm={vm} route={route} />
       </div>
       {labelProject ? (
         <ProjectLabelDialog

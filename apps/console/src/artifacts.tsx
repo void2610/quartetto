@@ -22,8 +22,6 @@ import type {
 import { routeHash } from "@quartetto/core/pure/console";
 import {
   ArrowRight,
-  Check,
-  ChevronDown,
   ChevronRight,
   ExternalLink,
   FileText,
@@ -45,6 +43,7 @@ import {
   useCtxMenu,
 } from "./context-menu.js";
 import { MoreButton, useCursorList } from "./cursor-list.js";
+import { ProjectFilter } from "./project-filter.js";
 import { ProjectMark } from "./project-mark.js";
 import { projectDisplayName, relativeText } from "./view.js";
 
@@ -136,7 +135,6 @@ export interface ArtifactsViewProps {
 export function ArtifactsView({ projects, now, onLoad }: ArtifactsViewProps) {
   const [group, setGroup] = React.useState<ArtifactGroup>("report");
   const [projectId, setProjectId] = React.useState<string | null>(null);
-  const api = useCtxMenu();
   const load = React.useCallback(
     (cursor?: ConsoleArtifactCursor) =>
       onLoad({ group, project_id: projectId, ...(cursor ? { cursor } : {}) }),
@@ -145,38 +143,11 @@ export function ArtifactsView({ projects, now, onLoad }: ArtifactsViewProps) {
   const { state, loadMore } = useCursorList(load);
 
   const projectById = new Map(projects.map((p) => [p.id, p]));
-  const selectedProject = projectId ? projectById.get(projectId) : undefined;
-  const openProjectMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const anchor = e.currentTarget;
-    const rect = anchor.getBoundingClientRect();
-    const mark = (on: boolean) => (on ? <Check size={18} /> : <span style={{ width: 18 }} />);
-    const items: CtxMenuItem[] = [
-      {
-        label: "すべてのプロジェクト",
-        icon: mark(projectId === null),
-        onSelect: () => setProjectId(null),
-      },
-      ...projects.map((p) => ({
-        label: projectDisplayName(p),
-        icon: mark(projectId === p.id),
-        onSelect: () => setProjectId(p.id),
-      })),
-    ];
-    api.open({
-      items,
-      label: "プロジェクトで絞る",
-      x: rect.left,
-      y: rect.bottom,
-      sheet: isCoarsePointer(),
-      anchor,
-    });
-  };
 
   const groups = groupArtifactsByDay(state.items, now);
   return (
     <div className="page-wrap artifacts-page" data-artifacts-view>
       <div className="page-inner artifacts-inner">
-        <h1 className="task-title artifacts-heading">成果物</h1>
         <div className="artifacts-tools">
           <div className="art-seg" role="tablist" aria-label="成果物の種類">
             {ARTIFACT_GROUPS.map((g) => {
@@ -197,16 +168,7 @@ export function ArtifactsView({ projects, now, onLoad }: ArtifactsViewProps) {
               );
             })}
           </div>
-          <button
-            type="button"
-            className="art-project-chip"
-            data-artifact-project
-            aria-haspopup="menu"
-            onClick={openProjectMenu}
-          >
-            {selectedProject ? projectDisplayName(selectedProject) : "すべてのプロジェクト"}
-            <ChevronDown size={14} />
-          </button>
+          <ProjectFilter projects={projects} value={projectId} onChange={setProjectId} />
         </div>
         {state.loading ? (
           <div className="art-list" aria-busy="true" aria-label="読み込み中">

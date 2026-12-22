@@ -1,14 +1,14 @@
 import type { ConsoleArtifactPage, ConsoleRoute } from "@quartetto/core/pure/console";
 import type { AppProps } from "./app-props.js";
 import { ArtifactsView } from "./artifacts.js";
-import { Overview } from "./overview.js";
+import { Home } from "./home.js";
 import { ProjectView } from "./project-view.js";
 import { AgentDetailView, HostDetailView, ResourceSkeleton } from "./resource-detail.js";
 import { ResourcesView } from "./resources.js";
+import { ReviewsView } from "./reviews-view.js";
 import { agentFromSnapshot, hostFromSnapshot, taskFromSnapshot } from "./snapshot-details.js";
-import type { PanelTab } from "./swipe.js";
 import { TaskDetailView, TaskSkeleton } from "./task-detail.js";
-import type { ConsoleViewModel } from "./view.js";
+import { TasksView } from "./tasks-view.js";
 
 const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
   items: [],
@@ -16,10 +16,9 @@ const loadNoArtifacts = async (): Promise<ConsoleArtifactPage> => ({
   next_cursor: null,
 });
 
-function Missing({ name }: { name: "エージェント" | "ホスト" | "タスク" }) {
+function Missing({ name }: { name: "AI" | "マシン" | "タスク" }) {
   return (
     <section className="p-3">
-      <h2 className="t-heading">{name === "タスク" ? name : "リソース"}</h2>
       <p className="empty">{name}が見つかりません</p>
     </section>
   );
@@ -28,13 +27,9 @@ function Missing({ name }: { name: "エージェント" | "ホスト" | "タス�
 export function RouteContent({
   app: props,
   route,
-  vm,
-  onOpenPanel,
 }: {
   app: AppProps;
   route: ConsoleRoute;
-  vm: ConsoleViewModel;
-  onOpenPanel: (tab: PanelTab) => void;
 }) {
   const { snapshot, now, detailLoading } = props;
   switch (route.kind) {
@@ -47,7 +42,18 @@ export function RouteContent({
         />
       );
     case "overview":
-      return <Overview app={props} vm={vm} onOpenPanel={onOpenPanel} />;
+      return <Home app={props} />;
+    case "tasks":
+      return (
+        <TasksView
+          snapshot={snapshot}
+          now={now}
+          finished={route.finished}
+          onLoadFinishedTasks={props.onLoadFinishedTasks}
+        />
+      );
+    case "reviews":
+      return <ReviewsView snapshot={snapshot} now={now} />;
     case "project-none":
     case "project":
       return (
@@ -85,7 +91,7 @@ export function RouteContent({
       return detail ? (
         <AgentDetailView detail={detail} snapshot={snapshot} now={now} />
       ) : (
-        <Missing name="エージェント" />
+        <Missing name="AI" />
       );
     }
     case "host": {
@@ -94,7 +100,7 @@ export function RouteContent({
       return detail ? (
         <HostDetailView detail={detail} snapshot={snapshot} now={now} />
       ) : (
-        <Missing name="ホスト" />
+        <Missing name="マシン" />
       );
     }
   }

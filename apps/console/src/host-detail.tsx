@@ -94,91 +94,105 @@ export function HostDetailView({
           />
         </div>
 
-        {host.start === "relay" && (
-          <RunnerSettings key={host.id} host={host} projects={snapshot.projects ?? []} now={now} />
-        )}
-        <RdSection
-          title="ラベル"
-          right={
-            labelGroups.length > 0 && host.labels_reported_at ? (
-              <span className="rd-card-note">
-                報告 {relativeText(host.labels_reported_at, now)}
-              </span>
-            ) : null
-          }
-        >
-          {labelGroups.length === 0 ? (
-            <RdEmpty icon={<Tag size={16} />}>ホストからの報告はまだありません</RdEmpty>
-          ) : (
-            labelGroups.map((group) => (
-              <RdKvRow key={group.head} label={group.head}>
-                <RdMonoChips items={group.labels} />
+        <div className="detail-grid">
+          <div className="detail-left">
+            <RdWorkList snapshot={snapshot} leases={detail.leases} now={now} side="host" />
+            {host.start === "relay" && (
+              <RunnerSettings
+                key={host.id}
+                host={host}
+                projects={snapshot.projects ?? []}
+                now={now}
+              />
+            )}
+            <RdTimeline snapshot={snapshot} events={detail.events} now={now} side="host" />
+          </div>
+          <div className="detail-right">
+            <RdSection title="設定">
+              <RdKvRow label="同時実行数">
+                {host.max_concurrency === null ? "上限なし" : host.max_concurrency}
               </RdKvRow>
-            ))
-          )}
-        </RdSection>
-
-        {host.config.platform === "darwin" && (
-          <RdSection
-            title="メモリの判定基準"
-            right={<span className="rd-card-note">Worker 起動時</span>}
-          >
-            <WorkloadRules />
-          </RdSection>
-        )}
-        <RdSection title="設定">
-          <RdKvRow label="同時実行数">
-            {host.max_concurrency === null ? "上限なし" : host.max_concurrency}
-          </RdKvRow>
-          <RdKvRow label="同一プロジェクトの同時実行を禁止">
-            {host.one_lease_per_project ? "はい" : "いいえ"}
-          </RdKvRow>
-        </RdSection>
-
-        <RdSection title="対応エージェント">
-          {fitAgents.length === 0 ? (
-            <RdEmpty icon={<Server size={16} />}>対応エージェントはありません</RdEmpty>
-          ) : (
-            fitAgents.map((agent) => {
-              const count = detail.leases.filter((l) => l.agent_id === agent.id).length;
-              return (
-                <div key={agent.id} className="rd-row">
-                  <AgentAvatar
-                    kind={agent.kind}
-                    name={agent.name}
-                    className="res-avatar"
-                    size={20}
-                  />
-                  <a className="rd-row-name" href={routeHash({ kind: "agent", agentId: agent.id })}>
-                    {agent.name}
-                  </a>
-                  {count > 0 ? <span className="rd-row-count">作業中 {count}</span> : null}
-                </div>
-              );
-            })
-          )}
-          {unfitAgents.length > 0 ? (
-            <RdUnfitBundle label={`要件を満たさないエージェント ${unfitAgents.length}`}>
-              {unfitAgents.map((agent) => (
-                <div key={agent.id} className="rd-row rd-row-unfit">
-                  <AgentAvatar
-                    kind={agent.kind}
-                    name={agent.name}
-                    className="res-avatar"
-                    size={20}
-                  />
-                  <a className="rd-row-name" href={routeHash({ kind: "agent", agentId: agent.id })}>
-                    {agent.name}
-                  </a>
-                  <RdMonoChips items={missingFor(agent, host)} />
-                </div>
-              ))}
-            </RdUnfitBundle>
-          ) : null}
-        </RdSection>
-
-        <RdWorkList snapshot={snapshot} leases={detail.leases} now={now} side="host" />
-        <RdTimeline snapshot={snapshot} events={detail.events} now={now} side="host" />
+              <RdKvRow label="同一プロジェクトの同時実行を禁止">
+                {host.one_lease_per_project ? "はい" : "いいえ"}
+              </RdKvRow>
+            </RdSection>
+            <RdSection title="対応 AI">
+              {fitAgents.length === 0 ? (
+                <RdEmpty icon={<Server size={16} />}>対応 AIはありません</RdEmpty>
+              ) : (
+                fitAgents.map((agent) => {
+                  const count = detail.leases.filter((l) => l.agent_id === agent.id).length;
+                  return (
+                    <div key={agent.id} className="rd-row">
+                      <AgentAvatar
+                        kind={agent.kind}
+                        name={agent.name}
+                        className="res-avatar"
+                        size={20}
+                      />
+                      <a
+                        className="rd-row-name"
+                        href={routeHash({ kind: "agent", agentId: agent.id })}
+                      >
+                        {agent.name}
+                      </a>
+                      {count > 0 ? <span className="rd-row-count">作業中 {count}</span> : null}
+                    </div>
+                  );
+                })
+              )}
+              {unfitAgents.length > 0 ? (
+                <RdUnfitBundle label={`要件を満たさない AI ${unfitAgents.length}`}>
+                  {unfitAgents.map((agent) => (
+                    <div key={agent.id} className="rd-row rd-row-unfit">
+                      <AgentAvatar
+                        kind={agent.kind}
+                        name={agent.name}
+                        className="res-avatar"
+                        size={20}
+                      />
+                      <a
+                        className="rd-row-name"
+                        href={routeHash({ kind: "agent", agentId: agent.id })}
+                      >
+                        {agent.name}
+                      </a>
+                      <RdMonoChips items={missingFor(agent, host)} />
+                    </div>
+                  ))}
+                </RdUnfitBundle>
+              ) : null}
+            </RdSection>
+            <RdSection
+              title="ラベル"
+              right={
+                labelGroups.length > 0 && host.labels_reported_at ? (
+                  <span className="rd-card-note">
+                    報告 {relativeText(host.labels_reported_at, now)}
+                  </span>
+                ) : null
+              }
+            >
+              {labelGroups.length === 0 ? (
+                <RdEmpty icon={<Tag size={16} />}>マシンからの報告はまだありません</RdEmpty>
+              ) : (
+                labelGroups.map((group) => (
+                  <RdKvRow key={group.head} label={group.head}>
+                    <RdMonoChips items={group.labels} />
+                  </RdKvRow>
+                ))
+              )}
+            </RdSection>
+            {host.config.platform === "darwin" && (
+              <RdSection
+                title="メモリの判定基準"
+                right={<span className="rd-card-note">Worker 起動時</span>}
+              >
+                <WorkloadRules />
+              </RdSection>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

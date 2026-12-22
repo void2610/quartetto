@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   SWIPE_MIN_DISTANCE,
   isHorizontallyScrollable,
-  panelTabSwipeAction,
   swipeAction,
   swipeDirection,
 } from "../src/swipe.js";
@@ -34,60 +33,15 @@ describe("swipeDirection", () => {
 });
 
 describe("swipeAction", () => {
-  const closed = { sidebarOpen: false, panelOpen: false, panelAvailable: true };
-  it("何も開いていないときの右スワイプで左のサイドバーを開く", () => {
-    expect(swipeAction(120, 5, closed)).toBe("openSidebar");
+  it("閉じているときの右スワイプで開き、開いているときの左スワイプで閉じる", () => {
+    expect(swipeAction(120, 5, false)).toBe(true);
+    expect(swipeAction(-120, 5, true)).toBe(false);
   });
-  it("何も開いていないときの左スワイプで作業パネルを開く", () => {
-    expect(swipeAction(-120, 5, closed)).toBe("openPanel");
-  });
-  it("作業パネルが無い画面では左スワイプで何も開かない", () => {
-    expect(swipeAction(-120, 5, { ...closed, panelAvailable: false })).toBeNull();
-    // パネルが無い画面でも右スワイプでサイドバーは開く
-    expect(swipeAction(120, 5, { ...closed, panelAvailable: false })).toBe("openSidebar");
-  });
-  it("左のサイドバーが開いているときの左スワイプで閉じる", () => {
-    expect(swipeAction(-120, 5, { ...closed, sidebarOpen: true })).toBe("closeSidebar");
-  });
-  it("左のサイドバーが開いているときの右スワイプは何もしない", () => {
-    expect(swipeAction(120, 5, { ...closed, sidebarOpen: true })).toBeNull();
-  });
-  it("作業パネルが開いているときの右スワイプで閉じる", () => {
-    expect(swipeAction(120, 5, { ...closed, panelOpen: true })).toBe("closePanel");
-  });
-  it("作業パネルが開いているときの左スワイプは何もしない", () => {
-    expect(swipeAction(-120, 5, { ...closed, panelOpen: true })).toBeNull();
-  });
-  it("縦スワイプと短い横の動きでは開け閉めしない", () => {
-    expect(swipeAction(20, 180, closed)).toBeNull();
-    expect(swipeAction(-20, -180, { ...closed, panelOpen: true })).toBeNull();
-    expect(swipeAction(30, 0, closed)).toBeNull();
-    expect(swipeAction(-30, 0, closed)).toBeNull();
-  });
-});
-
-describe("panelTabSwipeAction", () => {
-  it("待ちでの右スワイプはパネルを閉じる", () => {
-    expect(panelTabSwipeAction(120, 5, "waiting")).toBe("closePanel");
-  });
-  it("待ちでの左スワイプは次のタブ (動いている) へ移る", () => {
-    expect(panelTabSwipeAction(-120, 5, "waiting")).toBe("nextTab");
-  });
-  it("動いているでの左スワイプは次のタブへ、右スワイプは前のタブへ移る", () => {
-    expect(panelTabSwipeAction(-120, 5, "running")).toBe("nextTab");
-    expect(panelTabSwipeAction(120, 5, "running")).toBe("prevTab");
-  });
-  it("最近での左スワイプは何もしない", () => {
-    expect(panelTabSwipeAction(-120, 5, "recent")).toBeNull();
-  });
-  it("最近での右スワイプは前のタブ (動いている) へ移る", () => {
-    expect(panelTabSwipeAction(120, 5, "recent")).toBe("prevTab");
-  });
-  it("短い動きや縦の動きでは何もしない", () => {
-    expect(panelTabSwipeAction(30, 0, "waiting")).toBeNull();
-    expect(panelTabSwipeAction(-30, 0, "running")).toBeNull();
-    expect(panelTabSwipeAction(20, 180, "waiting")).toBeNull();
-    expect(panelTabSwipeAction(-20, -180, "recent")).toBeNull();
+  it("もう開いている・閉じている向きと、縦や短い動きでは何もしない", () => {
+    expect(swipeAction(120, 5, true)).toBeNull();
+    expect(swipeAction(-120, 5, false)).toBeNull();
+    expect(swipeAction(20, 180, false)).toBeNull();
+    expect(swipeAction(-30, 0, true)).toBeNull();
   });
 });
 

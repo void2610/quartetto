@@ -1,67 +1,17 @@
-import {
-  type ConsoleFinishedTasksPage,
-  type ConsoleSnapshot,
-  type ConsoleTaskItem,
-  routeHash,
+import type {
+  ConsoleFinishedTasksPage,
+  ConsoleSnapshot,
+  ConsoleTaskItem,
 } from "@quartetto/core/pure/console";
-import { ChevronDown, CircleCheck, Inbox, Pencil } from "lucide-react";
+import { ChevronDown, CircleCheck, Inbox } from "lucide-react";
 import * as React from "react";
-import { deletedTaskMessage, openProjectLabelEditor, taskMenuItems } from "./action-menus.js";
+import { deletedTaskMessage } from "./action-menus.js";
 import type { AppProps } from "./app-props.js";
-import { CtxTarget, NavMoreButton, useUndoableDelete } from "./context-menu.js";
-import { StatusChipLg, statusIcon, statusTone } from "./task-status.js";
-import { finishedTasksOf, mergeFinishedTasks, projectDisplayName, relativeText } from "./view.js";
-
-/** プロジェクトのタスクの一覧の項目 (左の一覧と同じ形) */
-function TaskRow({
-  snapshot,
-  task,
-  now,
-  onDeleteTask,
-}: {
-  snapshot: ConsoleSnapshot;
-  task: ConsoleTaskItem;
-  now: Date;
-  /** プロジェクト画面の進行中の行だけが渡す。渡された行は「…」と「タスクを消す」を出す */
-  onDeleteTask?: (task: ConsoleTaskItem) => void;
-}) {
-  const tone = statusTone(task.status);
-  const items = taskMenuItems(
-    snapshot,
-    task,
-    false,
-    onDeleteTask ? { onDelete: () => onDeleteTask(task) } : undefined,
-  );
-  const row = (
-    <a
-      className="task-row"
-      href={routeHash({ kind: "task", taskId: task.id })}
-      data-task-row={task.id}
-    >
-      <span className={`status-circle tone-${tone}`}>{statusIcon(task.status)}</span>
-      {/* FIX-61 (11): スマホでは題名とメタを2段に組む (CSS で出し分ける) */}
-      <span className="task-row-main">
-        <span className="t-title">{task.title}</span>
-        <span className="t-meta">
-          <StatusChipLg status={task.status} />
-          <span className="activity-time">{relativeText(task.updated_at, now)}</span>
-        </span>
-      </span>
-    </a>
-  );
-  return (
-    <CtxTarget label="タスクのメニュー" excerpt={task.title} items={items}>
-      {onDeleteTask ? (
-        <div className="task-row-wrap">
-          {row}
-          <NavMoreButton label="タスクのメニュー" items={items} />
-        </div>
-      ) : (
-        row
-      )}
-    </CtxTarget>
-  );
-}
+import { Page } from "./cards.js";
+import { useUndoableDelete } from "./context-menu.js";
+import { WorkGroups } from "./tasks-view.js";
+import { finishedTasksOf, mergeFinishedTasks } from "./view.js";
+import { WorkItem } from "./work-row.js";
 
 /** 終わったタスクの区切り。最初は閉じておき、見出しに件数を出す。開くと20件ずつ読み足せる */
 export function FinishedTasksSection({
@@ -161,7 +111,7 @@ export function FinishedTasksSection({
   if (shownTotal === 0) return null;
 
   return (
-    <section className="finished-tasks" data-finished-tasks>
+    <section className="ov-card finished-tasks" data-finished-tasks>
       <button
         type="button"
         className="decision-done-toggle finished-toggle"
@@ -190,7 +140,14 @@ export function FinishedTasksSection({
             </div>
           ) : null}
           {shownItems.map((task) => (
-            <TaskRow key={task.id} snapshot={snapshot} task={task} now={now} />
+            <WorkItem
+              key={task.id}
+              row={{ task }}
+              snapshot={snapshot}
+              now={now}
+              grouped
+              hideProject
+            />
           ))}
           {error ? <p className="send-error">{error}</p> : null}
           {loading ? <p className="finished-status">読み込み中…</p> : null}
@@ -227,19 +184,10 @@ export function ProjectView({
   finishedTasks?: ConsoleFinishedTasksPage;
   onCancelTask?: AppProps["onCancelTask"];
 }) {
-  const project =
-    projectId === null ? null : (snapshot.projects ?? []).find((p) => p.id === projectId);
-  const name = projectId === null ? "未分類" : project ? projectDisplayName(project) : projectId;
   const undoable = useUndoableDelete();
   // 消したタスクは Hub へ送る前から一覧から外し、終わったタスクとして出す
   const [deletedTasks, setDeletedTasks] = React.useState<ConsoleTaskItem[]>([]);
-  const tasks = snapshot.tasks.filter(
-    (t) =>
-      t.project_id === projectId &&
-      t.status !== "done" &&
-      t.status !== "cancelled" &&
-      !deletedTasks.some((d) => d.id === t.id),
-  );
+  const hidden = React.useMemo(() => new Set(deletedTasks.map((t) => t.id)), [deletedTasks]);
   const deleteTask = React.useCallback(
     (task: ConsoleTaskItem) => {
       undoable.request({
@@ -261,38 +209,17 @@ export function ProjectView({
     [undoable, onCancelTask],
   );
   return (
-    <div className="page-wrap">
-      <div className="page-inner">
-        <div className="project-head">
-          <h1 className="task-title">{name}</h1>
-          {project ? (
-            <button
-              type="button"
-              className="project-label-btn"
-              data-project-label-open={project.id}
-              aria-label="名前と目印を変える"
-              onClick={() => openProjectLabelEditor(project.id)}
-            >
-              <Pencil size={16} />
-            </button>
-          ) : null}
-        </div>
-        <div>
-          {tasks.length === 0 ? (
-            <div className="empty-state">
-              <Inbox size={24} />
-              <span>タスクはありません</span>
-            </div>
-          ) : null}
-          {tasks.map((task) => (
-            <TaskRow
-              key={task.id}
-              snapshot={snapshot}
-              task={task}
-              now={now}
-              onDeleteTask={onCancelTask ? deleteTask : undefined}
-            />
-          ))}
+    <Page name="project" narrow>
+      <div className="ov-column">
+        <div className="ov-card">
+          <WorkGroups
+            snapshot={snapshot}
+            now={now}
+            projectId={projectId}
+            prs
+            hidden={hidden}
+            onDelete={onCancelTask ? deleteTask : undefined}
+          />
         </div>
         <FinishedTasksSection
           key={projectId ?? "none"}
@@ -305,6 +232,6 @@ export function ProjectView({
           localFinished={deletedTasks.filter((t) => t.project_id === projectId)}
         />
       </div>
-    </div>
+    </Page>
   );
 }

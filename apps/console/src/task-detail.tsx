@@ -1,27 +1,28 @@
+import { prStateOf } from "@quartetto/core/pure/artifact-view";
 import {
   type ConsoleSnapshot,
   type ConsoleTaskDetail,
   filterConsoleEvents,
   leaseOwner,
   leaseThreadLink,
-  routeHash,
   taskNowLine,
   taskSummary,
   withCurrentStatusRow,
 } from "@quartetto/core/pure/console";
-import { ChevronRight, ExternalLink, Inbox } from "lucide-react";
+import { WORKER_TEXT_ARTIFACT_KIND } from "@quartetto/core/pure/report";
+import { ExternalLink, GitPullRequest, Inbox } from "lucide-react";
 import { taskMenuItems } from "./action-menus.js";
 import type { AppProps } from "./app-props.js";
 import { NavMoreButton } from "./context-menu.js";
 import { FoldedNotes } from "./full-text.js";
 import { Markdown } from "./markdown.js";
-import { ProjectMark } from "./project-mark.js";
 import { TaskActions } from "./task-actions.js";
+import { TaskReport, TaskRequest } from "./task-content.js";
 import { useTaskInstructions } from "./task-instructions.js";
 import { TaskOwners, taskOwners } from "./task-owners.js";
 import { StatusChipLg } from "./task-status.js";
 import { ArtifactRow, TimelineList, taskTimeline } from "./timeline.js";
-import { formatDateTime, formatHm, projectDisplayName, relativeText, titleNumber } from "./view.js";
+import { formatDateTime, formatHm, prNumber, prUrl, relativeText, titleNumber } from "./view.js";
 import { WorkloadHistory } from "./workload.js";
 
 /** タスク詳細の読み込み中の形 */
@@ -71,6 +72,16 @@ export function TaskSkeleton() {
   );
 }
 
+/** レビューの対象が1つに決まるときだけ、その PR を見出しから開けるようにする */
+function openPullRequest(artifacts: ConsoleTaskDetail["artifacts"]) {
+  const open = artifacts.filter((a) => a.kind === "pr" && prStateOf(a.state) === "open");
+  const [pr] = open;
+  if (!pr || open.length > 1) return null;
+  const url = prUrl(pr.ref);
+  const number = prNumber(pr.ref);
+  return url && number ? { url, number: `#${number}` } : null;
+}
+
 /** タスクの詳細 */
 export function TaskDetailView({
   detail,
@@ -88,10 +99,8 @@ export function TaskDetailView({
   const { task } = detail;
   // FIX-61 (14): 要約があれば先に出し、メモの全文は「全文を見る」で開く
   const memoSummary = taskSummary(task.data);
-  const project = (snapshot.projects ?? []).find((p) => p.id === task.project_id);
   // 番号は題名の先頭から取る (tsk_ の ID は出さない)。無ければチップ自体を出さない
   const number = titleNumber(task.title);
-  const crumbTail = number ?? task.title.slice(0, 20);
   const activeLeases = detail.leases.filter((l) => l.status === "active" && l.task_id === task.id);
   const activeLease = activeLeases[0] ?? null;
   const primaryLease =
@@ -110,6 +119,9 @@ export function TaskDetailView({
     task,
     taskTimeline(filterConsoleEvents(detail.events), instructions.history, owners),
   );
+  // 報告の全文は「結果」に出す
+  const artifacts = detail.artifacts.filter((a) => a.kind !== WORKER_TEXT_ARTIFACT_KIND);
+  const openPr = task.status === "review" ? openPullRequest(artifacts) : null;
   const outputArtifacts = detail.artifacts.filter((a) => a.kind === "commit" || a.kind === "pr");
   const dayOf = (iso: string) =>
     new Intl.DateTimeFormat("ja-JP", {
@@ -121,23 +133,6 @@ export function TaskDetailView({
   return (
     <div className="page-wrap">
       <div className="page-inner">
-        <nav className="breadcrumb" aria-label="パンくず">
-          {task.project_id ? (
-            <a href={routeHash({ kind: "project", projectId: task.project_id })}>
-              <ProjectMark project={project} seed={task.project_id} />
-              <span className="crumb-name">
-                {project ? projectDisplayName(project) : task.project_id}
-              </span>
-            </a>
-          ) : (
-            <a href="#/projects/none">
-              <Inbox size={14} />
-              <span className="crumb-name">未分類</span>
-            </a>
-          )}
-          <ChevronRight size={14} style={{ flex: "none" }} />
-          <span className="crumb-tail">{crumbTail}</span>
-        </nav>
         <header className="task-head">
           <div
             style={{
@@ -152,6 +147,17 @@ export function TaskDetailView({
             <div className="task-title-row">
               <h1 className="task-title">{task.title}</h1>
               <div className="task-title-actions">
+                {openPr ? (
+                  <a
+                    className="btn-pill-accent"
+                    href={openPr.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <GitPullRequest size={16} />
+                    PR {openPr.number} を開く
+                  </a>
+                ) : null}
                 {link ? (
                   <a className="btn-pill-surface" href={link.url}>
                     <ExternalLink size={16} />
@@ -161,7 +167,7 @@ export function TaskDetailView({
                 <NavMoreButton
                   label="タスクのメニュー"
                   buttonRef={instructions.trigger}
-                  items={taskMenuItems(snapshot, task, false, {
+                  items={taskMenuItems(snapshot, task, {
                     withinTask: true,
                     instructions: instructions.items,
                   })}
@@ -199,22 +205,21 @@ export function TaskDetailView({
         />
         <div className="detail-grid">
           <div className="detail-left">
-            <section className="section-card surface" aria-label="メモ">
-              <h2 className="section-title">メモ</h2>
-              {task.notes ? (
-                memoSummary ? (
+            <TaskReport detail={detail} now={now} />
+            <TaskRequest data={task.data} />
+            {task.notes ? (
+              <section className="section-card surface" aria-label="メモ">
+                <h2 className="section-title">メモ</h2>
+                {memoSummary ? (
                   <>
                     <p className="activity-summary">{memoSummary}</p>
                     <FoldedNotes taskId={task.id} notes={task.notes} />
                   </>
                 ) : (
                   <Markdown>{task.notes}</Markdown>
-                )
-              ) : (
-                <p className="activity-desc">メモはありません</p>
-              )}
-            </section>
-            <WorkloadHistory leases={detail.leases} snapshot={snapshot} taskId={task.id} />
+                )}
+              </section>
+            ) : null}
             <section className="section-card bordered" aria-label="経過">
               <h2 className="section-title">経過</h2>
               {events.length === 0 ? (
@@ -242,17 +247,18 @@ export function TaskDetailView({
             {instructions.dialogs}
             <section className="section-card bordered tight" aria-label="成果物">
               <h2 className="section-title">成果物</h2>
-              {detail.artifacts.length === 0 ? (
+              {artifacts.length === 0 ? (
                 <div className="empty-state">
                   <Inbox size={24} />
                   <span>成果物はまだありません</span>
                 </div>
               ) : (
-                detail.artifacts.map((a) => (
+                artifacts.map((a) => (
                   <ArtifactRow key={a.id} artifact={a} snapshot={snapshot} now={now} />
                 ))
               )}
             </section>
+            <WorkloadHistory leases={detail.leases} snapshot={snapshot} taskId={task.id} />
           </div>
         </div>
       </div>
