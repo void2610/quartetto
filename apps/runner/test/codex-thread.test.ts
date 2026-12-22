@@ -64,10 +64,13 @@ function setup(fail = false, waitingOn: string | null = null) {
   return { home, caps, lease, calls };
 }
 
-it("会話 ID は控えた session_id を優先し、無ければログ先頭の thread.started から読む", () => {
+it("会話 ID は控えた session_id を優先し、無ければログ先頭の記録から読む", () => {
   const head = `${JSON.stringify({ type: "thread.started", thread_id: "019a-thread-01" })}\n`;
   expect(codexSessionFrom("saved-thread-02\n", head)).toBe("saved-thread-02");
   expect(codexSessionFrom("", head)).toBe("019a-thread-01");
+  // App Server で動かしたときの記録 (いまの既定)
+  const live = `${JSON.stringify({ type: "qt.session", id: "019b-thread-03" })}\n{"type":"qt.progress","note":"調査"}\n`;
+  expect(codexSessionFrom("", live)).toBe("019b-thread-03");
   expect(codexSessionFrom("", "not json\n")).toBeNull();
   expect(codexSessionFrom("bad id;rm", "")).toBeNull();
 });

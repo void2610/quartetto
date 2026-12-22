@@ -35,9 +35,11 @@ export function codexSessionFrom(saved: string, head: string): string | null {
   if (SESSION_ID.test(id)) return id;
   for (const line of head.split("\n")) {
     try {
-      const ev = JSON.parse(line) as { type?: unknown; thread_id?: unknown };
-      if (ev.type === "thread.started" && typeof ev.thread_id === "string")
-        return SESSION_ID.test(ev.thread_id) ? ev.thread_id : null;
+      const ev = JSON.parse(line) as { type?: unknown; id?: unknown; thread_id?: unknown };
+      // App Server で動かすと qt.session、exec で動かすと thread.started に会話 ID が載る
+      const found =
+        ev.type === "qt.session" ? ev.id : ev.type === "thread.started" ? ev.thread_id : null;
+      if (typeof found === "string") return SESSION_ID.test(found) ? found : null;
     } catch {}
   }
   return null;
