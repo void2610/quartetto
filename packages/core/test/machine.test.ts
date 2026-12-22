@@ -21,8 +21,10 @@ describe("マシンの読み方", () => {
       demand_mb: 17 * GB,
       free_mb: 0,
       overflow_mb: GB,
-      memory: "bad",
+      memory: "warn",
     });
+    const heavy = { ...base, swap: { total_mb: 8 * GB, used_mb: 8 * GB } };
+    expect(machineView(heavy).memory).toBe("bad");
   });
 
   it("重い作業の合計が端末全体の値を超えても、箱の中身が負にならない", () => {

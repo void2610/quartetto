@@ -55,7 +55,8 @@ export function machineView(m: MachineReport): MachineView {
   const demand = Math.max(m.memory.used_mb + (m.swap?.used_mb ?? 0), heavy);
   const total = m.memory.total_mb;
   const ratio = share(m.load, m.cores);
-  const memory: Tone = demand > total ? "bad" : demand > total * 0.9 ? "warn" : "ok";
+  // 動いていないアプリがスワップに残っているだけでも少し超えるので、大きく超えたときだけ悪いとみなす
+  const memory: Tone = demand > total * 1.1 ? "bad" : demand > total * 0.9 ? "warn" : "ok";
   const cpu: Tone = ratio > 1.5 ? "bad" : ratio > 1 ? "warn" : "ok";
   const free = m.disk ? share(m.disk.free_mb, m.disk.total_mb) : 1;
   const freeMb = m.disk?.free_mb ?? Number.POSITIVE_INFINITY;

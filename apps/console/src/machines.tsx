@@ -65,7 +65,7 @@ function Slots({ active, max }: { active: number; max: number | null }) {
 /** いま使えるメモリの言い方。物理メモリを超えた分はスワップに出ていて、動きが遅くなる */
 function roomText(view: MachineView): string {
   return view.overflow_mb > 0
-    ? `メモリが ${gbText(view.overflow_mb)} GB 足りません`
+    ? `メモリから ${gbText(view.overflow_mb)} GB あふれています`
     : `メモリの残り ${gbText(view.free_mb)} GB`;
 }
 

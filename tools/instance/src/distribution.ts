@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { requireProfile } from "@quartetto/connection/profile";
@@ -35,6 +36,19 @@ export async function buildDistribution(dir: string) {
   writeFileSync(join(dir, "client.json"), JSON.stringify({ runner, relay, gui }), { mode: 0o600 });
 }
 
+/** 作業コピーの版。Git の外から動かすときは null */
+export function sourceVersion(): string | null {
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
 export async function withDistribution<T>(
   env: Env,
   config: Instance,
@@ -43,6 +57,7 @@ export async function withDistribution<T>(
   const repository = requireProfile(env).operations?.repository;
   if (!repository) throw new Error("運用リポジトリを quartetto init --repo で指定してください");
   const hub = join(root, "apps/hub");
+  const version = sourceVersion();
   mkdirSync(join(hub, "dist"), { recursive: true });
   const dir = mkdtempSync(join(hub, "dist/runner-"));
   try {
@@ -52,7 +67,7 @@ export async function withDistribution<T>(
 [vars]
 RUNNER_HUB_URL = ${JSON.stringify(config.hub_url)}
 RUNNER_REPOSITORY = ${JSON.stringify(repository)}
-
+${version ? `VERSION = ${JSON.stringify(version)}\n` : ""}
 [assets]
 directory = ${JSON.stringify(relative(hub, dir))}
 binding = "RUNNER_BUNDLE"

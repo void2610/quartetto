@@ -135,7 +135,7 @@ describe("概況", () => {
     expect(document.querySelector(".nav-badge")).toBeNull();
   });
 
-  it("物理メモリに収まらない分は、足りない量として出す", () => {
+  it("物理メモリに収まらない分は、あふれた量として出す", () => {
     const heavy = [report.heavy[0], report.heavy[0]].map((p) => ({
       ...(p as (typeof report.heavy)[number]),
       memory_mb: 6 * GB,
@@ -144,7 +144,7 @@ describe("概況", () => {
       report: { ...report, swap: { total_mb: 8 * GB, used_mb: 9 * GB }, heavy },
     });
     show("#/", status({ machines: [full] }));
-    expect(screen.getByText("メモリが 3 GB 足りません")).toBeTruthy();
+    expect(screen.getByText("メモリから 3 GB あふれています")).toBeTruthy();
     expect(document.querySelector(".box-scale")).not.toBeNull();
     expect(document.querySelector(".cargo.is-free")).toBeNull();
   });

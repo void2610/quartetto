@@ -1,19 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivate } from "@quartetto/connection/profile";
 import { runtimeDirectory } from "@quartetto/core/pure/connection";
 import { z } from "zod";
-import {
-  type Env,
-  type Instance,
-  paths,
-  readAdmin,
-  readInstance,
-  root,
-  saveInstance,
-} from "./config.js";
+import { type Env, type Instance, paths, readAdmin, readInstance, saveInstance } from "./config.js";
+import { sourceVersion } from "./distribution.js";
 import {
   type Command,
   type Surface,
@@ -158,11 +150,8 @@ export async function deploy(env: Env, args: string[]) {
       saveInstance(env, config, true);
     }
     try {
-      const head = execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: root,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      }).trim();
+      const head = sourceVersion();
+      if (!head) throw new Error();
       recordDeployment(env, target, head);
     } catch {
       throw new Error(

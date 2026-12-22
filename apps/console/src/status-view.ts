@@ -265,7 +265,7 @@ export function alertsOf(status: ConsoleStatus, now: Date): string[] {
   for (const m of machinesOf(status)) {
     if (!m.enabled || !m.report) continue;
     const v = machineView(m.report);
-    if (v.memory === "bad") alerts.push(`${m.name} のメモリが足りません`);
+    if (v.memory === "bad") alerts.push(`${m.name} のメモリがあふれています`);
     if (v.disk === "bad")
       alerts.push(`${m.name} のディスクの空きが ${gbText(m.report.disk?.free_mb ?? 0)} GB です`);
   }
