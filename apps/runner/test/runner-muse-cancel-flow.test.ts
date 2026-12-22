@@ -78,6 +78,15 @@ it.each([
     true,
   ],
   [
+    "タスクごと取り消され、返事を書く前に自分で止まっていて停止ボタンが無い",
+    "task",
+    "owned",
+    ["status", "cancel", "status", "archive"],
+    { state: "needs_input", stop_visible: false, busy: false, panel_status: "リンク済み" },
+    false,
+    false,
+  ],
+  [
     "返事を書く前に自分で止まっていて、停止ボタンが無い",
     "cancel",
     "owned",
@@ -160,7 +169,7 @@ it.each([
       version: 1,
       input: { kind: "muse", project_id: "sample" },
       external_ref: ref,
-      control,
+      control: control === "task" ? null : control,
     };
     vi.mocked(inspect).mockImplementation(async () => ({
       source: "thread",
