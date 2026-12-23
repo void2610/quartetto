@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { manualApproveCandidates } from "../src/approve-choice.js";
@@ -21,6 +20,7 @@ import {
   stripBidiMarks,
   toMuseStatus,
 } from "../src/state.js";
+import { tempDir } from "./temp-dir.js";
 
 // 2026-12-12 実測の承認カード (入力欄の上、data-testid="hatch-inline-approval-card")。
 // ブラウザを開く承認は「このタスクに許可／常に許可／許可しない」で、
@@ -396,7 +396,7 @@ describe("承認ボタンが見つからないときの理由分け", () => {
 
 describe("診断の保存 (撮影と DOM)", () => {
   it("両方書けたときだけ、実在する保存先を返す", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-diag-"));
+    const dir = tempDir("qt-muse-diag-");
     const result = await saveDiagnosticsTo(dir, "approve", {
       screenshot: async ({ path }) => writeFileSync(path, "png-bytes"),
       content: async () => "<html>承認カード</html>",
@@ -411,7 +411,7 @@ describe("診断の保存 (撮影と DOM)", () => {
   });
 
   it("書けなければ保存先を返さず、エラーの文に失敗したことを書く", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-diag-"));
+    const dir = tempDir("qt-muse-diag-");
     const result = await saveDiagnosticsTo(dir, "approve", {
       screenshot: async () => {
         throw new Error("screenshot failed");
@@ -427,7 +427,7 @@ describe("診断の保存 (撮影と DOM)", () => {
   });
 
   it("空のファイルしか書けなければ失敗として扱う", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-diag-"));
+    const dir = tempDir("qt-muse-diag-");
     const result = await saveDiagnosticsTo(dir, "approve", {
       screenshot: async ({ path }) => writeFileSync(path, ""),
       content: async () => "<html></html>",

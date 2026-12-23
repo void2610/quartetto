@@ -1,8 +1,6 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { RawWindow } from "../src/driver.js";
+import { tempDir } from "./temp-dir.js";
 
 type Mod = typeof import("../src/queued-reply.js");
 let mod: Mod;
@@ -29,7 +27,7 @@ function conversation(landed = false): RawWindow {
 }
 
 beforeAll(async () => {
-  process.env.QT_MUSE_QUEUED_DIR = mkdtempSync(join(tmpdir(), "qt-muse-queued-"));
+  process.env.QT_MUSE_QUEUED_DIR = tempDir("qt-muse-queued-");
   mod = await import("../src/queued-reply.js");
 });
 

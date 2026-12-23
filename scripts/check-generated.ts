@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { GENERATED_DIRS, buildAllMods } from "./build-mods.js";
 
-// 生成物がソースから作り直したものと一致するか確認する (MR-03)。
+// 生成物がソースから作り直したものと一致するか確認する。
 // 一時ディレクトリへビルドし直し、既存の生成物とハッシュ比較する。
 const ROOT = join(dirname(new URL(import.meta.url).pathname), "..");
 
@@ -54,7 +54,8 @@ try {
     }
   }
   console.log(ok ? "check:generated OK" : "check:generated NG (pnpm build:mods を実行すること)");
-  process.exit(ok ? 0 : 1);
+  // process.exit で抜けると、下の片付けが動かず一時フォルダが残る
+  process.exitCode = ok ? 0 : 1;
 } finally {
   await rm(tmp, { recursive: true, force: true });
 }

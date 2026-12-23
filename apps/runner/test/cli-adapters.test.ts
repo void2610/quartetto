@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
@@ -263,7 +263,7 @@ describe("codex アダプター", () => {
     }
   });
 
-  it("終わって最後のメッセージに qt-report があれば finished (EX-05 検証つき)", async () => {
+  it("終わって最後のメッセージに qt-report があれば finished (検証つき)", async () => {
     const { caps } = fakeCaps({
       snapshot: snapshot({ alive: false, exit: 0, events: "", last: reportText }),
     });
@@ -479,11 +479,15 @@ describe("antigravity アダプター", () => {
     const lines = read.split("\n").filter((l) => l.startsWith("MT=") || l.includes("QT_MTIME"));
     const bin = mkdtempSync(join(tmpdir(), "qt-stat-"));
     writeFileSync(join(bin, "stat"), fakeStat, { mode: 0o755 });
-    const out = execFileSync("/bin/sh", ["-c", `DIR=${bin}\n${lines.join("\n")}`], {
-      env: { PATH: `${bin}:/usr/bin:/bin` },
-      encoding: "utf8",
-    });
-    expect(out.trim()).toBe("QT_MTIME:1796978304");
+    try {
+      const out = execFileSync("/bin/sh", ["-c", `DIR=${bin}\n${lines.join("\n")}`], {
+        env: { PATH: `${bin}:/usr/bin:/bin` },
+        encoding: "utf8",
+      });
+      expect(out.trim()).toBe("QT_MTIME:1796978304");
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 
   it("共通基盤は spec だけで作れる (antigravitySpec)", async () => {

@@ -1,14 +1,14 @@
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { LockTimeoutError, acquireLock } from "../src/lock.js";
+import { tempDir } from "./temp-dir.js";
 
 function tempLockPath(): string {
-  return join(mkdtempSync(join(tmpdir(), "qt-muse-lock-")), "qt-muse.lock");
+  return join(tempDir("qt-muse-lock-"), "qt-muse.lock");
 }
 
-describe("プロファイルのロック (FIX-24)", () => {
+describe("プロファイルのロック", () => {
   it("取って解放すれば、また取れる", async () => {
     const path = tempLockPath();
     const first = await acquireLock(path, { timeoutMs: 1_000 });

@@ -3,17 +3,16 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { tempDir } from "./temp-dir.js";
 
 const OLD_DIST =
   'export function runCli() { console.log(JSON.stringify({ tasks: [], version: "old" })); }\n';
@@ -23,7 +22,7 @@ const FIXED_SRC =
 
 /** 本物の bin と build.mjs を写した、リポジトリと同じ形の一時的な作業場所を作る */
 function fixture(withDist: boolean): { root: string; bin: string; dist: string; src: string } {
-  const root = mkdtempSync(join(tmpdir(), "qt-muse-rebuild-"));
+  const root = tempDir("qt-muse-rebuild-");
   const tool = join(root, "tools", "qt-muse");
   mkdirSync(join(tool, "bin"), { recursive: true });
   mkdirSync(join(tool, "src"), { recursive: true });

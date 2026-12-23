@@ -1,6 +1,3 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   type ThreadRowRef,
@@ -19,6 +16,7 @@ import {
   toMuseStatus,
   writeSideChatScanRecord,
 } from "../src/state.js";
+import { tempDir } from "./temp-dir.js";
 
 // 2026-12-12 の診断 DOM の形を写したフィクスチャ (実在の見出し・パスは含まない)。
 // 一覧はメインチャット + サイドチャットの行 (span[title]、開いている行だけ aria-current) で、
@@ -233,7 +231,7 @@ describe("サイドチャットの許可の求めの走査", () => {
   });
 
   it("走査の控えは lease ごとに書き読みできる", () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-scan-"));
+    const dir = tempDir("qt-muse-scan-");
     const record = {
       fingerprint: "abc",
       unchanged_since: "2026-12-12T10:00:00.000Z",
@@ -300,7 +298,7 @@ function recheckFixture(cardText: string | null) {
 
 describe("押し終えた許可カードの控え", () => {
   it("approve で A を押したら控えの A は消え、次の判定は cached が null で走査できる", () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-scan-"));
+    const dir = tempDir("qt-muse-scan-");
     const t0 = new Date("2026-12-12T10:00:00+09:00");
     const fingerprint = sideChatScanFingerprint({
       messages: ["作業中です"],
@@ -347,7 +345,7 @@ describe("押し終えた許可カードの控え", () => {
   });
 
   it("lease が分かれば、本文が替わっていてもその lease の控えを消す", () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-scan-"));
+    const dir = tempDir("qt-muse-scan-");
     writeSideChatScanRecord(
       "lse_example",
       {

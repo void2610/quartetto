@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { selectThreadPanelItemsBySentAt } from "../src/panel.js";
@@ -9,6 +8,7 @@ import {
   sentAtOfDay,
   sentAtsFromDividerTexts,
 } from "../src/sent-at.js";
+import { tempDir } from "./temp-dir.js";
 
 const THREAD_URL = "https://muse.ai/thread/aaaaaaaa-1111-4111-8111-111111111111";
 const THREAD_ID = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -100,7 +100,7 @@ describe("送った時刻の控え", () => {
   });
 
   it("古い形式の控え {sent_at: ISO} を読める", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-sent-"));
+    const dir = tempDir("qt-muse-sent-");
     writeFileSync(
       join(dir, `${THREAD_ID}.json`),
       JSON.stringify({ sent_at: new Date(2026, 11, 9, 15, 48).toISOString() }),
@@ -114,7 +114,7 @@ describe("送った時刻の控え", () => {
   });
 
   it("送るたびに今日の時刻が新しい順に積まれ、古い形式も新しい形式へ移る", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-sent-"));
+    const dir = tempDir("qt-muse-sent-");
     writeFileSync(
       join(dir, `${THREAD_ID}.json`),
       JSON.stringify({ sent_at: new Date(2026, 11, 8, 23, 59).toISOString() }),
@@ -134,7 +134,7 @@ describe("送った時刻の控え", () => {
   });
 
   it("控えは最大 10 件までで、古いものから落ちる", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "qt-muse-sent-"));
+    const dir = tempDir("qt-muse-sent-");
     const mod = await loadSentAt(dir);
     for (let minute = 0; minute < 12; minute++) {
       mod.recordSentAt(THREAD_URL, new Date(2026, 11, 9, 10, minute));
