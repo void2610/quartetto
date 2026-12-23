@@ -110,7 +110,12 @@ it("同時に引き換えても一度だけ発行し、平文を一覧・認証�
     expect.objectContaining({ id: ticket.id, device: "laptop", role: "hub" }),
   );
   expect(JSON.stringify(list.body)).not.toContain("_hash");
+  await env.DB.prepare(
+    "INSERT INTO connection_keys(id,role,device,invitation_expires_at,created_at,revoked_at) VALUES('dev_retired','request','lab','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-02T00:00:00Z')",
+  ).run();
   const keys = await createConsoleService(env.DB).connectionKeys();
+  // 廃止した用途の鍵は、名前の無い用途として画面に出さない
+  expect(keys.some((key) => key.id === "dev_retired")).toBe(false);
   expect(keys).toEqual(list.body.items);
   const item = keys.find((key) => key.id === ticket.id);
   expect(Object.keys(item ?? {}).sort()).toEqual([

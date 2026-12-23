@@ -143,7 +143,10 @@ export async function findDevice(db: D1Database, hash: string): Promise<Connecti
 
 export async function listDevices(db: D1Database) {
   const { results } = await db
-    .prepare(`SELECT ${META} FROM connection_keys ORDER BY created_at DESC,id`)
+    // 廃止した用途の鍵の記録は残っているので、今の用途だけを返す
+    .prepare(
+      `SELECT ${META} FROM connection_keys WHERE role IN (${CONNECTION_ROLES.map((r) => `'${r}'`)}) ORDER BY created_at DESC,id`,
+    )
     .all<ConnectionKeyInfo>();
   return results;
 }
