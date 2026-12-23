@@ -15,7 +15,14 @@ export function runnerHosts(env: Pick<Env, "START_RUNNER_HOST">) {
   ];
 }
 
-export type RunnerSelection = string[] | { hosts: string[]; withoutThread: Set<string> };
+export type RunnerSelection =
+  | string[]
+  | {
+      hosts: string[];
+      withoutThread: Set<string>;
+      /** 作業フォルダに途中の作業が残っていて、起動前に断るマシン */
+      unfinished: Set<string>;
+    };
 
 interface Node {
   host_id: string;
@@ -64,6 +71,7 @@ export async function readyRunners(
 ): Promise<Exclude<RunnerSelection, string[]>> {
   const { configured, results } = await nodes(env);
   const withoutThread = new Set<string>();
+  const unfinished = new Set<string>();
   for (const row of results) {
     const health: RunnerHealth | null = row.health ? JSON.parse(row.health) : null;
     if (
@@ -75,8 +83,9 @@ export async function readyRunners(
       configured.delete(row.host_id);
     }
     if (!health?.muse) withoutThread.add(row.host_id);
+    if (project && health?.work?.[project]) unfinished.add(row.host_id);
   }
-  return { hosts: [...configured], withoutThread };
+  return { hosts: [...configured], withoutThread, unfinished };
 }
 
 export function runnerHostFor(

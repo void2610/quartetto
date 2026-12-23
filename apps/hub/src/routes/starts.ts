@@ -893,6 +893,21 @@ async function claim(
     if (all.some((c) => c.available)) return null;
     return wait(all[0]?.reason ?? `no_${kind}_candidate`);
   }
+  // 途中の作業が残るフォルダでは起動前に断るので、ほかに始められるマシンがあれば譲る
+  if (!input.host_id && candidate.host_id && hosts.unfinished.has(candidate.host_id)) {
+    const others = await computeCandidates(db, requires, row.project_id, hosts);
+    if (
+      others.some(
+        (c) =>
+          c.available &&
+          c.kind === kind &&
+          c.host_id &&
+          !hosts.unfinished.has(c.host_id) &&
+          (!input.provider_id || c.provider_id === input.provider_id),
+      )
+    )
+      return null;
+  }
   // 引き受けてから断ると依頼元が出し直すことになるので、並ばせたまま次の問い合わせで空きを見る
   const noRoom = full.find((id) => requires.includes(`tool:${id}`));
   if (noRoom) return wait(workloadFullReason(noRoom));
