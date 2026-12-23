@@ -52,71 +52,57 @@ try {
       if (url.origin === origin && url.pathname.startsWith("/api/") && !res.ok())
         errors.push(`HTTP ${res.status()} ${url.pathname.split("/")[2]}`);
     });
-    const snap = page.waitForResponse(`${origin}/api/snapshot`);
+    const pending = new Set();
+    page.on("request", (req) => {
+      // 変更通知の /api/wait は応答まで長く待つので数えない
+      if (new URL(req.url()).pathname !== "/api/wait") pending.add(req);
+    });
+    for (const done of ["requestfinished", "requestfailed"])
+      page.on(done, (req) => pending.delete(req));
+    const read = page.waitForResponse(`${origin}/api/status`);
     if (local) {
       await page.setContent(
         `<form method="post" action="${origin}/__local/login"><input type="hidden" name="login" value="${token}"></form>`,
       );
       await page.locator("form").evaluate((form) => form.submit());
     } else await page.goto(`${origin}/#/`, { waitUntil: "domcontentloaded" });
-    const response = await snap;
+    const response = await read;
     assert.equal(response.status(), 200);
-    const data = await response.json();
-    await page.locator('[data-page="home"]').waitFor();
-    const capture = async (suffix) => {
+    const { machines } = await response.json();
+    const screens = [
+      ["overview", "", "overview"],
+      ["machines", "machines", "machines"],
+      ...machines.map(({ id }) => [
+        `machine-${id}`,
+        `machines/${encodeURIComponent(id)}`,
+        "machines",
+      ]),
+      ["ai", "ai", "ai"],
+      ["quartetto", "quartetto", "quartetto"],
+      ["settings", "settings", "settings"],
+    ];
+    for (const [suffix, route, kind] of screens) {
       const name = `${prefix}-${suffix}`;
-      if (only && !only.includes(name)) return;
+      if (only && !only.includes(name)) continue;
+      await page.evaluate((hash) => {
+        window.location.hash = hash;
+      }, `#/${route}`);
+      await page.locator(`[data-page="${kind}"]`).waitFor();
+      do await page.waitForTimeout(300);
+      while (pending.size);
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: join(out, `${name}.png`), animations: "disabled" });
       const overflow = await page.evaluate(() =>
-        Array.from(
-          document.querySelectorAll("html,.overview,.ov-card,.page-wrap,.res-pool,.tab-bar"),
-        )
+        Array.from(document.querySelectorAll("html,.page,.page-scroll,.page-inner,.tab-bar"))
           .filter((el) => el.scrollWidth > el.clientWidth + 1)
           .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
       );
       assert.deepEqual(errors, [], name);
       assert.deepEqual(overflow, [], name);
       console.log(`OK ${name}`);
-    };
-    await capture("home");
-    const routes = [
-      ["tasks", "tasks", '[data-page="tasks"]'],
-      ["finished", "tasks?finished", ".ov-item"],
-      ["reviews", "reviews", '[data-page="reviews"]'],
-      ["resources", "resources", '[data-page="resources"]'],
-      ["artifacts", "artifacts", "[data-artifacts-view]", "artifacts"],
-    ];
-    for (const [kind, collection, path] of [
-      ["project", "projects", "projects"],
-      ["task", "tasks", "tasks"],
-      ["agent", "agents", "resources/agents"],
-      ["host", "hosts", "resources/hosts"],
-    ]) {
-      const id = data[collection]?.[0]?.id;
-      if (id)
-        routes.push([
-          kind,
-          `${path}/${encodeURIComponent(id)}`,
-          "main :is(.page-wrap:not([aria-busy=true]),[data-page])",
-        ]);
     }
-    for (const [name, route, selector, api] of routes) {
-      if (only && !only.includes(`${prefix}-${name}`)) continue;
-      const loaded = api
-        ? page.waitForResponse((res) => new URL(res.url()).pathname === `/api/${api}`)
-        : undefined;
-      await page.evaluate((hash) => {
-        window.location.hash = hash;
-      }, `#/${route}`);
-      if (loaded) await (await loaded).finished();
-      await page.locator(selector).first().waitFor();
-      await page
-        .locator("main [aria-busy=true],main .skeleton")
-        .first()
-        .waitFor({ state: "hidden" });
-      await capture(name);
-    }
+    // 応答待ちの /api/wait が残ったまま閉じるので、中継の失敗は無視する
+    await context.unrouteAll({ behavior: "ignoreErrors" });
     await context.close();
   }
 } finally {
