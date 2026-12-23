@@ -7,7 +7,7 @@ import type { ProjectSettingsInput } from "@quartetto/core/pure/project-setup";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectsPage } from "../src/projects.js";
-import { folderView, foldersToFix } from "../src/status-view.js";
+import { folderView, readyMachines } from "../src/status-view.js";
 import { ToastHost } from "../src/toast.js";
 
 const at = "2026-03-04T03:00:00.000Z";
@@ -107,7 +107,7 @@ it("マシンごとに、作業を始められるかと、始められない理�
     "対象外",
     "応答なし",
   ]);
-  expect(foldersToFix(value, alpha)).toBe(2);
+  expect(readyMachines(value, alpha).map((m) => m.name)).toEqual(["desk"]);
   show("alpha", value);
   const row = (id: string) => document.querySelector(`[data-machine="${id}"]`)?.textContent;
   expect(row("den")).toContain(

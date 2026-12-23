@@ -34,7 +34,7 @@ import { Card, Disclosure } from "./parts.js";
 import { IconDialog } from "./project-icon.js";
 import { ProjectMark, ProjectTileMark } from "./project-mark.js";
 import { RuleDialog, RuleList, ruleTargets } from "./project-rules.js";
-import { folderView, foldersToFix, machinesOf } from "./status-view.js";
+import { folderView, machinesOf, readyMachines } from "./status-view.js";
 import { showToast } from "./toast.js";
 import { type FolderEditor, WorkspaceEditor } from "./workspace-editor.js";
 
@@ -745,7 +745,7 @@ function ProjectList({
   return (
     <nav className="card project-list" aria-label="プロジェクトの一覧">
       {status.projects.map((project) => {
-        const fix = foldersToFix(status, project);
+        const ready = readyMachines(status, project);
         return (
           <a
             key={project.id}
@@ -756,17 +756,15 @@ function ProjectList({
             <b>{projectDisplayName(project)}</b>
             {drafts.has(project.id) ? (
               <span className="unsaved">未保存</span>
-            ) : fix ? (
+            ) : (
               <span
                 className="state"
-                data-tone="warn"
-                title={`${fix} 台のマシンで、作業フォルダの対応が必要です`}
+                data-tone={ready.length ? "ok" : "warn"}
+                title={`作業を開始できるマシン：${ready.map((m) => m.name).join("・") || "なし"}`}
               >
                 <i />
-                {fix}
+                {ready.length} 台
               </span>
-            ) : (
-              <span />
             )}
             <small>{project.repo ?? "リポジトリなし"}</small>
           </a>

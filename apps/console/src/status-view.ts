@@ -332,6 +332,6 @@ export function folderView(machine: ConsoleMachine, project: ConsoleProjectItem)
   return { tone: "ok", label: "利用可", note: null };
 }
 
-/** 対応が要るマシンの台数 */
-export const foldersToFix = (status: ConsoleStatus, project: ConsoleProjectItem): number =>
-  machinesOf(status).filter((m) => m.enabled && folderView(m, project).tone === "warn").length;
+/** 作業を始められるマシン */
+export const readyMachines = (status: ConsoleStatus, project: ConsoleProjectItem) =>
+  machinesOf(status).filter((m) => m.enabled && folderView(m, project).tone === "ok");
