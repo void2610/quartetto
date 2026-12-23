@@ -15,12 +15,15 @@ pnpm build >/dev/null
 # Hub は本番のものに remote でつなぐ。名前を変えて本番の Console と混ざらないようにする
 "${root}/quartetto" preview-config console > "wrangler.e2e.$$.toml"
 pid=""
-cleanup() { [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "wrangler.e2e.$$.toml" "$keys"; }
+cleanup() { [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null; rm -rf "wrangler.e2e.$$.toml" "$keys"; }
 trap cleanup EXIT
+# pnpm は Linux で SIGTERM を子へ渡さないので、別のプロセスグループで動かしてグループごと止める
+set -m
 pnpm exec wrangler dev -c "wrangler.e2e.$$.toml" --port 8799 --persist-to "$keys/state" \
   --var "ACCESS_JWKS_JSON:$(cat "$keys/jwks.json")" \
   --var ACCESS_AUD:e2e-aud --var ACCESS_TEAM_DOMAIN:https://e2e.cloudflareaccess.com \
-  >"$keys/dev.log" 2>&1 &
+  </dev/null >"$keys/dev.log" 2>&1 &
 pid=$!
+set +m
 for _ in $(seq 60); do curl -s -o /dev/null http://localhost:8799/ && break; sleep 1; done
 node "$root/tools/console-shot/shot.mjs" "$keys/jwt.txt" "$out"

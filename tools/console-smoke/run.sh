@@ -17,13 +17,16 @@ conf="$PWD/wrangler.e2e.$$.toml"
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 "${root}/quartetto" preview-config console > "$conf"
 pid=""
-cleanup() { [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$conf" "$keys"; }
+cleanup() { [ -n "$pid" ] && kill -- "-$pid" 2>/dev/null; rm -rf "$conf" "$keys"; }
 trap cleanup EXIT
+# pnpm は Linux で SIGTERM を子へ渡さないので、別のプロセスグループで動かしてグループごと止める
+set -m
 pnpm exec wrangler dev -c "$conf" --port "$port" --persist-to "$keys/state" \
   --var "ACCESS_JWKS_JSON:$(cat "$keys/jwks.json")" \
   --var ACCESS_AUD:e2e-aud --var ACCESS_TEAM_DOMAIN:https://e2e.cloudflareaccess.com \
-  >"$keys/dev.log" 2>&1 &
+  </dev/null >"$keys/dev.log" 2>&1 &
 pid=$!
+set +m
 for _ in $(seq 60); do curl -s -o /dev/null "http://localhost:$port/" && break; sleep 1; done
 cd "$root"
 set +e
