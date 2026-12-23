@@ -17,6 +17,8 @@ import { ProjectMark } from "./project-mark.js";
 import { SettingsMenu, SettingsSwitch, useSettingsControls } from "./resource-settings.js";
 import { AddDevice } from "./runner-invite.js";
 import { machinesOf } from "./status-view.js";
+import { showToast } from "./toast.js";
+import { type FolderEditor, WorkspaceEditor } from "./workspace-editor.js";
 
 export type SaveProjectLabel = ConsoleApiShape["updateProjectLabel"];
 
@@ -24,6 +26,12 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
   const { view, controlsFor } = useSettingsControls(status.machines, hostSettingsUrl, {
     reorderUrl: "/api/hosts/reorder",
   });
+  // 閉じるアニメーションの間も、編集中のマシンを保つ
+  const [editing, setEditing] = React.useState<{ host: string; folder: FolderEditor | null }>({
+    host: "",
+    folder: null,
+  });
+  const closeEditor = () => setEditing((e) => ({ ...e, folder: null }));
   return (
     <Card title="マシン" right={<AddDevice hosts={status.machines} now={now} />}>
       <div className="setting-row is-machine is-head" aria-hidden="true">
@@ -35,7 +43,7 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
       </div>
       {view.map((machine) => {
         const controls = controlsFor(machine);
-        const root = machine.config.repo_root;
+        const root = typeof machine.config.repo_root === "string" ? machine.config.repo_root : null;
         return (
           <div className="setting-row is-machine" key={machine.id} data-machine={machine.id}>
             <a className="row-name" href={routeHash({ kind: "machines", hostId: machine.id })}>
@@ -48,9 +56,29 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
               onToggle={controls.onToggle}
             />
             <Stepper name={machine.name} value={machine.max_concurrency} onStep={controls.onStep} />
-            <span className="setting-note is-path">
-              {typeof root === "string" ? root : machine.start === "container" ? "—" : "未設定"}
-            </span>
+            {machine.start === "container" ? (
+              <span className="setting-note">—</span>
+            ) : (
+              <button
+                type="button"
+                className="setting-note is-path is-editable"
+                aria-label={`${machine.name} のリポジトリの親フォルダを変更（${root ?? "未設定"}）`}
+                onClick={() =>
+                  setEditing({
+                    host: machine.id,
+                    folder: {
+                      name: machine.name,
+                      project: null,
+                      current: root,
+                      fallback: root ?? "",
+                    },
+                  })
+                }
+              >
+                <span>{root ?? "未設定"}</span>
+                <Pencil size={14} aria-hidden="true" />
+              </button>
+            )}
             <SettingsMenu
               name={machine.name}
               enabled={machine.enabled}
@@ -61,6 +89,15 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
           </div>
         );
       })}
+      <WorkspaceEditor
+        host={editing.host}
+        folder={editing.folder}
+        close={closeEditor}
+        saved={() => {
+          closeEditor();
+          showToast("作業フォルダを保存しました。マシンでフォルダを確認します");
+        }}
+      />
     </Card>
   );
 }

@@ -709,6 +709,32 @@ a.row-name:hover {
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;
 }
+.setting-note.is-editable {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  max-width: 100%;
+  /* 文字の左端を、ほかの行の文字とそろえる */
+  margin-left: -8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-8);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.setting-note.is-editable > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setting-note.is-editable > svg {
+  flex: none;
+}
+.setting-note.is-editable:hover {
+  background: var(--tint-hover);
+  color: var(--text);
+}
 
 /* Quartetto が動いているか */
 .strip {

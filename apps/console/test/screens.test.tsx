@@ -288,6 +288,24 @@ describe("設定", () => {
     expect(await screen.findByText("Claude を無効にしました")).toBeTruthy();
   });
 
+  it("マシンのリポジトリの親フォルダを、その行から変える", async () => {
+    show("#/settings");
+    fireEvent.click(screen.getByRole("button", { name: /desk のリポジトリの親フォルダを変更/ }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "フォルダのパス" }), {
+      target: { value: "~/Documents/GitHub" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(posts).toEqual([
+        [
+          "/api/runners/workspace",
+          { host: "desk", project: null, path: "~/Documents/GitHub", previous: "~/src" },
+        ],
+      ]),
+    );
+    expect(await screen.findByText(/作業フォルダを保存しました/)).toBeTruthy();
+  });
+
   it("プロジェクトごとに、フォルダの無いマシンを名前で出す", () => {
     show("#/settings", status({ machines: [machine({ missing_projects: ["orchard"] })] }));
     const row = document.querySelector('[data-project="orchard"]') as HTMLElement;
