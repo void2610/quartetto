@@ -21,6 +21,7 @@ import {
   heavyName,
   projectDisplayName,
   projectOfFolder,
+  toolLabel,
 } from "./format.js";
 import { Card, KeyValue, StatePill, Stepper } from "./parts.js";
 import { ProjectMark } from "./project-mark.js";
@@ -40,7 +41,7 @@ export function MachineIcon({ machine }: { machine: ConsoleMachine }) {
   );
 }
 
-function osName({ labels, start }: ConsoleMachine): string {
+export function osName({ labels, start }: ConsoleMachine): string {
   if (start === "container") return "タスクごとの一時環境";
   if (labels.includes("os:macos")) return "macOS";
   return labels.includes("os:windows") ? "Windows（WSL）" : "Linux";
@@ -382,19 +383,9 @@ function Estimate({ report }: { report: MachineReport }) {
   );
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  unity: "Unity",
-  unreal: "Unreal Engine",
-  xcode: "Xcode",
-  claude: "Claude",
-  agy: "Antigravity",
-  codex: "Codex",
-};
-
 function Tools({ machine, status }: { machine: ConsoleMachine; status: ConsoleStatus }) {
   const tools = machine.labels.flatMap((label) => {
-    const id = /^tool:(.+)$/.exec(label)?.[1];
-    return id ? [TOOL_LABELS[id] ?? id] : [];
+    return label.startsWith("tool:") ? [toolLabel(label)] : [];
   });
   const agents = status.agents.filter((a) => a.enabled && a.fit_host_ids.includes(machine.id));
   return (

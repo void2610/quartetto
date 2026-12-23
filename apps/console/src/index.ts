@@ -2,6 +2,7 @@ import type { ConsoleApiShape } from "@quartetto/core/pure/console";
 // Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
 // 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
 // Console は HUB_TOKEN を持たない。
+import type { ProjectCreateInput, ProjectSettingsInput } from "@quartetto/core/pure/project-setup";
 import type { RunnerChange, WorkspaceChange } from "@quartetto/core/pure/runner-setup";
 import { type AccessConfig, AccessError, verifyAccessJwt } from "./access.js";
 
@@ -155,21 +156,17 @@ export async function handleConsoleRequest(
         }),
       );
     }
-    // FIX-58: プロジェクトの目印と表示名の変更
-    const labelMatch = /^\/api\/projects\/(.+)\/label$/.exec(url.pathname);
-    if (request.method === "POST" && labelMatch) {
-      const input = (await request.json()) as {
-        emoji?: unknown;
-        display_name?: unknown;
-      };
-      const emoji = typeof input.emoji === "string" ? input.emoji : null;
-      const displayName = typeof input.display_name === "string" ? input.display_name : null;
-      return Response.json(
-        await env.HUB.updateProjectLabel(decodeURIComponent(labelMatch[1] ?? ""), {
-          emoji,
-          display_name: displayName,
-        }),
-      );
+    const projectAction = /^\/api\/projects\/(settings|create|archive)$/.exec(url.pathname)?.[1];
+    if (request.method === "POST" && projectAction) {
+      if (!consoleJson(request, url)) return forbidden("Console から操作してください");
+      const body = await request.json();
+      if (projectAction === "settings")
+        return Response.json(await env.HUB.updateProject(body as ProjectSettingsInput));
+      if (projectAction === "create")
+        return Response.json(await env.HUB.createProject(body as ProjectCreateInput), {
+          status: 201,
+        });
+      return Response.json(await env.HUB.archiveProject(body as { id: string; archived: boolean }));
     }
     // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {

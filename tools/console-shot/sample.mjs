@@ -34,6 +34,9 @@ function host(id, name, start, labels, extra) {
     report: null,
     runner: { state: "ready", enabled: true, checked_at: ago(0) },
     missing_projects: [],
+    folders: Object.fromEntries(
+      ["orchard", "tidepool", "atlas"].map((id) => [id, { state: "ok", work: null }]),
+    ),
     ...extra,
   };
 }
@@ -85,13 +88,19 @@ const provider = (id, name, sort_order, extra) => ({
   last_used_at: null,
   ...extra,
 });
-const project = (id, name, emoji) => ({
+const sharedRule = "求められた範囲を超える機能を足さない";
+const project = (id, name, emoji, mode, requires, rules) => ({
   ...dates,
   id,
-  name,
+  name: id,
+  display_name: name,
   emoji,
   repo: `sample-team/${id}`,
-  config: {},
+  config: {
+    branch_policy: { mode, base: "main" },
+    default_requires: requires,
+    brief_rules: rules,
+  },
   status: "active",
 });
 const dayBefore = (n) => new Date(now - n * 86_400_000).toISOString().slice(0, 10);
@@ -104,7 +113,15 @@ function status(empty) {
     monitor: true,
     platform: null,
   };
-  const base = { machines: [], occupants: [], agents: [], providers: [], pools: [], projects: [] };
+  const base = {
+    machines: [],
+    occupants: [],
+    agents: [],
+    providers: [],
+    pools: [],
+    projects: [],
+    archived_projects: [],
+  };
   if (empty) return { ...base, service: { ...service, monitor: false } };
   return {
     machines: [
@@ -119,6 +136,11 @@ function status(empty) {
           unity_room: null,
         },
         missing_projects: ["orchard"],
+        folders: {
+          orchard: { state: "missing", work: null },
+          tidepool: { state: "ok", work: null },
+          atlas: { state: "ok", work: null },
+        },
       }),
       host("laptop", "laptop", "relay", ["os:macos", "tool:claude", "tool:codex", "tool:unity"], {
         sort_order: 2,
@@ -148,6 +170,11 @@ function status(empty) {
             unity("orchard", 3.7, "ai", 3),
           ],
           unity_room: 2,
+        },
+        folders: {
+          orchard: { state: "ok", work: { branch: "feat/harvest", changes: 3, unpushed: 0 } },
+          tidepool: { state: "ok", work: null },
+          atlas: { state: "ok", work: null },
         },
       }),
       host("cloud", "クラウド", "container", ["os:linux", "tool:claude"], {
@@ -211,9 +238,30 @@ function status(empty) {
       ]),
     ],
     projects: [
-      project("orchard", "果樹園のシミュレーション", "🍎"),
-      project("tidepool", "潮だまり", "🐚"),
-      project("atlas", "Atlas", null),
+      project(
+        "orchard",
+        "果樹園のシミュレーション",
+        "🍎",
+        "pr",
+        ["tool:unity"],
+        [
+          "ゲームに固有でない処理はゲームのリポジトリに書かず、共通ライブラリに置く。迷ったら共通ライブラリに置く",
+          sharedRule,
+          "画面が変わる PR には、変更前と変更後の画像を載せる",
+        ],
+      ),
+      project("tidepool", "潮だまり", "🐚", "direct", ["tool:unity"], [sharedRule]),
+      project("atlas", "Atlas", null, "direct", [], []),
+    ],
+    archived_projects: [
+      {
+        id: "lighthouse",
+        name: "lighthouse",
+        display_name: "灯台",
+        emoji: "🔦",
+        repo: "sample-team/lighthouse",
+        updated_at: ago(90_000),
+      },
     ],
     service: {
       ...service,
@@ -305,7 +353,7 @@ try {
         return route.fulfill({ path: join(root, path === "/" ? "index.html" : path) });
       if (request.method() === "POST") {
         sent.push({ path, body: request.postDataJSON() });
-        return route.fulfill({ json: { ok: true } });
+        return route.fulfill({ json: { ok: true, skipped: [] } });
       }
       const replies = {
         "/api/status": data,
@@ -345,7 +393,7 @@ try {
     await page.goto(`${origin}/`);
     await page.locator('[data-page="overview"]').waitFor();
     await capture("");
-    for (const screen of ["machines", "ai", "quartetto", "settings"]) {
+    for (const screen of ["machines", "ai", "projects", "quartetto", "settings"]) {
       await page.locator(`nav:visible > [data-nav="${screen}"]`).click();
       await page.locator(`[data-page="${screen}"]`).waitFor();
       await page.waitForLoadState("networkidle");
@@ -362,10 +410,47 @@ try {
       await capture("-machine");
       await page.getByRole("switch", { name: "studio を有効にする" }).click();
       await page.getByRole("button", { name: "studio の同時実行数を増やす" }).click();
-      assert.deepEqual(sent, [
+      assert.deepEqual(sent.splice(0), [
         { path: "/api/hosts/studio/settings", body: { enabled: false, max_concurrency: 4 } },
         { path: "/api/hosts/studio/settings", body: { enabled: false, max_concurrency: 5 } },
       ]);
+      await page.goto(`${origin}/#/projects/orchard`);
+      const sheet = page.locator('.project-sheet[data-project="orchard"]');
+      await sheet.waitFor();
+      await capture("-project");
+      // 規則を並べ替え、共通の規則を直して、1 度に保存する
+      const grip = sheet.getByRole("button", { name: /規則 1 の順番/ });
+      await sheet.locator(".rules li").nth(1).scrollIntoViewIfNeeded();
+      const [from, to] = [
+        await grip.boundingBox(),
+        await sheet.locator(".rules li").nth(1).boundingBox(),
+      ];
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(from.x + from.width / 2, to.y + to.height - 4, { steps: 8 });
+      await page.mouse.up();
+      await sheet.getByRole("button", { name: "規則 1 を編集" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "内容" }).fill("求められた範囲だけを作る");
+      await page.waitForTimeout(300);
+      await page.screenshot({ animations: "disabled", path: join(out, `${name}-rule.png`) });
+      await dialog.getByRole("button", { name: "2 件に適用" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await page.screenshot({ animations: "disabled", path: join(out, `${name}-unsaved.png`) });
+      await sheet.getByRole("button", { name: "保存", exact: true }).click();
+      await page.getByText("保存しました").waitFor();
+      const [{ path, body }] = sent.splice(0);
+      assert.equal(path, "/api/projects/settings");
+      assert.deepEqual(body.shared_rules, [
+        { from: sharedRule, to: "求められた範囲だけを作る", projects: ["tidepool"] },
+      ]);
+      assert.deepEqual(
+        body.brief_rules.map((r) => r.slice(0, 6)),
+        ["求められた範", "ゲームに固有", "画面が変わる"],
+      );
+      await page.goto(`${origin}/#/projects/%2B`);
+      await page.getByRole("textbox", { name: "リポジトリ" }).waitFor();
+      await capture("-project-new");
     }
     assert.deepEqual(errors, []);
     await page.close();

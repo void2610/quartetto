@@ -2,14 +2,26 @@
 import {
   type ConsoleRoute,
   type ConsoleStatus,
+  NEW_PROJECT,
   parseRoute,
   routeHash,
 } from "@quartetto/core/pure/console";
-import { Cpu, Gauge, type LucideIcon, Radio, RefreshCw, Server, Settings } from "lucide-react";
+import {
+  Cpu,
+  FolderGit2,
+  Gauge,
+  type LucideIcon,
+  Plus,
+  Radio,
+  RefreshCw,
+  Server,
+  Settings,
+} from "lucide-react";
 import { AiPage, QuotaCard } from "./ai.js";
 import { MachinePage, MachineTabs, MachinesCard } from "./machines.js";
+import { ProjectsPage } from "./projects.js";
 import { HealthCard, QuartettoPage } from "./quartetto.js";
-import { type SaveProjectLabel, SettingsPage } from "./settings.js";
+import { SettingsPage } from "./settings.js";
 import { alertsOf, updatedText } from "./status-view.js";
 import { ToastHost } from "./toast.js";
 
@@ -17,6 +29,7 @@ const SCREENS: { kind: ConsoleRoute["kind"]; label: string; icon: LucideIcon }[]
   { kind: "overview", label: "概況", icon: Gauge },
   { kind: "machines", label: "マシン", icon: Server },
   { kind: "ai", label: "AI", icon: Cpu },
+  { kind: "projects", label: "プロジェクト", icon: FolderGit2 },
   { kind: "quartetto", label: "Quartetto", icon: Radio },
   { kind: "settings", label: "設定", icon: Settings },
 ];
@@ -27,8 +40,7 @@ export interface AppProps {
   now: Date;
   refreshedAt?: Date;
   syncError?: string | null;
-  onRefresh: () => void;
-  onSaveProjectLabel: SaveProjectLabel;
+  onRefresh: () => Promise<void>;
 }
 
 /** サイドバーとスマホの下のタブは同じ中身で、置き場所だけが違う */
@@ -68,10 +80,12 @@ function Screen({ app, route }: { app: AppProps; route: ConsoleRoute }) {
       return <MachinePage status={status} hostId={route.hostId} now={now} />;
     case "ai":
       return <AiPage status={status} now={now} />;
+    case "projects":
+      return <ProjectsPage status={status} projectId={route.projectId} onRefresh={app.onRefresh} />;
     case "quartetto":
       return <QuartettoPage status={status} now={now} />;
     case "settings":
-      return <SettingsPage status={status} now={now} onSaveProjectLabel={app.onSaveProjectLabel} />;
+      return <SettingsPage status={status} now={now} />;
     default:
       return (
         <div className="stack">
@@ -108,11 +122,23 @@ export function AppView(app: AppProps) {
           {route.kind === "machines" && status.machines.length > 1 ? (
             <MachineTabs status={status} hostId={route.hostId} />
           ) : null}
+          {route.kind === "projects" && route.projectId !== NEW_PROJECT ? (
+            <a
+              className="btn-secondary"
+              aria-label="プロジェクトを追加"
+              href={routeHash({ kind: "projects", projectId: NEW_PROJECT })}
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>
+                <span className="wide-only">プロジェクトを</span>追加
+              </span>
+            </a>
+          ) : null}
           {updated ? <span className="page-updated">{updated}</span> : null}
           <button
             type="button"
             className="icon-button"
-            onClick={app.onRefresh}
+            onClick={() => void app.onRefresh()}
             aria-label="再読み込み"
           >
             <RefreshCw size={16} />
@@ -121,7 +147,7 @@ export function AppView(app: AppProps) {
         {app.syncError ? (
           <div role="alert" className="sync-error">
             <span>更新に失敗しました。前回の値を表示しています。</span>
-            <button type="button" onClick={app.onRefresh}>
+            <button type="button" onClick={() => void app.onRefresh()}>
               再試行
             </button>
           </div>

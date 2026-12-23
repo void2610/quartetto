@@ -39,6 +39,7 @@ const machine = (extra: Partial<ConsoleMachine> = {}): ConsoleMachine => ({
   report,
   runner: { state: "ready", enabled: true, checked_at: ago(0) },
   missing_projects: [],
+  folders: {},
   ...extra,
 });
 const windows = (...rest: UsageWindow[]) => ({
@@ -91,6 +92,7 @@ const status = (extra: Partial<ConsoleStatus> = {}): ConsoleStatus => ({
       status: "active",
     },
   ],
+  archived_projects: [],
   service: {
     version: "abcdef0123",
     last_request_at: ago(30),
@@ -111,15 +113,7 @@ afterEach(() => {
 });
 
 const show = (route: string, value = status()) =>
-  render(
-    <AppView
-      status={value}
-      route={route}
-      now={now}
-      onRefresh={() => {}}
-      onSaveProjectLabel={async () => ({ ok: true })}
-    />,
-  );
+  render(<AppView status={value} route={route} now={now} onRefresh={async () => {}} />);
 
 describe("概況", () => {
   it("マシンの箱・利用枠・Quartetto の状態だけを表示し、タスクへの入口を持たない", () => {
@@ -131,7 +125,7 @@ describe("概況", () => {
     expect(screen.getAllByText("残り 60%")).toHaveLength(2);
     expect(document.querySelector('[data-check="runners"]')?.textContent).toContain("接続");
     const hrefs = [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(hrefs.some((h) => /tasks|reviews|artifacts|projects/.test(h ?? ""))).toBe(false);
+    expect(hrefs.some((h) => /tasks|reviews|artifacts/.test(h ?? ""))).toBe(false);
     expect(document.querySelector(".nav-badge")).toBeNull();
   });
 
@@ -304,12 +298,6 @@ describe("設定", () => {
       ]),
     );
     expect(await screen.findByText(/作業フォルダを保存しました/)).toBeTruthy();
-  });
-
-  it("プロジェクトごとに、フォルダの無いマシンを名前で出す", () => {
-    show("#/settings", status({ machines: [machine({ missing_projects: ["orchard"] })] }));
-    const row = document.querySelector('[data-project="orchard"]') as HTMLElement;
-    expect(within(row).getByText("フォルダなし：desk")).toBeTruthy();
   });
 
   it("マシンの画面では、見込みの空きと実際の使用量を並べる", async () => {

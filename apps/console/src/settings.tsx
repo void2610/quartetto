@@ -1,26 +1,14 @@
-import {
-  type ConsoleApiShape,
-  type ConsoleProjectItem,
-  type ConsoleStatus,
-  routeHash,
-} from "@quartetto/core/pure/console";
-import { workspaceFor } from "@quartetto/core/pure/workspace-path";
+import { type ConsoleStatus, routeHash } from "@quartetto/core/pure/console";
 import { Pencil } from "lucide-react";
 import * as React from "react";
 import { AgentSettings, ProviderSettings } from "./ai.js";
 import { ConnectionKeys } from "./connection-keys.js";
-import { projectDisplayName } from "./format.js";
 import { MachineIcon, hostSettingsUrl } from "./machines.js";
 import { Card, Stepper } from "./parts.js";
-import { ProjectLabelDialog } from "./project-label.js";
-import { ProjectMark } from "./project-mark.js";
 import { SettingsMenu, SettingsSwitch, useSettingsControls } from "./resource-settings.js";
 import { AddDevice } from "./runner-invite.js";
-import { machinesOf } from "./status-view.js";
 import { showToast } from "./toast.js";
 import { type FolderEditor, WorkspaceEditor } from "./workspace-editor.js";
-
-export type SaveProjectLabel = ConsoleApiShape["updateProjectLabel"];
 
 function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) {
   const { view, controlsFor } = useSettingsControls(status.machines, hostSettingsUrl, {
@@ -102,73 +90,12 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
   );
 }
 
-/** フォルダのあるマシンのうち、使えるものと使えないものを名前で書く */
-function whereUsable(project: ConsoleProjectItem, status: ConsoleStatus): string {
-  const machines = machinesOf(status).filter((m) => workspaceFor(m, project));
-  if (!machines.length) return "利用可能なマシンがありません";
-  const missing = machines.filter((m) => m.missing_projects.includes(project.id));
-  const usable = machines.filter((m) => !missing.includes(m)).map((m) => m.name);
-  if (!missing.length) return usable.length > 1 ? `全 ${usable.length} 台` : `${usable[0]} のみ`;
-  return `${usable.length ? `${usable.join("・")}　` : ""}フォルダなし：${missing.map((m) => m.name).join("・")}`;
-}
-
-function ProjectSettings({ status, onSave }: { status: ConsoleStatus; onSave: SaveProjectLabel }) {
-  const [editing, setEditing] = React.useState<{ id: string; open: boolean; session: number }>({
-    id: "",
-    open: false,
-    session: 0,
-  });
-  const project = status.projects.find((p) => p.id === editing.id);
-  return (
-    <Card title="プロジェクト" note={status.projects.length}>
-      <div className="setting-row is-project is-head" aria-hidden="true">
-        <span />
-        <span>リポジトリ</span>
-        <span>利用可能なマシン</span>
-        <span />
-      </div>
-      {status.projects.map((p) => (
-        <div className="setting-row is-project" key={p.id} data-project={p.id}>
-          <span className="row-name">
-            <ProjectMark project={p} />
-            {projectDisplayName(p)}
-          </span>
-          <span className="setting-note is-path">{p.repo ?? "リポジトリなし"}</span>
-          <span className="setting-note">{whereUsable(p, status)}</span>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={`${projectDisplayName(p)} の表示名とアイコンを変更`}
-            onClick={() => setEditing((e) => ({ id: p.id, open: true, session: e.session + 1 }))}
-          >
-            <Pencil size={16} />
-          </button>
-        </div>
-      ))}
-      {project ? (
-        <ProjectLabelDialog
-          key={editing.session}
-          open={editing.open}
-          project={project}
-          onSave={onSave}
-          onClose={() => setEditing((e) => ({ ...e, open: false }))}
-        />
-      ) : null}
-    </Card>
-  );
-}
-
-export function SettingsPage({
-  status,
-  now,
-  onSaveProjectLabel,
-}: { status: ConsoleStatus; now: Date; onSaveProjectLabel: SaveProjectLabel }) {
+export function SettingsPage({ status, now }: { status: ConsoleStatus; now: Date }) {
   return (
     <div className="stack">
       <MachineSettings status={status} now={now} />
       <AgentSettings status={status} title="AI" />
       <ProviderSettings status={status} now={now} />
-      <ProjectSettings status={status} onSave={onSaveProjectLabel} />
       <ConnectionKeys now={now} />
     </div>
   );

@@ -4,10 +4,13 @@ import type {
   ConsoleAgentItem,
   ConsoleMachine,
   ConsolePoolItem,
+  ConsoleProjectItem,
   ConsoleStatus,
   PlatformDay,
 } from "@quartetto/core/pure/console";
 import { type Tone, machineView } from "@quartetto/core/pure/machine";
+import { requiredLabels } from "@quartetto/core/pure/project-setup";
+import { type WorkspaceWork, workspaceProblem } from "@quartetto/core/pure/runner-setup";
 import {
   USAGE_REPORT_EVERY_MS,
   type UsageFailure,
@@ -15,7 +18,8 @@ import {
   usagePercentOf,
   windowLevelOf,
 } from "@quartetto/core/pure/usage";
-import { formatHm, formatWhen, gbText } from "./format.js";
+import { workspaceFor } from "@quartetto/core/pure/workspace-path";
+import { formatHm, formatWhen, gbText, toolLabel } from "./format.js";
 
 export const machinesOf = (status: ConsoleStatus) =>
   status.machines.filter((m) => m.start === "relay");
@@ -288,3 +292,46 @@ export function refusalRows(reasons: { reason: string; count: number }[]) {
 
 export const updatedText = (at: Date | undefined) =>
   at ? `${formatHm(at.toISOString())} 更新` : null;
+
+export interface FolderView {
+  tone: Tone | "off";
+  label: string;
+  /** 作業を始められない理由 */
+  note: string | null;
+}
+
+function workText(work: WorkspaceWork): string {
+  const parts = [
+    work.changes ? `コミットしていない変更が ${work.changes} 件` : "",
+    work.unpushed ? `push していないコミットが ${work.unpushed} 件` : "",
+  ].filter(Boolean);
+  return `${parts.join("、")}あります${work.branch ? `（${work.branch}）` : ""}`;
+}
+
+/** このマシンで、このプロジェクトの作業を始められるか */
+export function folderView(machine: ConsoleMachine, project: ConsoleProjectItem): FolderView {
+  const off = (label: string, note: string | null = null): FolderView => ({
+    tone: "off",
+    label,
+    note,
+  });
+  if (!workspaceFor(machine, project)) return off("対象外");
+  const lacking = requiredLabels(project.config).filter((l) => !machine.labels.includes(l));
+  if (lacking.length) return off("対象外", `${lacking.map(toolLabel).join("・")} がありません。`);
+  const runner = machine.runner?.state;
+  if (runner !== "ready" && runner !== "blocked" && runner !== "checking") return off("応答なし");
+  const folder = machine.folders[project.id];
+  if (!folder) return off("確認中");
+  const warn = (label: string, note: string): FolderView => ({ tone: "warn", label, note });
+  const refused = `${machine.name} では作業を開始しません。`;
+  if (folder.state === "missing")
+    return warn("フォルダなし", `このリポジトリのクローンがありません。${refused}`);
+  if (folder.state !== "ok")
+    return warn("利用不可", `${workspaceProblem(folder.state)}。${refused}`);
+  if (folder.work) return warn("変更あり", `${workText(folder.work)}。片付けるまで ${refused}`);
+  return { tone: "ok", label: "利用可", note: null };
+}
+
+/** 対応が要るマシンの台数 */
+export const foldersToFix = (status: ConsoleStatus, project: ConsoleProjectItem): number =>
+  machinesOf(status).filter((m) => m.enabled && folderView(m, project).tone === "warn").length;

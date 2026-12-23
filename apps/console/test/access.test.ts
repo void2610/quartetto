@@ -117,9 +117,17 @@ describe("Console Worker の 403 (CN-02)", () => {
       },
       status: async () => ({ machines: [] }) as never,
       refusals: async () => ({ reasons: [] }) as never,
-      updateProjectLabel: async (id: string, input: unknown) => {
-        rpcCalls.push({ label: id, ...(input as object) });
-        return { ok: true } as never;
+      updateProject: async (input: unknown) => {
+        rpcCalls.push({ updateProject: input });
+        return { ok: true, skipped: [] };
+      },
+      createProject: async (input: unknown) => {
+        rpcCalls.push({ createProject: input });
+        return { id: "new" };
+      },
+      archiveProject: async (input: unknown) => {
+        rpcCalls.push({ archiveProject: input });
+        return { ok: true };
       },
       waitForChange: async () => true,
     } as unknown as ConsoleEnv["HUB"],
@@ -235,23 +243,29 @@ describe("Console Worker の 403 (CN-02)", () => {
       expect(res.status).toBe(404);
     }
   });
-  it("FIX-58: プロジェクトの目印と表示名は RPC の updateProjectLabel へ届く", async () => {
+  it("プロジェクトの設定・追加・アーカイブは、Console からの JSON だけを RPC へ渡す", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
-    const headers = { "Cf-Access-Jwt-Assertion": token };
     const before = rpcCalls.length;
-    const res = await handleConsoleRequest(
-      new Request("https://console.example/api/projects/proj-a/label", {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ emoji: "🧪", display_name: "粒子培養" }),
-      }),
-      e,
-    );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    const send = (action: string, headers: Record<string, string>) =>
+      handleConsoleRequest(
+        new Request(`https://console.example/api/projects/${action}`, {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": token, ...headers },
+          body: JSON.stringify({ id: action }),
+        }),
+        e,
+      );
+    const json = { "Content-Type": "application/json" };
+    expect((await send("settings", json)).status).toBe(200);
+    expect((await send("create", json)).status).toBe(201);
+    expect((await send("archive", json)).status).toBe(200);
+    expect((await send("settings", { ...json, Origin: "https://other.example" })).status).toBe(403);
+    expect((await send("archive", { "Content-Type": "text/plain" })).status).toBe(403);
     expect(rpcCalls.slice(before)).toEqual([
-      { label: "proj-a", emoji: "🧪", display_name: "粒子培養" },
+      { updateProject: { id: "settings" } },
+      { createProject: { id: "create" } },
+      { archiveProject: { id: "archive" } },
     ]);
   });
   it("CN-25: /api/wait は Hub の waitForChange の結果を返す", async () => {

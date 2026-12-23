@@ -80,3 +80,17 @@ export const heavyName = (workload: string, folder: string | null, project?: Nam
   kind: heavyLabel(workload),
   name: project ? projectDisplayName(project) : (folder ?? ""),
 });
+
+const TOOL_NAMES: Record<string, string> = {
+  unity: "Unity",
+  unreal: "Unreal Engine",
+  xcode: "Xcode",
+  claude: "Claude",
+  agy: "Antigravity",
+  codex: "Codex",
+};
+/** マシンのラベル (tool:unity など) を、製品の名前で表示する */
+export const toolLabel = (label: string): string => {
+  const id = label.replace(/^tool:/, "");
+  return TOOL_NAMES[id] ?? id;
+};

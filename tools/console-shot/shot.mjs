@@ -68,7 +68,7 @@ try {
     } else await page.goto(`${origin}/#/`, { waitUntil: "domcontentloaded" });
     const response = await read;
     assert.equal(response.status(), 200);
-    const { machines } = await response.json();
+    const { machines, projects } = await response.json();
     const screens = [
       ["overview", "", "overview"],
       ["machines", "machines", "machines"],
@@ -78,6 +78,12 @@ try {
         "machines",
       ]),
       ["ai", "ai", "ai"],
+      ["projects", "projects", "projects"],
+      ...projects.map(({ id }) => [
+        `project-${id}`,
+        `projects/${encodeURIComponent(id)}`,
+        "projects",
+      ]),
       ["quartetto", "quartetto", "quartetto"],
       ["settings", "settings", "settings"],
     ];

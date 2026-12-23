@@ -78,7 +78,7 @@ export function EditorActions({
     <div className="pl-actions">
       <span className="spacer" />
       <button type="button" className="pl-cancel" onClick={onCancel} disabled={busy}>
-        やめる
+        キャンセル
       </button>
       <button {...button} className="pl-save" disabled={busy || button.disabled} aria-busy={busy} />
     </div>

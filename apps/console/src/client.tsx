@@ -2,11 +2,10 @@
 import type { ConsoleStatus } from "@quartetto/core/pure/console";
 import { createRoot } from "react-dom/client";
 import { AppView } from "./app.js";
-import { postJson } from "./console-actions.js";
 import { apiFetch } from "./session.js";
-import type { SaveProjectLabel } from "./settings.js";
 import "./styles.css";
 import "./screens.css";
+import "./projects.css";
 
 /** Runner は1分ごとに測るので、変化の知らせが無くてもこの間隔で読み直す */
 const REFRESH_EVERY_MS = 60_000;
@@ -18,13 +17,6 @@ let latest: ConsoleStatus | null = null;
 
 const rootEl = document.getElementById("app");
 const root = rootEl ? createRoot(rootEl) : null;
-
-const saveProjectLabel: SaveProjectLabel = async (id, input) => {
-  const response = await postJson(`/api/projects/${encodeURIComponent(id)}/label`, input);
-  const result = (await response.json()) as { ok: boolean };
-  if (result.ok) void refresh();
-  return result;
-};
 
 function renderApp(): void {
   if (!root) return;
@@ -48,8 +40,7 @@ function renderApp(): void {
       now={new Date()}
       refreshedAt={refreshedAt}
       syncError={syncError}
-      onRefresh={() => void refresh()}
-      onSaveProjectLabel={saveProjectLabel}
+      onRefresh={refresh}
     />,
   );
 }
