@@ -1,7 +1,8 @@
 import type { ArtifactGroup } from "./artifact-view.js";
 import type { ConnectionKeyInfo } from "./connection.js";
 import type { MachineReport } from "./machine.js";
-import type { RunnerConsole, RunnerDevice } from "./runner-setup.js";
+import type { ProjectConsole } from "./project-setup.js";
+import type { RunnerConsole, RunnerDevice, WorkspaceCheck, WorkspaceWork } from "./runner-setup.js";
 import type { SummaryResponse } from "./summary.js";
 import type { PoolUsage, UsageFailure } from "./usage.js";
 import type { InstructionInput, WorkerInstruction } from "./worker-instruction.js";
@@ -330,7 +331,14 @@ export interface ConsoleMachine extends ConsoleHostItem {
   runner: Pick<RunnerDevice, "state" | "enabled" | "checked_at"> | null;
   /** 作業フォルダを使えないプロジェクト */
   missing_projects: string[];
+  /** プロジェクトごとの作業フォルダの状態。Runner が確認したものだけ */
+  folders: Record<string, { state: WorkspaceCheck; work: WorkspaceWork | null }>;
 }
+
+export type ConsoleArchivedProject = Pick<
+  ConsoleProjectItem,
+  "id" | "name" | "repo" | "emoji" | "display_name" | "updated_at"
+>;
 
 /** マシンの枠を使っている AI。何の作業かは対話エージェントの側で見る */
 export interface ConsoleOccupant {
@@ -366,6 +374,7 @@ export interface ConsoleStatus {
   providers: ConsoleProviderItem[];
   pools: ConsolePoolItem[];
   projects: ConsoleProjectItem[];
+  archived_projects: ConsoleArchivedProject[];
   service: ConsoleService;
 }
 
@@ -383,7 +392,7 @@ export interface ConsoleMediaRead {
   body: Uint8Array | null;
 }
 
-export interface ConsoleApiShape extends RunnerConsole {
+export interface ConsoleApiShape extends RunnerConsole, ProjectConsole {
   summary(): Promise<SummaryResponse>;
   tasks(): Promise<ConsoleTaskItem[]>;
   /** プロジェクトの終わったタスクを updated_at の新しい順に1ページ返す。projectId が null ならプロジェクト無し */

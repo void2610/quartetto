@@ -6,6 +6,7 @@ import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import type { McpPrincipal } from "./mcp-oauth.js";
+import { archiveProject, createProject, updateProject } from "./project-settings.js";
 import { changeRunner, runnerDevices } from "./runner-devices.js";
 import { readyRunners } from "./runner-hosts.js";
 import { inviteRunner } from "./runner-invitations.js";
@@ -17,6 +18,20 @@ const text = z.string().trim().min(1).max(32000);
 const cursor = z.strictObject({ created_at: z.string().datetime(), id });
 const limit = z.number().int().min(1).max(50).optional();
 const ids = z.array(id).min(1).max(100);
+const branchPolicy = z.strictObject({
+  mode: z.enum(["pr", "direct"]).describe("pr opens a pull request; direct pushes to base."),
+  base: z.string().min(1).max(240),
+});
+const projectFields = {
+  display_name: z.string().max(200).nullable(),
+  emoji: z.string().max(40).nullable(),
+  branch_policy: branchPolicy,
+  default_requires: z
+    .array(z.string().max(128))
+    .max(20)
+    .describe("Machine labels the project needs, such as tool:unity."),
+};
+const rule = z.string().trim().min(1).max(2000);
 const settings = {
   id,
   enabled: z.boolean(),
@@ -154,6 +169,47 @@ const operations = [
     "Update the project label.",
     { id, emoji: z.string().max(40).nullable(), display_name: z.string().max(200).nullable() },
     (s, { id, ...a }) => s.updateProjectLabel(id, a),
+    true,
+  ),
+  operation(
+    "project_settings",
+    "Replace a project's name, icon, branch policy, required tools and Worker rules. Read console_projects first and pass its updated_at. shared_rules adds or replaces the same rule in other projects.",
+    {
+      id,
+      expected_updated_at: z.string().datetime(),
+      ...projectFields,
+      brief_rules: z.array(rule).max(50),
+      shared_rules: z
+        .array(z.strictObject({ from: rule.nullable(), to: rule, projects: ids }))
+        .max(50),
+    },
+    async (_, a, env) => {
+      const result = await updateProject(env.DB, a);
+      await notifyConsoleView(env);
+      return result;
+    },
+    true,
+  ),
+  operation(
+    "project_create",
+    "Register a GitHub repository as a project. rules_from copies the Worker rules of another project.",
+    { repo: z.string().max(200), ...projectFields, rules_from: id.nullable() },
+    async (_, a, env) => {
+      const result = await createProject(env, a);
+      await notifyConsoleView(env);
+      return result;
+    },
+    true,
+  ),
+  operation(
+    "project_archive",
+    "Archive a project so no new work starts, or restore it. Folders and the repository are not changed.",
+    { id, archived: z.boolean() },
+    async (_, a, env) => {
+      const result = await archiveProject(env.DB, a);
+      await notifyConsoleView(env);
+      return result;
+    },
     true,
   ),
   operation(

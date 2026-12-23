@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityLine, parseRoute, routeHash } from "../src/index.js";
+import { NEW_PROJECT, activityLine, parseRoute, routeHash } from "../src/index.js";
 import { leaseActivityFor } from "../src/pure/worker-progress.js";
 
 describe("画面と作業の文言", () => {
@@ -42,11 +42,14 @@ describe("画面と作業の文言", () => {
       { kind: "machines" },
       { kind: "machines", hostId: "mac-a/1" },
       { kind: "ai" },
+      { kind: "projects" },
+      { kind: "projects", projectId: "game-a" },
+      { kind: "projects", projectId: NEW_PROJECT },
       { kind: "quartetto" },
       { kind: "settings" },
     ] as const)
       expect(parseRoute(routeHash(route))).toEqual(route);
-    for (const hash of ["", "#", "#/tasks/tsk_1", "#/machines/%ZZ", "#/projects/none"])
+    for (const hash of ["", "#", "#/tasks/tsk_1", "#/machines/%ZZ", "#/projects/%ZZ"])
       expect(parseRoute(hash)).toEqual({ kind: "overview" });
   });
 });

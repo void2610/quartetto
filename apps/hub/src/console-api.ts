@@ -3,6 +3,11 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { ConsoleArtifactQuery } from "@quartetto/core/pure/console";
 import type {
+  ProjectConsole,
+  ProjectCreateInput,
+  ProjectSettingsInput,
+} from "@quartetto/core/pure/project-setup";
+import type {
   RunnerChange,
   RunnerConsole,
   WorkspaceChange,
@@ -12,12 +17,13 @@ import { consoleInboxClient, notifyConsoleView } from "./console-inbox.js";
 import { createConsoleService } from "./console-service.js";
 import type { Env } from "./env.js";
 import { createTaskEventScheduler } from "./mcp-events.js";
+import { archiveProject, createProject, updateProject } from "./project-settings.js";
 import { changeRunner, runnerDevices } from "./runner-devices.js";
 import { readyRunners } from "./runner-hosts.js";
 import { inviteRunner } from "./runner-invitations.js";
 import { changeWorkspace } from "./workspace-settings.js";
 
-export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
+export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole, ProjectConsole {
   private service() {
     const notify = this.env.CONSOLE_INBOX ? () => consoleInboxClient(this.env).notify() : undefined;
     const wait = this.env.CONSOLE_INBOX
@@ -73,6 +79,21 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole {
   }
   async changeWorkspace(input: WorkspaceChange) {
     const result = await changeWorkspace(this.env.DB, input);
+    await notifyConsoleView(this.env);
+    return result;
+  }
+  async updateProject(input: ProjectSettingsInput) {
+    const result = await updateProject(this.env.DB, input);
+    await notifyConsoleView(this.env);
+    return result;
+  }
+  async createProject(input: ProjectCreateInput) {
+    const result = await createProject(this.env, input);
+    await notifyConsoleView(this.env);
+    return result;
+  }
+  async archiveProject(input: { id: string; archived: boolean }) {
+    const result = await archiveProject(this.env.DB, input);
     await notifyConsoleView(this.env);
     return result;
   }

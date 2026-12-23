@@ -13,8 +13,8 @@ import { now, pageParams, pageResult, parseJson, stringifyJson } from "../db/hel
 import { registerRow } from "../db/registration.js";
 import type { Env } from "../env.js";
 import { ApiError, notFound } from "../errors.js";
-import { checkAppInstallation } from "../github-app.js";
 import { agentPoolSql } from "../pool-sql.js";
+import { registerProject } from "../project-settings.js";
 
 interface ProjectRow {
   id: string;
@@ -121,43 +121,8 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
 
   // PJ-01 / PJ-03: プロジェクトの新規登録。App のインストール確認を通す
   app.post("/projects", async (c) => {
-    const input = projectCreateSchema.parse(await c.req.json());
-    const db = c.env.DB;
-    const dup = await db
-      .prepare("SELECT id FROM projects WHERE repo = ?")
-      .bind(input.repo)
-      .first<{ id: string }>();
-    if (dup) {
-      throw new ApiError("already_exists", "repo is already registered", {
-        existing_id: dup.id,
-      });
-    }
-    const installation = await checkAppInstallation(
-      c.env,
-      (url, init) => fetch(url, init),
-      input.repo,
-    );
-    if (installation !== "installed") {
-      throw new ApiError("app_not_installed", "GitHub App is not installed for this repository", {
-        repo: input.repo,
-        reason: installation,
-      });
-    }
-    const base =
-      (input.repo.split("/")[1] ?? "project").toLowerCase().replace(/[^a-z0-9-]/g, "-") ||
-      "project";
-    let id = base;
-    const clash = await db.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first();
-    if (clash) id = `${base}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
-    const ts = now();
-    await db
-      .prepare(
-        "INSERT INTO projects (id, name, repo, config, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)",
-      )
-      .bind(id, input.name, input.repo, stringifyJson(input.config), ts, ts)
-      .run();
-    const row = await db
-      .prepare("SELECT * FROM projects WHERE id = ?")
+    const id = await registerProject(c.env, projectCreateSchema.parse(await c.req.json()));
+    const row = await c.env.DB.prepare("SELECT * FROM projects WHERE id = ?")
       .bind(id)
       .first<ProjectRow>();
     return c.json(projectOut(row as ProjectRow), 201);

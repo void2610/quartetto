@@ -274,7 +274,7 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 | 機能 | ツール名（先頭に `console_` を付ける） |
 | --- | --- |
 | 全体・進捗 | `status`, `refusals`, `summary`, `snapshot`, `wait`, `events`, `leases`, `prs`, `artifacts` |
-| プロジェクト・タスク | `projects`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `reopen_task`, `worker_instruction`, `media` |
+| プロジェクト・タスク | `projects`, `project_settings`, `project_create`, `project_archive`, `project_label`, `project_hidden`, `tasks`, `finished_tasks`, `task`, `search_tasks`, `cancel_task`, `reopen_task`, `worker_instruction`, `media` |
 | 実行環境 | `agents`, `agent`, `hosts`, `host`, `providers`, `pools`, `runners`, `connection_keys`, `invite_runner`, `runner_settings`, `workspace`, `reorder`, `agent_settings`, `primary_agent`, `host_settings`, `provider_settings` |
 
 対応表のテストは `apps/hub/test/mcp-console-coverage.test.ts`。Console API に操作を追加した場合、対応先をテストに加えるまで型検査は通らない。

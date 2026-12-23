@@ -1,7 +1,12 @@
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { RunnerHealth, RunnerPlan, WorkspaceCheck } from "@quartetto/core/pure/runner-setup";
+import type {
+  RunnerHealth,
+  RunnerPlan,
+  WorkspaceCheck,
+  WorkspaceWork,
+} from "@quartetto/core/pure/runner-setup";
 import { workspacePath } from "@quartetto/core/pure/workspace-path";
 
 // macOS でアクセス許可の返答を待つ間も、他のタスクの監視を止めない。
@@ -25,10 +30,13 @@ try {
   process.stdout.write(({ENOENT:"missing",ENOTDIR:"invalid",EACCES:"denied",EPERM:"denied"})[e.code] || "unavailable");
 }`;
 
+const absolutePath = (path: string) =>
+  path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+
 export function checkFolder(folder: string, timeout = 6000, git = false): Promise<WorkspaceCheck> {
   const path = workspacePath(folder);
   if (!path) return Promise.resolve("invalid");
-  const absolute = path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+  const absolute = absolutePath(path);
   return new Promise((resolve) => {
     execFile(
       process.execPath,
@@ -72,4 +80,56 @@ export async function checkWorkspaces(
     );
   }
   return { root, projects, muse };
+}
+
+// Windows 側のフォルダでは大きいリポジトリの git status に数秒かかる
+const GIT_TIMEOUT_MS = 30_000;
+
+function git(folder: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "git",
+      ["--no-optional-locks", "-C", folder, ...args],
+      {
+        timeout: GIT_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+        maxBuffer: 16 * 1024 * 1024,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      },
+      (error, stdout) => (error ? reject(error) : resolve(stdout.trim())),
+    );
+  });
+}
+
+/** 途中の作業を数える。数え方は、起動前に Worker を断る leftover-work の段と同じにする */
+export async function unfinishedWork(folder: string): Promise<WorkspaceWork | null> {
+  const path = workspacePath(folder);
+  if (!path) return null;
+  const at = absolutePath(path);
+  const status = await git(at, ["status", "--porcelain", "--untracked-files=normal"]);
+  const changes = status ? status.split("\n").length : 0;
+  const unpushed = (await git(at, ["remote"]))
+    ? Number(await git(at, ["rev-list", "--count", "HEAD", "--not", "--remotes"]))
+    : 0;
+  if (!changes && !unpushed) return null;
+  const branch = await git(at, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return { branch: branch === "HEAD" ? null : branch, changes, unpushed };
+}
+
+/** 使えるリポジトリを 1 つずつ調べる。調べられないフォルダは載せない */
+export async function scanWork(
+  plan: RunnerPlan,
+  health: RunnerHealth,
+  inspect = unfinishedWork,
+): Promise<Record<string, WorkspaceWork>> {
+  const found: Record<string, WorkspaceWork> = {};
+  const byPath = new Map<string, WorkspaceWork | null>();
+  for (const id of plan.repositories ?? []) {
+    const path = plan.projects[id];
+    if (!path || health.projects[id] !== "ok") continue;
+    if (!byPath.has(path)) byPath.set(path, await inspect(path).catch(() => null));
+    const work = byPath.get(path);
+    if (work) found[id] = work;
+  }
+  return found;
 }

@@ -21,9 +21,20 @@ export interface RunnerPlan {
   repositories?: string[];
 }
 
+/** 作業フォルダに残っている途中の作業。Worker はこれがあると始めない */
+export interface WorkspaceWork {
+  branch: string | null;
+  /** コミットしていない変更 (追跡していないファイルを含む) の件数 */
+  changes: number;
+  /** 今のブランチの、どのリモートにも無いコミットの件数 */
+  unpushed: number;
+}
+
 export interface RunnerHealth {
   root: WorkspaceCheck;
   projects: Record<string, WorkspaceCheck>;
+  /** 途中の作業があるプロジェクトだけ。まだ調べていなければ付かない */
+  work?: Record<string, WorkspaceWork>;
   muse: boolean;
   /** 端末の今の状態。測れなければ付かない */
   machine?: MachineReport;

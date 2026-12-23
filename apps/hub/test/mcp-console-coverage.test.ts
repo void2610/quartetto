@@ -1,6 +1,5 @@
 // Console API に操作を足すとこの表にも対応先が要る。実際の書き込みは D1 の結合テストで確認する。
 import type { ConsoleApiShape } from "@quartetto/core/pure/console";
-import type { RunnerConsole } from "@quartetto/core/pure/runner-setup";
 import { expect, it, vi } from "vitest";
 import type { Env } from "../src/env.js";
 import { callConsoleTool, consoleToolNames } from "../src/mcp-console-tools.js";
@@ -14,9 +13,20 @@ vi.mock("../src/runner-devices.js", () => ({
 }));
 vi.mock("../src/runner-invitations.js", () => ({ inviteRunner: async () => "inviteRunner" }));
 vi.mock("../src/workspace-settings.js", () => ({ changeWorkspace: async () => "changeWorkspace" }));
+vi.mock("../src/project-settings.js", () => ({
+  updateProject: async () => "updateProject",
+  createProject: async () => "createProject",
+  archiveProject: async () => "archiveProject",
+}));
 
 const id = "fixture";
 const settings = { id, enabled: true, max_concurrency: 1 };
+const project = {
+  display_name: null,
+  emoji: null,
+  branch_policy: { mode: "pr", base: "main" },
+  default_requires: ["tool:unity"],
+};
 const order = (resource: string) => ["reorder", { resource, ids: [id] }] as const;
 const cases = {
   summary: ["summary"],
@@ -60,7 +70,19 @@ const cases = {
   changeRunner: ["runner_settings", { host: id, key_id: id, enabled: true }],
   inviteRunner: ["invite_runner", { host: id }],
   changeWorkspace: ["workspace", { host: id, project: id, previous: null, path: "~/src" }],
-} satisfies Record<keyof (ConsoleApiShape & RunnerConsole), readonly [string, object?]>;
+  updateProject: [
+    "project_settings",
+    {
+      id,
+      expected_updated_at: "2026-01-12T00:00:00.000Z",
+      ...project,
+      brief_rules: ["test"],
+      shared_rules: [{ from: null, to: "test", projects: [id] }],
+    },
+  ],
+  createProject: ["project_create", { repo: "example/fixture", ...project, rules_from: null }],
+  archiveProject: ["project_archive", { id, archived: true }],
+} satisfies Record<keyof ConsoleApiShape, readonly [string, object?]>;
 
 it("routes every Console method and rejects each tool without an explicit grant", async () => {
   const seen = new Set<string>();

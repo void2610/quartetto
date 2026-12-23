@@ -1,9 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { installKey, requireProfile } from "@quartetto/connection/profile";
 import type { MachineReport } from "@quartetto/core/pure/machine";
-import type { RunnerPlan } from "@quartetto/core/pure/runner-setup";
+import type { RunnerHealth, RunnerPlan, WorkspaceWork } from "@quartetto/core/pure/runner-setup";
 import { connect } from "./connection.js";
-import { checkWorkspaces } from "./workspace-check.js";
+import { checkWorkspaces, scanWork } from "./workspace-check.js";
+
+const WORK_SCAN_MS = 5 * 60_000;
 
 export function ensureRunnerKey(env: NodeJS.ProcessEnv) {
   const profile = requireProfile(env);
@@ -24,6 +26,30 @@ export function managedRunner(
   let nextCheck = 0;
   let previous: string | undefined;
   let proposedAt = 0;
+  const work: {
+    version: string;
+    at: number;
+    busy: boolean;
+    found?: Record<string, WorkspaceWork>;
+  } = { version: "", at: 0, busy: false };
+  // 大きいリポジトリでは時間がかかるので、接続の報告を待たせずに裏で調べ、次の報告に載せる
+  const refreshWork = (plan: RunnerPlan & { version: string }, health: RunnerHealth) => {
+    const moved = work.version !== plan.version;
+    if (moved) work.found = undefined;
+    if (work.busy || (!moved && Date.now() - work.at < WORK_SCAN_MS)) return;
+    work.busy = true;
+    work.version = plan.version;
+    void scanWork(plan, health)
+      .then((found) => {
+        if (work.version !== plan.version) return;
+        if (JSON.stringify(found) !== JSON.stringify(work.found)) nextCheck = 0;
+        work.found = found;
+      })
+      .finally(() => {
+        work.at = Date.now();
+        work.busy = false;
+      });
+  };
   return async function reconcile() {
     if (Date.now() < nextCheck) return "enabled";
     const reply = await runner.request(path, { method: "GET", headers: {}, timeoutMs: 10000 });
@@ -50,11 +76,16 @@ export function managedRunner(
     const plan: RunnerPlan & { version: string } = JSON.parse(reply.text);
     if (!plan.enabled) return "disabled";
     const [health, machine] = await Promise.all([checkWorkspaces(plan, muse), measure?.()]);
+    refreshWork(plan, health);
     const report = await runner.request(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        health: { ...health, ...(machine ? { machine } : {}) },
+        health: {
+          ...health,
+          ...(work.found ? { work: work.found } : {}),
+          ...(machine ? { machine } : {}),
+        },
         version: plan.version,
       }),
       timeoutMs: 10000,

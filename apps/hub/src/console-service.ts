@@ -6,6 +6,7 @@ import type {
   ConsolePrItem,
   ConsoleSnapshot,
 } from "@quartetto/core/pure/console";
+import type { ProjectConsole } from "@quartetto/core/pure/project-setup";
 import type { RunnerConsole, RunnerDevice } from "@quartetto/core/pure/runner-setup";
 import type { SummaryResponse } from "@quartetto/core/pure/summary";
 import { listDevices } from "./connection-keys.js";
@@ -42,7 +43,7 @@ export function createConsoleService(
     version,
     runnerDevices,
   }: ConsoleOptions = {},
-): Omit<ConsoleApiShape, "media" | keyof RunnerConsole> {
+): Omit<ConsoleApiShape, "media" | keyof RunnerConsole | keyof ProjectConsole> {
   const summary = (): Promise<SummaryResponse> => buildSummary(db);
 
   const { tasks, finishedTasks, searchTasks, leasesFor, leases, artifacts, task } = taskQueries(db);

@@ -213,6 +213,17 @@ const check = z
       .object({
         root: z.enum(WORKSPACE_CHECKS),
         projects: z.record(z.enum(WORKSPACE_CHECKS)),
+        work: z
+          .record(
+            z
+              .object({
+                branch: z.string().max(240).nullable(),
+                changes: z.number().int().nonnegative(),
+                unpushed: z.number().int().nonnegative(),
+              })
+              .strict(),
+          )
+          .optional(),
         muse: z.boolean(),
         machine: machine.optional(),
       })
@@ -226,7 +237,9 @@ export async function confirmRunner(env: Env, key: ConnectionKey, input: unknown
   if (
     !plan.enabled ||
     plan.version !== version ||
-    Object.keys(health.projects).some((id) => !Object.hasOwn(plan.projects, id))
+    Object.keys({ ...health.projects, ...health.work }).some(
+      (id) => !Object.hasOwn(plan.projects, id),
+    )
   )
     throw new ApiError("stale_base", "作業フォルダの設定が変わりました");
   const update = await env.DB.prepare(`UPDATE runner_nodes SET checked_at=?,health=?

@@ -26,7 +26,13 @@ it("状態の一覧は、マシンの測定・使っている枠・Hub の記録
     enabled: true,
     state,
     checked_at: "2026-01-01T00:00:00Z",
-    health: { root: "ok", muse: false, projects: { a: "ok", b: "missing" }, machine: report },
+    health: {
+      root: "ok",
+      muse: false,
+      projects: { a: "ok", b: "missing", c: "ok" },
+      work: { c: { branch: "feature", changes: 2, unpushed: 1 } },
+      machine: report,
+    },
   });
   const read = (state: RunnerDevice["state"]) =>
     createConsoleService(env.DB, {
@@ -39,6 +45,11 @@ it("状態の一覧は、マシンの測定・使っている枠・Hub の記録
     report,
     runner: { state: "ready", enabled: true },
     missing_projects: ["b"],
+    folders: {
+      a: { state: "ok", work: null },
+      b: { state: "missing", work: null },
+      c: { state: "ok", work: { branch: "feature", changes: 2, unpushed: 1 } },
+    },
   });
   expect(status.service).toMatchObject({ version: "abc", monitor: false, platform: null });
   expect(status.service.last_request_at).not.toBeNull();

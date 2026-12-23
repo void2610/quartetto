@@ -9,16 +9,24 @@ export type ConsoleRoute =
   | { kind: "overview" }
   | { kind: "machines"; hostId?: string }
   | { kind: "ai" }
+  | { kind: "projects"; projectId?: string }
   | { kind: "quartetto" }
   | { kind: "settings" };
+
+/** プロジェクトを追加する画面。プロジェクトの id には使えない文字にする */
+export const NEW_PROJECT = "+";
+
+const PLAIN = ["machines", "ai", "projects", "quartetto", "settings"] as const;
 
 /** # を読む。未指定・未知の URL では概況を開く */
 export function parseRoute(hash: string): ConsoleRoute {
   const h = hash.replace(/^#\/?/, "");
-  if (h === "machines" || h === "ai" || h === "quartetto" || h === "settings") return { kind: h };
-  const host = /^machines\/([^/]+)$/.exec(h)?.[1];
+  const plain = PLAIN.find((kind) => kind === h);
+  if (plain) return { kind: plain };
+  const [, kind, id] = /^(machines|projects)\/([^/]+)$/.exec(h) ?? [];
   try {
-    if (host) return { kind: "machines", hostId: decodeURIComponent(host) };
+    if (kind === "machines" && id) return { kind, hostId: decodeURIComponent(id) };
+    if (kind === "projects" && id) return { kind, projectId: decodeURIComponent(id) };
   } catch (error) {
     if (!(error instanceof URIError)) throw error;
   }
@@ -30,5 +38,7 @@ export function routeHash(route: ConsoleRoute): string {
   if (route.kind === "overview") return "#/";
   if (route.kind === "machines" && route.hostId)
     return `#/machines/${encodeURIComponent(route.hostId)}`;
+  if (route.kind === "projects" && route.projectId)
+    return `#/projects/${encodeURIComponent(route.projectId)}`;
   return `#/${route.kind}`;
 }

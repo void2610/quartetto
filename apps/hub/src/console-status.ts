@@ -1,5 +1,6 @@
 // Console の画面に出す、マシン・AI・Quartetto の今の状態。タスクの表は読まない
 import type {
+  ConsoleArchivedProject,
   ConsoleMachine,
   ConsoleOccupant,
   ConsoleRefusals,
@@ -68,21 +69,47 @@ export function statusQueries(
         missing_projects: Object.entries(device?.health?.projects ?? {}).flatMap(([id, state]) =>
           state === "ok" ? [] : [id],
         ),
+        folders: Object.fromEntries(
+          Object.entries(device?.health?.projects ?? {}).map(([id, state]) => [
+            id,
+            { state, work: device?.health?.work?.[id] ?? null },
+          ]),
+        ),
       };
     });
   };
 
+  // リポジトリの無いものは、戻しても Worker を始められないので出さない
+  const archived = async (): Promise<ConsoleArchivedProject[]> => {
+    const { results } = await db
+      .prepare(
+        "SELECT id,name,repo,emoji,display_name,updated_at FROM projects WHERE status='archived' AND repo IS NOT NULL ORDER BY updated_at DESC",
+      )
+      .all<ConsoleArchivedProject>();
+    return results;
+  };
+
   const status = async (): Promise<ConsoleStatus> => {
-    const [m, o, agents, providers, pools, projects, s] = await Promise.all([
+    const [m, o, agents, providers, pools, projects, archived_projects, s] = await Promise.all([
       machines(),
       occupants(),
       resources.agents(),
       resources.providers(),
       resources.pools(),
       resources.projects(),
+      archived(),
       service(),
     ]);
-    return { machines: m, occupants: o, agents, providers, pools, projects, service: s };
+    return {
+      machines: m,
+      occupants: o,
+      agents,
+      providers,
+      pools,
+      projects,
+      archived_projects,
+      service: s,
+    };
   };
 
   // 取り消しは断ったのではないので数えない。理由の「:」より後ろは端末ごとの詳しい説明

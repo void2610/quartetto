@@ -103,10 +103,10 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
     const svc = createConsoleService(env.DB);
     await expect(
       svc.updateProjectLabel("fix58-proj", { emoji: "🧪🌱", display_name: null }),
-    ).rejects.toThrow("絵文字1つ");
+    ).rejects.toThrow("絵文字 1 つ");
     await expect(
       svc.updateProjectLabel("fix58-proj", { emoji: null, display_name: "あ".repeat(41) }),
-    ).rejects.toThrow("40字");
+    ).rejects.toThrow("40 字");
     // ZWJ でつながる絵文字は1つとして通る
     await expect(
       svc.updateProjectLabel("fix58-proj", { emoji: "👨‍💻", display_name: "あ".repeat(40) }),

@@ -9,7 +9,12 @@ import { storeProfile } from "@quartetto/connection/profile";
 import { afterEach, expect, it } from "vitest";
 import { connect } from "../runner/connection.js";
 import { ensureRunnerKey, managedRunner } from "../runner/managed.js";
-import { checkFolder, checkWorkspaces } from "../runner/workspace-check.js";
+import {
+  checkFolder,
+  checkWorkspaces,
+  scanWork,
+  unfinishedWork,
+} from "../runner/workspace-check.js";
 
 const homes: string[] = [];
 function fresh() {
@@ -124,4 +129,56 @@ it("同じ場所のフォルダと Git の作業コピーを区別し、リポ�
   expect((await checkWorkspaces(plan, false)).projects).toEqual({ files: "ok", source: "not_git" });
   execFileSync("git", ["init", "-q", root]);
   expect((await checkWorkspaces(plan, false)).projects).toEqual({ files: "ok", source: "ok" });
+});
+
+it("途中の作業は、未コミットの変更と、どのリモートにも無いコミットを数える", async () => {
+  const home = fresh();
+  const at = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.email=fixture@example.org", "-c", "user.name=Fixture", ...args],
+      { cwd: home, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    );
+  const repo = join(home, "game");
+  at("init", "-q", "--bare", "--initial-branch=main", "remote.git");
+  at("clone", "-q", "remote.git", repo);
+  at("-C", repo, "commit", "-q", "--allow-empty", "-m", "base");
+  // リモートへ送る前のコミットは、1 件目から数える
+  expect(await unfinishedWork(repo)).toEqual({ branch: "main", changes: 0, unpushed: 1 });
+  at("-C", repo, "push", "-q", "-u", "origin", "HEAD");
+  expect(await unfinishedWork(repo)).toBeNull();
+  at("-C", repo, "switch", "-q", "-c", "feature");
+  at("-C", repo, "commit", "-q", "--allow-empty", "-m", "draft");
+  writeFileSync(join(repo, "a.txt"), "a");
+  writeFileSync(join(repo, "b.txt"), "b");
+  expect(await unfinishedWork(repo)).toEqual({ branch: "feature", changes: 2, unpushed: 1 });
+  at("-C", repo, "remote", "remove", "origin");
+  expect(await unfinishedWork(repo)).toMatchObject({ changes: 2, unpushed: 0 });
+});
+
+it("使えるリポジトリだけを 1 度ずつ調べ、調べられないフォルダは載せない", async () => {
+  const calls: string[] = [];
+  const found = await scanWork(
+    {
+      enabled: true,
+      root: "~/src",
+      projects: { a: "~/a", b: "~/a", c: "~/c", d: "~/d", e: "~/e", plain: "~/src" },
+      repositories: ["a", "b", "c", "d", "e"],
+    },
+    {
+      root: "ok",
+      muse: false,
+      projects: { a: "ok", b: "ok", c: "missing", d: "ok", e: "ok", plain: "ok" },
+    },
+    async (path) => {
+      calls.push(path);
+      if (path === "~/d") throw new Error("時間切れ");
+      return path === "~/a" ? { branch: "x", changes: 1, unpushed: 0 } : null;
+    },
+  );
+  expect(found).toEqual({
+    a: { branch: "x", changes: 1, unpushed: 0 },
+    b: { branch: "x", changes: 1, unpushed: 0 },
+  });
+  expect(calls).toEqual(["~/a", "~/d", "~/e"]);
 });

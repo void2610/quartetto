@@ -1,23 +1,25 @@
 import { now } from "./db/helpers.js";
 
+/** アイコン (絵文字 1 つ) と表示名 (最大 40 字) を確かめる。空は「無し」にする */
+export function projectLabel(input: { emoji: string | null; display_name: string | null }) {
+  const emoji = input.emoji?.trim() || null;
+  if (emoji !== null) {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    if ([...segmenter.segment(emoji)].length !== 1)
+      throw new Error("アイコンは絵文字 1 つだけにしてください");
+  }
+  const displayName = input.display_name?.trim() || null;
+  if (displayName !== null && [...displayName].length > 40)
+    throw new Error("表示名は 40 字までにしてください");
+  return { emoji, displayName };
+}
+
 export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void>) {
-  // FIX-58: プロジェクトの目印 (絵文字1つ) と表示名 (最大40字) だけを変える。
-  // id と repo は変えない。空 (null / 空文字) は「無し」として保存する
   const updateProjectLabel = async (
     id: string,
     input: { emoji: string | null; display_name: string | null },
   ): Promise<{ ok: boolean }> => {
-    const emoji = input.emoji?.trim() ? input.emoji.trim() : null;
-    if (emoji !== null) {
-      const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-      if ([...segmenter.segment(emoji)].length !== 1) {
-        throw new Error("目印は絵文字1つだけにしてください");
-      }
-    }
-    const displayName = input.display_name?.trim() ? input.display_name.trim() : null;
-    if (displayName !== null && [...displayName].length > 40) {
-      throw new Error("表示名は40字までにしてください");
-    }
+    const { emoji, displayName } = projectLabel(input);
     const row = await db.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first();
     if (!row) return { ok: false };
     await db
