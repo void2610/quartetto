@@ -12,7 +12,6 @@ import {
   USAGE_REPORT_EVERY_MS,
   type UsageFailure,
   type UsageWindow,
-  usageAvailability,
   usagePercentOf,
   windowLevelOf,
 } from "@quartetto/core/pure/usage";
@@ -74,7 +73,7 @@ export interface QuotaRow {
   fiveHour: QuotaCell | null;
   week: QuotaCell | null;
   extra: QuotaCell | null;
-  state: { text: string; tone: Tone | "off" };
+  problem: { text: string; tone: Tone } | null;
   measuredAt: string | null;
 }
 
@@ -103,14 +102,13 @@ function windowFor(windows: UsageWindow[], long: boolean) {
 
 const later = (at: string | null | undefined, now: Date) => !!at && Date.parse(at) > +now;
 
-function quotaState(
-  agent: ConsoleAgentItem,
+/** ゲージの値だけでは分からない異常。無ければ null */
+function quotaProblem(
+  { enabled }: ConsoleAgentItem,
   pool: ConsolePoolItem | undefined,
-  cells: (QuotaCell | null)[],
   now: Date,
-): QuotaRow["state"] {
-  if (!agent.enabled) return { text: "無効", tone: "off" };
-  if (!pool) return { text: "利用可能", tone: "ok" };
+): QuotaRow["problem"] {
+  if (!enabled || !pool) return null;
   if (later(pool.manual_paused_until, now))
     return {
       text: `停止中・${formatWhen(pool.manual_paused_until as string, now)} まで`,
@@ -118,19 +116,10 @@ function quotaState(
     };
   if (pool.usage_failed_at && pool.usage_failure)
     return { text: failureLabels[pool.usage_failure], tone: "bad" };
-  const { usage } = pool;
-  if (!usage) return { text: "利用可能", tone: "ok" };
-  const available = usageAvailability(usage, +now);
-  if (available === "exhausted" || later(pool.usage_paused_until, now))
-    return { text: "利用不可", tone: "bad" };
-  if (+now - Date.parse(usage.measured_at) >= 2 * USAGE_REPORT_EVERY_MS)
-    return { text: `${formatWhen(usage.measured_at, now)} から取得できていません`, tone: "warn" };
-  if (available === "extra") return { text: "追加枠で利用可能", tone: "warn" };
-  // 7 日の枠が残っている間は、追加の枠が尽きても困らない
-  const active = cells[1] && cells[1].tone === "ok" ? cells.slice(0, 2) : cells;
-  return active.some((c) => c && c.tone !== "ok")
-    ? { text: "残りわずか", tone: "warn" }
-    : { text: "利用可能", tone: "ok" };
+  const measuredAt = pool.usage?.measured_at;
+  return measuredAt && +now - Date.parse(measuredAt) >= 2 * USAGE_REPORT_EVERY_MS
+    ? { text: `${formatWhen(measuredAt, now)} から取得できていません`, tone: "warn" }
+    : null;
 }
 
 /** 優先して使うものを先頭に、残りは優先順位の順で並べる */
@@ -159,7 +148,7 @@ export function quotaRows(status: ConsoleStatus, now: Date): QuotaRow[] {
       fiveHour,
       week,
       extra,
-      state: quotaState(agent, pool, [fiveHour, week, extra], now),
+      problem: quotaProblem(agent, pool, now),
       measuredAt: pool?.usage?.measured_at ?? null,
     };
   });

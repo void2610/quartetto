@@ -11,13 +11,20 @@ import {
 } from "./resource-settings.js";
 import { type QuotaCell, type QuotaRow, quotaRows } from "./status-view.js";
 
-function AgentName({ agent }: { agent: ConsoleAgentItem }) {
+function AgentName({
+  agent,
+  problem = null,
+}: { agent: ConsoleAgentItem; problem?: QuotaRow["problem"] }) {
   return (
     <span className="row-name">
       <AgentAvatar kind={agent.kind} name={agent.name} className="tile" size={20} />
       <span>
         {agent.name}
-        {agent.is_primary ? <small>プライマリ</small> : null}
+        {problem ? (
+          <small data-tone={problem.tone}>{problem.text}</small>
+        ) : agent.is_primary ? (
+          <small>プライマリ</small>
+        ) : null}
       </span>
     </span>
   );
@@ -50,7 +57,7 @@ const COLUMNS = [
 function QuotaLine({ row, providers }: { row: QuotaRow; providers: string }) {
   return (
     <div className="quota-row" data-agent={row.agent.id} data-off={!row.agent.enabled || undefined}>
-      <AgentName agent={row.agent} />
+      <AgentName agent={row.agent} problem={row.problem} />
       {row.metered ? (
         <span className="quota-metered">
           従量課金<small>{providers}</small>
@@ -58,9 +65,6 @@ function QuotaLine({ row, providers }: { row: QuotaRow; providers: string }) {
       ) : (
         COLUMNS.map(([key, label]) => <Quota key={key} label={label} cell={row[key]} />)
       )}
-      <span className="quota-state" data-tone={row.state.tone}>
-        {row.state.text}
-      </span>
     </div>
   );
 }
@@ -93,7 +97,6 @@ export function QuotaCard({
             {COLUMNS.map(([key, label]) => (
               <span key={key}>{label}</span>
             ))}
-            <span />
           </div>
           {rows.map((row) => (
             <QuotaLine key={row.agent.id} row={row} providers={providers} />

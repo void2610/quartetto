@@ -236,8 +236,8 @@
 [data-tone="bad"] {
   --tone: var(--red-text);
 }
-:is(b, strong, span)[data-tone="warn"],
-:is(b, strong, span)[data-tone="bad"] {
+:is(b, strong, span, .row-name small)[data-tone="warn"],
+:is(b, strong, span, .row-name small)[data-tone="bad"] {
   color: var(--tone);
 }
 .tone {
@@ -604,7 +604,7 @@
 /* AI の残り */
 .quota-row {
   display: grid;
-  grid-template-columns: minmax(170px, 0.95fr) repeat(3, minmax(0, 1fr)) minmax(110px, 0.8fr);
+  grid-template-columns: minmax(170px, 0.9fr) repeat(3, minmax(0, 1fr));
   align-items: center;
   gap: 18px;
   min-height: 58px;
@@ -659,8 +659,7 @@ a.row-name:hover {
   font-size: 12px;
   color: var(--muted);
 }
-.quota.is-none,
-.quota-state {
+.quota.is-none {
   color: var(--muted);
 }
 .quota-label {
@@ -944,11 +943,7 @@ a.row-name:hover {
     padding-block: 12px;
   }
   .quota-row > .row-name {
-    grid-column: 1;
-  }
-  .quota-state {
-    grid-area: 1 / 2;
-    text-align: right;
+    grid-column: 1 / -1;
   }
   .quota-label {
     display: inline;

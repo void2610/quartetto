@@ -179,7 +179,7 @@ describe("判定", () => {
     expect(alertsOf(status({ machines: [off] }), now)).toEqual([]);
   });
 
-  it("AI の残りを、使えるかどうかの言葉と一緒に読む", () => {
+  it("AI の利用枠は残量で表し、ゲージで分からない異常だけを言葉にする", () => {
     const read = (usage: ReturnType<typeof windows>, extra = {}) => {
       const value = status();
       value.pools = value.pools.map((p) => ({ ...p, usage, ...extra }));
@@ -187,10 +187,9 @@ describe("判定", () => {
     };
     expect(read(windows(week(40)))).toMatchObject({
       week: { remaining: 60, tone: "ok" },
-      state: { text: "利用可能" },
+      problem: null,
     });
-    expect(read(windows(week(90)))?.state.text).toBe("残りわずか");
-    expect(read(windows(week(100)))?.state.text).toBe("利用不可");
+    expect(read(windows(week(90)))).toMatchObject({ week: { tone: "warn" }, problem: null });
     const extra = {
       kind: "extra_tokens",
       percent_used: 22,
@@ -198,14 +197,18 @@ describe("判定", () => {
       remaining: "残り31億",
     };
     expect(read(windows(week(100), extra))).toMatchObject({
+      week: { remaining: 0, tone: "bad" },
       extra: { remaining: 78, note: "31億" },
-      state: { text: "追加枠で利用可能" },
+      problem: null,
     });
-    expect(read(windows(week(10), { ...extra, percent_used: 100 }))?.state.text).toBe("利用可能");
     expect(
-      read(windows(week(40)), { usage_failed_at: ago(1), usage_failure: "unauthenticated" })?.state,
+      read(windows(week(40)), { usage_failed_at: ago(1), usage_failure: "unauthenticated" })
+        ?.problem,
     ).toEqual({ text: "ログインが必要です", tone: "bad" });
-    expect(read({ ...windows(week(40)), measured_at: ago(60) })?.state.tone).toBe("warn");
+    expect(read(windows(week(40)), { manual_paused_until: later(60) })?.problem?.text).toBe(
+      "停止中・13:00 まで",
+    );
+    expect(read({ ...windows(week(40)), measured_at: ago(60) })?.problem?.tone).toBe("warn");
   });
 
   it("無料枠は、いちばん使っているものの割合を、UTC の今日の分だけで出す", () => {
