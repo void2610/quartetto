@@ -186,8 +186,10 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
     return dir;
   };
 
+  const onMac = (lease: LeaseWithContext): boolean =>
+    hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
   const onMacGui = (lease: LeaseWithContext): boolean =>
-    spec.macGuiSession === true && hostPlatformOf(workerHostConfigOf(lease)) === "darwin";
+    spec.macGuiSession === true && onMac(lease);
 
   /** cli_path を qt_bin に入れる run.sh の行。エージェントの行は台をまたいで1つなので、その場所に本体が無い台では PATH の同じ名前を使う */
   const binaryResolve = (lease: LeaseWithContext): string[] => {
@@ -273,7 +275,7 @@ export function createHeadlessCliAdapter(caps: Caps, spec: HeadlessCliSpec): Age
           .filter(Boolean)
           .join(" ")
       : spec.runCommand(lease, opts);
-    const fixedPath = spec.macFixedPath && onMacGui(lease) ? `"$HOME/${spec.macFixedPath}"` : null;
+    const fixedPath = spec.macFixedPath && onMac(lease) ? `"$HOME/${spec.macFixedPath}"` : null;
     return [
       "#!/bin/sh",
       // GUI 経由では呼び出し元の PID と実行中のシェルの PID が異なる。

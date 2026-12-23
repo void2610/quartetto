@@ -203,6 +203,18 @@ describe("claude-api アダプター", () => {
     expect(run).not.toContain("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC");
   });
 
+  it("Mac の台では、写しの印を外し、起動の手前で止まらないことを確かめてから使う", async () => {
+    const { caps, scripts } = fakeCaps();
+    await createClaudeApiAdapter(caps).start(ctx(), "# 目的\nやる\n", { model: "sonnet" });
+    const run = decodedLaunch(scripts);
+    const copy = '"$HOME/.local/libexec/claude-code/claude"';
+    const clear = run.indexOf(`xattr -d com.apple.quarantine ${copy}`);
+    const probe = run.indexOf(`${copy} --help </dev/null`);
+    expect(clear).toBeGreaterThan(-1);
+    expect(probe).toBeGreaterThan(clear);
+    expect(run.indexOf("--output-format stream-json")).toBeGreaterThan(probe);
+  });
+
   it("既存の提供先の設定でも端末用の鍵は選べない", async () => {
     const { caps } = fakeCaps();
     const lease = providerCtx("ANTHROPIC_AUTH_TOKEN");

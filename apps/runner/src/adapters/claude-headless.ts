@@ -26,6 +26,9 @@ import {
 } from "./workspace-git.js";
 import { localPaths, projectLocalsOf, runOnLeaseHost } from "./workspace.js";
 
+/** Mac で優先する、版の番号を含まない claude の写し ($HOME から) */
+export const CLAUDE_FIXED_PATH = ".local/libexec/claude-code/claude";
+
 function toolNote(block: { name?: unknown; input?: unknown }): string | null {
   if (typeof block.name !== "string") return null;
   const input = (block.input ?? {}) as Record<string, unknown>;

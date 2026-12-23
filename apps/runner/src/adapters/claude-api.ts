@@ -14,6 +14,7 @@ import {
 import type { Caps } from "../caps.js";
 import { connectionFileShell, shellQuote, shellQuoteHomePath } from "../host-shell.js";
 import {
+  CLAUDE_FIXED_PATH,
   claudeInput,
   claudeInvocation,
   clearClaudeEnvironment,
@@ -64,6 +65,7 @@ export function parseClaudeStreamEvents(text: string, lease?: LeaseWithContext):
 
 export const claudeApiSpec: HeadlessCliSpec = {
   kind: "claude-api",
+  macFixedPath: CLAUDE_FIXED_PATH,
   input: claudeInput,
   label: "Claude（API）",
   extraRules: [

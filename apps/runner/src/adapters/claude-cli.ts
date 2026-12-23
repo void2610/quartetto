@@ -2,6 +2,7 @@ import type { AgentAdapter } from "@quartetto/core/pure/worker";
 import type { Caps } from "../caps.js";
 import { shellQuote } from "../host-shell.js";
 import {
+  CLAUDE_FIXED_PATH,
   claudeInput,
   claudeInvocation,
   clearClaudeEnvironment,
@@ -19,7 +20,8 @@ const subscription = [
 
 export const claudeCliSpec: HeadlessCliSpec = {
   kind: "claude-cli",
-  binary: "~/.local/libexec/claude-code/claude",
+  binary: "claude",
+  macFixedPath: CLAUDE_FIXED_PATH,
   label: "Claude",
   input: claudeInput,
   extraRules: [],
