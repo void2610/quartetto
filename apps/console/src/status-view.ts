@@ -31,20 +31,20 @@ export function connectionProblem(m: ConsoleMachine): string | null {
     case "blocked":
       return "作業フォルダを開けません";
     case "revoked":
-      return "鍵が失効";
+      return "キー失効";
     case "pending":
-      return "実行の許可待ち";
+      return "実行許可待ち";
     case "disabled":
-      return "実行がオフ";
+      return "実行停止中";
     case "uninstalled":
-      return "Runner が未導入";
+      return "Runner 未導入";
     default:
       return null;
   }
 }
 
 export function machineState(m: ConsoleMachine): { label: string; tone: Tone | "off" } {
-  if (!m.enabled) return { label: "受けない設定", tone: "off" };
+  if (!m.enabled) return { label: "無効", tone: "off" };
   const problem = connectionProblem(m);
   if (problem) return { label: problem, tone: "bad" };
   return m.runner?.state === "checking"
@@ -53,12 +53,12 @@ export function machineState(m: ConsoleMachine): { label: string; tone: Tone | "
 }
 
 const failureLabels = {
-  timeout: "測定がタイムアウト",
+  timeout: "取得タイムアウト",
   unauthenticated: "ログインが必要です",
-  command_failed: "測定に失敗",
-  configuration: "測定の設定に不備",
-  invalid_response: "測定の応答を読めません",
-  unavailable: "測定に失敗",
+  command_failed: "取得失敗",
+  configuration: "取得設定に不備があります",
+  invalid_response: "応答の解析に失敗しました",
+  unavailable: "取得失敗",
 } satisfies Record<UsageFailure, string>;
 
 export interface QuotaCell {
@@ -109,8 +109,8 @@ function quotaState(
   cells: (QuotaCell | null)[],
   now: Date,
 ): QuotaRow["state"] {
-  if (!agent.enabled) return { text: "使わない設定", tone: "off" };
-  if (!pool) return { text: "使えます", tone: "ok" };
+  if (!agent.enabled) return { text: "無効", tone: "off" };
+  if (!pool) return { text: "利用可能", tone: "ok" };
   if (later(pool.manual_paused_until, now))
     return {
       text: `停止中・${formatWhen(pool.manual_paused_until as string, now)} まで`,
@@ -119,18 +119,18 @@ function quotaState(
   if (pool.usage_failed_at && pool.usage_failure)
     return { text: failureLabels[pool.usage_failure], tone: "bad" };
   const { usage } = pool;
-  if (!usage) return { text: "使えます", tone: "ok" };
+  if (!usage) return { text: "利用可能", tone: "ok" };
   const available = usageAvailability(usage, +now);
   if (available === "exhausted" || later(pool.usage_paused_until, now))
-    return { text: "使えません", tone: "bad" };
+    return { text: "利用不可", tone: "bad" };
   if (+now - Date.parse(usage.measured_at) >= 2 * USAGE_REPORT_EVERY_MS)
-    return { text: `${formatWhen(usage.measured_at, now)} から測れていません`, tone: "warn" };
-  if (available === "extra") return { text: "追加の枠で使えます", tone: "warn" };
+    return { text: `${formatWhen(usage.measured_at, now)} から取得できていません`, tone: "warn" };
+  if (available === "extra") return { text: "追加枠で利用可能", tone: "warn" };
   // 7 日の枠が残っている間は、追加の枠が尽きても困らない
   const active = cells[1] && cells[1].tone === "ok" ? cells.slice(0, 2) : cells;
   return active.some((c) => c && c.tone !== "ok")
     ? { text: "残りわずか", tone: "warn" }
-    : { text: "使えます", tone: "ok" };
+    : { text: "利用可能", tone: "ok" };
 }
 
 /** 優先して使うものを先頭に、残りは優先順位の順で並べる */
@@ -167,7 +167,7 @@ export function quotaRows(status: ConsoleStatus, now: Date): QuotaRow[] {
 
 /** Cloudflare の無料枠 (1日あたり)。UTC の 0 時に戻る */
 export const FREE_TIER = {
-  requests: { label: "通信", limit: 100_000 },
+  requests: { label: "リクエスト", limit: 100_000 },
   rows_read: { label: "読み取り", limit: 5_000_000 },
   rows_written: { label: "書き込み", limit: 100_000 },
 } as const;
@@ -195,7 +195,7 @@ export interface Check {
 function runnersCheck(machines: ConsoleMachine[]): Check {
   const base = { id: "runners", label: "中継と Runner" } as const;
   const active = machines.filter((m) => m.enabled);
-  if (!active.length) return { ...base, text: "マシンがありません", tone: "off" };
+  if (!active.length) return { ...base, text: "マシン未登録", tone: "off" };
   const bad = active.flatMap((m) => {
     const problem = connectionProblem(m);
     return problem ? [`${m.name} ${problem}`] : [];
@@ -217,14 +217,14 @@ function museCheck(status: ConsoleStatus, now: Date): Check | null {
   const host = status.machines.find((m) => m.id === agent.config?.control_host);
   const pool = status.pools.find((p) => p.id === agentPoolId(agent));
   if (host && connectionProblem(host))
-    return { ...base, text: `${host.name} につながりません`, tone: "bad" };
+    return { ...base, text: `${host.name} に接続できません`, tone: "bad" };
   if (pool?.usage_failed_at && pool.usage_failure)
     return {
       ...base,
       text: failureLabels[pool.usage_failure],
       tone: pool.usage_failure === "unauthenticated" ? "bad" : "warn",
     };
-  if (!pool?.usage) return { ...base, text: "まだ測っていません", tone: "off" };
+  if (!pool?.usage) return { ...base, text: "未取得", tone: "off" };
   if (+now - Date.parse(pool.usage.measured_at) >= 2 * USAGE_REPORT_EVERY_MS)
     return {
       ...base,
@@ -244,16 +244,14 @@ export function healthChecks(status: ConsoleStatus, now: Date): Check[] {
     ...(muse ? [muse] : []),
     {
       id: "github",
-      label: "GitHub の通知",
-      text: service.last_github_at
-        ? `${formatWhen(service.last_github_at, now)} に受信`
-        : "まだ届いていません",
+      label: "GitHub Webhook",
+      text: service.last_github_at ? `${formatWhen(service.last_github_at, now)} に受信` : "未受信",
       tone: service.last_github_at ? "ok" : "off",
     },
     {
       id: "platform",
       label: "今日の無料枠",
-      text: top ? `${top.label} ${top.percent}%` : "測っていません",
+      text: top ? `${top.label} ${top.percent}%` : "未取得",
       tone: !top ? "off" : top.percent >= 100 ? "bad" : top.percent >= 70 ? "warn" : "ok",
     },
   ];
@@ -265,38 +263,37 @@ export function alertsOf(status: ConsoleStatus, now: Date): string[] {
   for (const m of machinesOf(status)) {
     if (!m.enabled || !m.report) continue;
     const v = machineView(m.report);
-    if (v.memory === "bad") alerts.push(`${m.name} のメモリが足りません`);
+    if (v.memory === "bad") alerts.push(`${m.name} のメモリが不足しています`);
     if (v.disk === "bad")
-      alerts.push(`${m.name} のディスクの空きが ${gbText(m.report.disk?.free_mb ?? 0)} GB です`);
+      alerts.push(`${m.name} のディスク空き容量が ${gbText(m.report.disk?.free_mb ?? 0)} GB です`);
   }
   for (const check of healthChecks(status, now))
     if (check.tone === "bad" || check.tone === "warn") alerts.push(`${check.label}：${check.text}`);
   const measured = status.agents.some((a) => a.enabled && !usesApiProvider(a.kind));
-  if (measured && !status.service.monitor) alerts.push("AI の残りを測る Monitor が止まっています");
+  if (measured && !status.service.monitor)
+    alerts.push("AI の利用枠を取得する Monitor が停止しています");
   return alerts;
 }
 
 /** 理由の符号を、利用者に向けた言葉にする。知らない理由は「そのほか」にまとめる */
 const REFUSALS: Record<string, string> = {
-  unity_slots_full: "マシンの Unity がいっぱい",
-  muse_not_sent: "Muse に送れなかった",
-  start_failed: "起動に失敗",
-  stopped: "始まる前に止めた",
+  unity_slots_full: "Unity の起動上限",
+  muse_not_sent: "Muse への送信失敗",
+  start_failed: "起動失敗",
+  stopped: "開始前にキャンセル",
 };
 const memoryFull = /_slots_full$/;
 
 export function refusalRows(reasons: { reason: string; count: number }[]) {
   const rows = new Map<string, number>();
   for (const { reason, count } of reasons) {
-    const label =
-      REFUSALS[reason] ?? (memoryFull.test(reason) ? "マシンの空きが足りない" : "そのほか");
+    const label = REFUSALS[reason] ?? (memoryFull.test(reason) ? "マシンの空き不足" : "その他");
     rows.set(label, (rows.get(label) ?? 0) + count);
   }
   return [...rows]
     .map(([label, count]) => ({ label, count }))
     .sort(
-      (a, b) =>
-        Number(a.label === "そのほか") - Number(b.label === "そのほか") || b.count - a.count,
+      (a, b) => Number(a.label === "その他") - Number(b.label === "その他") || b.count - a.count,
     );
 }
 

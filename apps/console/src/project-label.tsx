@@ -71,7 +71,7 @@ export function ProjectLabelDialog({
     setBusy(true);
     setError("");
     try {
-      if (!onSave) throw new Error("保存先に接続できません");
+      if (!onSave) throw new Error("Hub に接続できません");
       const result = await onSave(project.id, { emoji: emoji || null, display_name: name || null });
       if (!result.ok) throw new Error("プロジェクトが見つかりません");
       showToast("保存しました");
@@ -97,7 +97,7 @@ export function ProjectLabelDialog({
       onClose={close}
       input={nameRef}
       icon={<ProjectTileMark projectId={project.id} emoji={emoji} />}
-      title="名前と目印"
+      title="表示名とアイコン"
       description={
         <>
           id {project.id}
@@ -121,10 +121,10 @@ export function ProjectLabelDialog({
       </label>
       <div className="pl-field">
         <div className="pl-label-row">
-          <span className="pl-label">目印</span>
-          <span className="pl-hint">ほかの絵文字は下の欄に入れる</span>
+          <span className="pl-label">アイコン</span>
+          <span className="pl-hint">その他の絵文字は下の欄に入力してください</span>
         </div>
-        <div className="pl-grid" role="radiogroup" aria-label="目印の絵文字">
+        <div className="pl-grid" role="radiogroup" aria-label="アイコンの絵文字">
           {PROJECT_EMOJI_CANDIDATES.map((candidate) => (
             <button
               type="button"
@@ -149,7 +149,7 @@ export function ProjectLabelDialog({
             className="pl-input pl-custom"
             data-project-label-custom
             readOnly={busy}
-            placeholder="絵文字を1つ入れる"
+            placeholder="絵文字を 1 つ入力"
             value={custom}
             onChange={(e) => {
               const g = firstGrapheme(e.target.value);
@@ -167,7 +167,7 @@ export function ProjectLabelDialog({
               setCustom("");
             }}
           >
-            目印を外す
+            アイコンを削除
           </button>
         </div>
       </div>

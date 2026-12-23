@@ -41,18 +41,18 @@ export function MachineIcon({ machine }: { machine: ConsoleMachine }) {
 }
 
 function osName({ labels, start }: ConsoleMachine): string {
-  if (start === "container") return "作業ごとに作る環境";
+  if (start === "container") return "タスクごとの一時環境";
   if (labels.includes("os:macos")) return "macOS";
   return labels.includes("os:windows") ? "Windows（WSL）" : "Linux";
 }
 
-/** 使っている枠。上限なしのマシンでは、使っている数だけを言葉で出す */
+/** 実行中の件数と上限。上限なしのマシンでは件数だけを表示する */
 function Slots({ active, max }: { active: number; max: number | null }) {
-  if (max === null) return <span>{active} 件 作業中</span>;
+  if (max === null) return <span>{active} 件 実行中</span>;
   return (
-    <span className="slots" title={`${max} 枠のうち ${active} 枠を使用中`}>
+    <span className="slots" title={`最大 ${max} 件中 ${active} 件を実行中`}>
       <span className="sr-only">
-        {max} 枠のうち {active} 枠を使用中
+        最大 {max} 件中 {active} 件を実行中
       </span>
       {Array.from({ length: Math.max(max, active) }, (_, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 並びの位置だけが意味を持つ
@@ -62,14 +62,14 @@ function Slots({ active, max }: { active: number; max: number | null }) {
   );
 }
 
-/** いま使えるメモリの言い方。物理メモリを超えると、スワップに頼って動きが遅くなる */
+/** メモリの空き、または不足量 */
 function roomText(view: MachineView): string {
   return view.overflow_mb > 0
-    ? `メモリが ${gbText(view.overflow_mb)} GB 足りません`
-    : `メモリの残り ${gbText(view.free_mb)} GB`;
+    ? `メモリ ${gbText(view.overflow_mb)} GB 不足`
+    : `メモリ 空き ${gbText(view.free_mb)} GB`;
 }
 
-/** 箱がメモリ、中の荷物が動いている重いもの。物理メモリに収まらない分は、箱の下に赤い線で示す */
+/** 物理メモリの使用状況。超過分はバーの下に赤線で示す */
 export function MemoryBox({
   report,
   projects,
@@ -116,24 +116,24 @@ export function MemoryBox({
   return (
     <div className="box-over">
       {box}
-      <span className="box-scale" title={`物理メモリは ${gbText(report.memory.total_mb)} GB`}>
+      <span className="box-scale" title={`物理メモリ ${gbText(report.memory.total_mb)} GB`}>
         <i style={{ width: width(report.memory.total_mb) }} />
       </span>
     </div>
   );
 }
 
-/** 測れていないときに、箱の代わりに理由を出す */
+/** メトリクスが無いときに、バーの代わりに理由を表示する */
 function NoReport({ machine, now }: { machine: ConsoleMachine; now: Date }) {
   const { tone } = machineState(machine);
   const at = machine.runner?.checked_at;
   return (
     <p className="box is-empty">
       {tone === "bad" && at
-        ? `今の状態を読めません。最後の応答は ${formatWhen(at, now)} です`
+        ? `状態を取得できません。最終応答: ${formatWhen(at, now)}`
         : machine.start === "container"
-          ? "作業ごとに環境を作るので、測るものがありません"
-          : "まだ測っていません。この端末の Runner を更新すると表示されます"}
+          ? "一時環境のためメトリクスはありません"
+          : "メトリクスは未取得です。このマシンの Runner を更新すると表示されます"}
     </p>
   );
 }
@@ -194,23 +194,21 @@ function MachineRow({
 export function MachinesCard({ status, now }: { status: ConsoleStatus; now: Date }) {
   const machines = machinesOf(status);
   return (
-    <Card
-      title="マシン"
-      note="箱はメモリ、中身は動いている重いもの"
-      right={<a href={routeHash({ kind: "machines" })}>開く</a>}
-    >
+    <Card title="マシン" right={<a href={routeHash({ kind: "machines" })}>開く</a>}>
       {machines.length ? (
         machines.map((m) => (
           <MachineRow key={m.id} machine={m} projects={status.projects} now={now} />
         ))
       ) : (
-        <p className="rd-empty">マシンはまだありません。設定の「端末を追加」から参加できます</p>
+        <p className="rd-empty">
+          マシンはまだ登録されていません。設定の「マシンを追加」から登録できます
+        </p>
       )}
     </Card>
   );
 }
 
-/** コアの数までは青、超えて順番を待っている分は赤で並べる */
+/** コア数以内は青、超過して実行待ちの分は赤で並べる */
 function LoadCells({ report }: { report: MachineReport }) {
   const cells = Math.max(report.cores, Math.ceil(report.load));
   const shown = Math.min(cells, report.cores * 3);
@@ -235,7 +233,7 @@ function MachineNow({
   const view = report ? machineView(report) : null;
   const state = machineState(machine);
   return (
-    <section className="card machine-now" aria-label={`${machine.name} の今の状態`}>
+    <section className="card machine-now" aria-label={`${machine.name} の状態`}>
       <div className="machine-line is-title">
         <MachineIcon machine={machine} />
         <b>{machine.name}</b>
@@ -263,9 +261,8 @@ function MachineNow({
           </div>
           {report.swap ? (
             <p className="hint">
-              {view.overflow_mb > 0 ? "箱の下の赤い線が、物理メモリに収まらない分です。" : ""}
-              ほかに <b data-tone={view.swap}>{gbText(report.swap.used_mb)} GB</b>{" "}
-              がスワップに出ています
+              スワップ使用量 <b data-tone={view.swap}>{gbText(report.swap.used_mb)} GB</b>
+              {view.overflow_mb > 0 ? "・赤線は物理メモリの超過分" : ""}
             </p>
           ) : null}
           {report.disk ? (
@@ -292,13 +289,13 @@ function MachineNow({
           ) : null}
           <div className="gauge">
             <div className="gauge-head">
-              <b>CPU の負荷</b>
+              <b>CPU 負荷</b>
               <strong data-tone={view.cpu}>
                 {report.load} / {report.cores} コア
               </strong>
             </div>
             <LoadCells report={report} />
-            <p className="hint">青はコアの数まで、赤は順番待ち</p>
+            <p className="hint">青はコア数以内、赤は実行待ち</p>
           </div>
         </>
       ) : (
@@ -313,8 +310,10 @@ function HeavyList({
   projects,
 }: { heavy: HeavyProcessReport[]; projects: ConsoleProjectItem[] }) {
   return (
-    <Card title="動いている重いもの" note={heavy.length || null}>
-      {heavy.length === 0 ? <p className="rd-empty">Unity などは動いていません</p> : null}
+    <Card title="主要プロセス" note={heavy.length || null}>
+      {heavy.length === 0 ? (
+        <p className="rd-empty">Unity などのプロセスは起動していません</p>
+      ) : null}
       {heavy.map((p, i) => {
         const project = projectOfFolder(p.folder, projects);
         const { kind, name } = heavyName(p.workload, p.folder, project);
@@ -340,7 +339,7 @@ const unity = WORKLOADS.find((w) => w.id === "unity");
 const estimateOf = (p: HeavyProcessReport) =>
   WORKLOADS.find((w) => w.id === p.workload)?.estimateMb ?? p.memory_mb;
 
-/** 新しい Unity を受けるかを決めるときの見積もり。実際の使用量とは違うので、並べて見せる */
+/** 新しい Unity を起動するかの判定に使う見積もり。実測値と差があるので併記する */
 function Estimate({ report }: { report: MachineReport }) {
   if (report.unity_room === null || !unity) return null;
   const total = report.memory.total_mb;
@@ -348,7 +347,7 @@ function Estimate({ report }: { report: MachineReport }) {
   const width = (mb: number) => ({ width: `${(mb / total) * 100}%` });
   const [min, max] = [Math.min(...real), Math.max(...real)].map(gbText);
   return (
-    <Card title="Quartetto の見込み">
+    <Card title="Unity の起動可能数">
       <div className="card-body">
         <div className="box is-thin">
           <div className="cargo" data-kind="os" style={width(RESERVED_MB)}>
@@ -356,7 +355,7 @@ function Estimate({ report }: { report: MachineReport }) {
           </div>
           {report.heavy.map((p, i) => (
             <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: 見積もりの荷物は並びだけが意味を持つ
+              // biome-ignore lint/suspicious/noArrayIndexKey: 見積もりのブロックは並びだけが意味を持つ
               key={i}
               className="cargo"
               data-kind={p.origin}
@@ -366,16 +365,16 @@ function Estimate({ report }: { report: MachineReport }) {
             </div>
           ))}
           <div className="cargo is-free">
-            <b>{report.unity_room > 0 ? `あと ${report.unity_room} つ` : "満杯"}</b>
+            <b>{report.unity_room > 0 ? `あと ${report.unity_room} 件` : "上限"}</b>
           </div>
         </div>
         <p className="hint">
-          Unity 1 つを {gbText(unity.estimateMb)} GB と見込んで、
+          1 件あたり {gbText(unity.estimateMb)} GB と見積もっており、
           {report.unity_room > 0
-            ? `あと ${report.unity_room} つ受けます。`
-            : "新しくは受けません。"}
+            ? `あと ${report.unity_room} 件起動できます。`
+            : "これ以上は起動しません。"}
           {real.length
-            ? `いま動いている Unity は ${min === max ? min : `${min}〜${max}`} GB です。`
+            ? `実行中の Unity の実測値は ${min === max ? min : `${min}〜${max}`} GB です。`
             : ""}
         </p>
       </div>
@@ -399,10 +398,10 @@ function Tools({ machine, status }: { machine: ConsoleMachine; status: ConsoleSt
   });
   const agents = status.agents.filter((a) => a.enabled && a.fit_host_ids.includes(machine.id));
   return (
-    <Card title="道具">
+    <Card title="ツールと AI">
       <div className="card-body">
-        <KeyValue label="入っている道具">{tools.join("・") || "なし"}</KeyValue>
-        <KeyValue label="動かせる AI">{agents.map((a) => a.name).join("・") || "なし"}</KeyValue>
+        <KeyValue label="インストール済みツール">{tools.join("・") || "なし"}</KeyValue>
+        <KeyValue label="利用可能な AI">{agents.map((a) => a.name).join("・") || "なし"}</KeyValue>
       </div>
     </Card>
   );
@@ -420,7 +419,9 @@ export function MachinePage({
   if (!machine)
     return (
       <Card title="マシン">
-        <p className="rd-empty">マシンはまだありません。設定の「端末を追加」から参加できます</p>
+        <p className="rd-empty">
+          マシンはまだ登録されていません。設定の「マシンを追加」から登録できます
+        </p>
       </Card>
     );
   const controls = controlsFor(machine);
@@ -445,21 +446,21 @@ export function MachinePage({
         {report ? <Estimate report={report} /> : null}
         <Card title="設定">
           <div className="card-body">
-            <KeyValue label="作業を受ける">
+            <KeyValue label="有効">
               <SettingsSwitch
-                label={`${machine.name} で作業を受ける`}
+                label={`${machine.name} を有効にする`}
                 checked={machine.enabled}
                 onToggle={controls.onToggle}
               />
             </KeyValue>
-            <KeyValue label="同時に">
+            <KeyValue label="同時実行数">
               <Stepper
                 name={machine.name}
                 value={machine.max_concurrency}
                 onStep={controls.onStep}
               />
             </KeyValue>
-            <KeyValue label="いま使っている枠">
+            <KeyValue label="実行中">
               {machine.active}
               {machine.max_concurrency === null ? "" : ` / ${machine.max_concurrency}`}
             </KeyValue>

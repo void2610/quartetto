@@ -22,13 +22,13 @@ import { type FolderEditor, WorkspaceEditor } from "./workspace-editor.js";
 const states: Record<RunnerDevice["state"], string> = {
   uninstalled: "未導入",
   legacy: "登録済み",
-  pending: "承認待ち",
-  disabled: "オフ",
+  pending: "実行許可待ち",
+  disabled: "実行停止中",
   checking: "確認中",
   offline: "応答なし",
-  revoked: "鍵が失効しています",
+  revoked: "キー失効",
   ready: "実行可能",
-  blocked: "作業先を確認してください",
+  blocked: "作業フォルダ要確認",
 };
 type State = Awaited<ReturnType<RunnerConsole["runnerDevices"]>>;
 
@@ -105,7 +105,7 @@ function FolderRow({
       <button
         type="button"
         className="icon-button"
-        aria-label={`${name}の作業先を変更`}
+        aria-label={project ? `${name} の作業フォルダを変更` : `${name}を変更`}
         onClick={edit}
       >
         <Pencil size={16} />
@@ -142,7 +142,9 @@ export function RunnerSettings({
     try {
       await postJson("/api/runners/change", change);
       reload();
-      showToast(change.enabled ? "この端末での実行を許可しました" : "この端末での実行を止めました");
+      showToast(
+        change.enabled ? "このマシンでの実行を許可しました" : "このマシンでの実行を停止しました",
+      );
     } catch (e) {
       showToast(e instanceof Error ? e.message : "実行設定を保存できませんでした", "error");
     } finally {
@@ -151,11 +153,11 @@ export function RunnerSettings({
   };
   const status = device?.state;
   const notes = !host.enabled
-    ? "先に「作業を受ける」をオンにしてください。"
+    ? "先にマシンを有効にしてください。"
     : status === "pending"
-      ? "有効にすると、この端末で AI がファイルを変更し、コマンドを実行できます。"
+      ? "許可すると、このマシンで AI がファイルを変更し、コマンドを実行できます。"
       : status === "offline"
-        ? "端末からの応答を待っています。"
+        ? "マシンからの応答を待っています。"
         : status === "legacy"
           ? "Runner の更新後にフォルダを確認できます。"
           : device?.checked_at && device.enabled
@@ -192,7 +194,7 @@ export function RunnerSettings({
       ) : status === "uninstalled" && url ? (
         <div className="runner-install">
           <span className="pl-sub">
-            この端末で Runner
+            このマシンで Runner
             をセットアップすると、ここから実行を許可できます。登録済みの接続設定を使います。
           </span>
           <InstallCommand url={url} />
@@ -200,11 +202,11 @@ export function RunnerSettings({
       ) : settled ? null : (
         <div className="rd-row rd-key">
           <div className="rd-key-info">
-            <span className="rd-row-name">この端末での実行を許可</span>
+            <span className="rd-row-name">このマシンでの実行を許可</span>
             {notes && <span className="rd-key-meta">{notes}</span>}
           </div>
           <SettingsSwitch
-            label="この端末での実行を許可"
+            label="このマシンでの実行を許可"
             checked={device.enabled}
             disabled={
               busy ||
@@ -227,7 +229,7 @@ export function RunnerSettings({
       {visible.length > 0 && (
         <div className="rd-bundle">
           <Disclosure
-            label={`プロジェクト別の作業先${stages ? `（利用可 ${available} / ${visible.length}）` : ""}`}
+            label={`プロジェクト別の作業フォルダ${stages ? `（利用可 ${available} / ${visible.length}）` : ""}`}
             icon={<Folder size={16} />}
           >
             {visible.map(({ project, path, current, fallback, name }) => (
@@ -250,7 +252,7 @@ export function RunnerSettings({
         saved={() => {
           setFolder(null);
           reload();
-          showToast("作業先を保存しました。端末でフォルダを確認します");
+          showToast("作業フォルダを保存しました。マシンでフォルダを確認します");
         }}
       />
     </Card>

@@ -80,7 +80,7 @@ export function heavyLabel(workload: string): string {
 export const HEAVY_ORIGIN_LABELS: Record<HeavyOrigin, string> = {
   ci: "CI",
   ai: "AI",
-  local: "手元",
+  local: "手動",
 };
 
 /** 受けるかどうかの判定 (assessWorkload) と同じ見積もりで、あといくつ Unity が入るかを数える */

@@ -33,11 +33,11 @@ try {
     const result = await installDevice({
       env: process.env,
       hub,
-      code: () => ask("Console に表示された参加コードを貼り付けてください　", true),
+      code: () => ask("Console に表示された招待コードを貼り付けてください　", true),
       chooseRoot: () => ask("作業リポジトリの親フォルダ（Enter で ~/src）　") || "~/src",
     });
     console.log(
-      `${result.host} が Hub に接続しました。Console の「マシン」で実行の許可と作業フォルダを確認できます。`,
+      `${result.host} が Hub に接続しました。Console の「マシン」で実行許可と作業フォルダを確認できます。`,
     );
   }
 } catch (error) {

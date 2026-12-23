@@ -28,9 +28,9 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
     <Card title="マシン" right={<AddDevice hosts={status.machines} now={now} />}>
       <div className="setting-row is-machine is-head" aria-hidden="true">
         <span />
-        <span>作業を受ける</span>
-        <span>同時に</span>
-        <span>作業フォルダ</span>
+        <span>有効</span>
+        <span>同時実行数</span>
+        <span>リポジトリの親フォルダ</span>
         <span />
       </div>
       {view.map((machine) => {
@@ -43,7 +43,7 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
               {machine.name}
             </a>
             <SettingsSwitch
-              label={`${machine.name} で作業を受ける`}
+              label={`${machine.name} を有効にする`}
               checked={machine.enabled}
               onToggle={controls.onToggle}
             />
@@ -68,10 +68,10 @@ function MachineSettings({ status, now }: { status: ConsoleStatus; now: Date }) 
 /** フォルダのあるマシンのうち、使えるものと使えないものを名前で書く */
 function whereUsable(project: ConsoleProjectItem, status: ConsoleStatus): string {
   const machines = machinesOf(status).filter((m) => workspaceFor(m, project));
-  if (!machines.length) return "使えるマシンがありません";
+  if (!machines.length) return "利用可能なマシンがありません";
   const missing = machines.filter((m) => m.missing_projects.includes(project.id));
   const usable = machines.filter((m) => !missing.includes(m)).map((m) => m.name);
-  if (!missing.length) return usable.length > 1 ? `${usable.length} 台とも可` : `${usable[0]} のみ`;
+  if (!missing.length) return usable.length > 1 ? `全 ${usable.length} 台` : `${usable[0]} のみ`;
   return `${usable.length ? `${usable.join("・")}　` : ""}フォルダなし：${missing.map((m) => m.name).join("・")}`;
 }
 
@@ -87,7 +87,7 @@ function ProjectSettings({ status, onSave }: { status: ConsoleStatus; onSave: Sa
       <div className="setting-row is-project is-head" aria-hidden="true">
         <span />
         <span>リポジトリ</span>
-        <span>使えるマシン</span>
+        <span>利用可能なマシン</span>
         <span />
       </div>
       {status.projects.map((p) => (
@@ -101,7 +101,7 @@ function ProjectSettings({ status, onSave }: { status: ConsoleStatus; onSave: Sa
           <button
             type="button"
             className="icon-button"
-            aria-label={`${projectDisplayName(p)} の名前と目印を変える`}
+            aria-label={`${projectDisplayName(p)} の表示名とアイコンを変更`}
             onClick={() => setEditing((e) => ({ id: p.id, open: true, session: e.session + 1 }))}
           >
             <Pencil size={16} />

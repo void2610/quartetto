@@ -11,7 +11,7 @@ import { apiFetch } from "./session.js";
 import { copyWithToast } from "./toast.js";
 
 const purposes: Record<ConnectionRole, string> = {
-  runner: "Worker の実行",
+  runner: "Runner",
   relay: "中継",
   hub: "Hub の操作",
 };
@@ -40,8 +40,8 @@ function DeviceKey({ item, now }: { item: ConnectionKeyInfo; now: Date }) {
       <button
         type="button"
         className="icon-button"
-        title={`鍵 ID をコピー（${item.id}）`}
-        aria-label={`${item.device}（${purpose}）の鍵 ID をコピー`}
+        title={`キー ID をコピー（${item.id}）`}
+        aria-label={`${item.device}（${purpose}）のキー ID をコピー`}
         onClick={() => void copyWithToast(item.id)}
       >
         <Copy size={16} />
@@ -73,18 +73,18 @@ export function ConnectionKeys({ now }: { now: Date }) {
     return () => controller.abort();
   }, [version]);
   return (
-    <Card title="接続用の鍵">
+    <Card title="接続キー">
       {!keys ? (
         <output className="rd-empty">読み込み中…</output>
       ) : keys === "error" ? (
         <div className="rd-empty" role="alert">
-          接続用の鍵を読み込めませんでした
+          接続キーを読み込めませんでした
           <button type="button" className="icon-button" onClick={retry} aria-label="再読み込み">
             <RefreshCw size={16} />
           </button>
         </div>
       ) : !keys.length ? (
-        <div className="rd-empty">端末ごとに発行した鍵はありません</div>
+        <div className="rd-empty">マシンごとに発行したキーはありません</div>
       ) : (
         keys.map((item) => <DeviceKey key={item.id} item={item} now={now} />)
       )}

@@ -70,12 +70,12 @@ const NodeIcon = ({ icon: Icon }: { icon: LucideIcon }) => (
 function Chain({ status, now }: { status: ConsoleStatus; now: Date }) {
   const { service } = status;
   const at = (iso: string | null, what: string) =>
-    iso ? `最後の${what} ${formatWhen(iso, now)}` : `${what}はまだありません`;
+    iso ? `最終${what} ${formatWhen(iso, now)}` : `${what}なし`;
   const checks = new Map(healthChecks(status, now).map((c) => [c.id, c]));
   const muse = checks.get("muse");
   const control = status.agents.find((a) => a.kind === "muse" && a.enabled)?.config?.control_host;
   return (
-    <Card title="つながり">
+    <Card title="接続状況">
       <div className="chain">
         <div className="chain-group">
           <Node
@@ -87,7 +87,7 @@ function Chain({ status, now }: { status: ConsoleStatus; now: Date }) {
           <Node
             icon={<NodeIcon icon={GitPullRequest} />}
             name="GitHub"
-            text={at(service.last_github_at, "通知")}
+            text={at(service.last_github_at, "受信")}
             tone={service.last_github_at ? "ok" : "off"}
           />
         </div>
@@ -106,7 +106,7 @@ function Chain({ status, now }: { status: ConsoleStatus; now: Date }) {
             const state = machineState(m);
             const runner = m.runner?.checked_at
               ? `Runner ${formatWhen(m.runner.checked_at, now)}`
-              : "Runner の記録なし";
+              : "Runner の報告なし";
             const extra =
               muse && m.id === control ? `Muse のブラウザ ${muse.text.split("・")[0]}` : null;
             const shown = state.tone === "ok" ? runner : `${state.label}・${runner}`;
@@ -129,7 +129,7 @@ function Chain({ status, now }: { status: ConsoleStatus; now: Date }) {
 }
 
 const USAGE = {
-  requests: { title: "Hub への通信", limit: "10 万回" },
+  requests: { title: "Hub リクエスト数", limit: "10 万回" },
   rows_read: { title: "データベースの読み取り", limit: "500 万行" },
   rows_written: { title: "データベースへの書き込み", limit: "10 万行" },
 } satisfies Record<PlatformKey, { title: string; limit: string }>;
@@ -173,7 +173,7 @@ function UsageCard({
           );
         })}
       </ol>
-      <p className="hint bars-note">単位は万。毎日 {formatHm(resetAt(now))} に戻ります</p>
+      <p className="hint bars-note">単位: 万・毎日 {formatHm(resetAt(now))} にリセット</p>
     </Card>
   );
 }
@@ -199,9 +199,9 @@ function Refusals() {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return (
     <Card
-      title="始められなかった依頼"
+      title="実行されなかった依頼"
       note={
-        data && data !== "error" ? `この 7 日・${data.requests} 件のうち ${total} 件` : "この 7 日"
+        data && data !== "error" ? `直近 7 日間・${data.requests} 件中 ${total} 件` : "直近 7 日間"
       }
     >
       {data === "error" ? (
@@ -219,7 +219,7 @@ function Refusals() {
       ) : !data ? (
         <output className="rd-empty">読み込み中…</output>
       ) : !rows.length ? (
-        <p className="rd-empty">すべて始められました</p>
+        <p className="rd-empty">実行されなかった依頼はありません</p>
       ) : (
         <div className="card-body">
           {rows.map((r) => (
@@ -246,27 +246,27 @@ function Others({ status, now }: { status: ConsoleStatus; now: Date }) {
       })
       .join("・");
   return (
-    <Card title="そのほか">
+    <Card title="その他">
       <ul className="facts">
         <li>
           <ToneIcon tone={service.monitor ? "ok" : "bad"} />
-          <span>AI の残りの測定</span>
-          <em>{service.monitor ? "動いています" : "Monitor が止まっています"}</em>
+          <span>AI の利用枠の取得</span>
+          <em>{service.monitor ? "稼働中" : "Monitor 停止中"}</em>
         </li>
         <li>
           <ToneIcon tone={service.platform ? "ok" : "off"} />
-          <span>無料枠の測定</span>
-          <em>
-            {service.platform ? formatDateTime(service.platform.measured_at) : "測っていません"}
-          </em>
+          <span>無料枠の取得</span>
+          <em>{service.platform ? formatDateTime(service.platform.measured_at) : "未取得"}</em>
         </li>
         <li>
           <ToneIcon tone={missing.length ? "warn" : "ok"} />
           <span>作業フォルダ</span>
           <em>
             {missing.length
-              ? missing.map((m) => `${m.name} に無し：${names(m.missing_projects)}`).join("、")
-              : "すべて使えます"}
+              ? missing
+                  .map((m) => `${m.name} にフォルダなし：${names(m.missing_projects)}`)
+                  .join("、")
+              : "すべて利用可能"}
           </em>
         </li>
       </ul>

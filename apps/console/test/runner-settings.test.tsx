@@ -44,21 +44,21 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const disabled = (el: HTMLElement) => el.hasAttribute("disabled");
 afterEach(() => vi.unstubAllGlobals());
 
-it("登録済みのホストと不正な名前を拒み、参加コードとコマンドを分け、期限切れのコードを隠す", async () => {
+it("登録済みのホストと不正な名前を拒み、招待コードとコマンドを分け、期限切れのコードを隠す", async () => {
   const code = "b".repeat(32);
   const expires_at = "2026-12-12T00:20:00Z";
   const fetcher = vi.fn(async () => Response.json({ host: "desk-2", hub_url, code, expires_at }));
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("fetch", fetcher);
   const { rerender } = render(<AddDevice hosts={[host]} now={now} />);
-  fireEvent.click(button("端末を追加"));
-  const input = screen.getByRole("textbox", { name: "端末名" });
+  fireEvent.click(button("マシンを追加"));
+  const input = screen.getByRole("textbox", { name: "マシン名" });
   for (const value of ["desk", "-desk", "desk/x"]) {
     fireEvent.change(input, { target: { value } });
-    expect(disabled(button("参加コードを発行"))).toBe(true);
+    expect(disabled(button("招待コードを発行"))).toBe(true);
   }
   fireEvent.change(input, { target: { value: "desk-2" } });
-  fireEvent.click(button("参加コードを発行"));
+  fireEvent.click(button("招待コードを発行"));
   const copy = await screen.findByRole("button", { name: "コマンドをコピー" });
   expect(fetcher).toHaveBeenCalledWith(
     "/api/runners/invite",
@@ -68,15 +68,15 @@ it("登録済みのホストと不正な名前を拒み、参加コードとコ�
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   fireEvent.click(copy);
   expect(writeText).toHaveBeenCalledWith(`curl -fsS ${hub_url}/install | sh`);
-  fireEvent.click(button("参加コードをコピー"));
+  fireEvent.click(button("招待コードをコピー"));
   expect(writeText).toHaveBeenLastCalledWith(code);
-  fireEvent.click(button("参加コードを表示"));
+  fireEvent.click(button("招待コードを表示"));
   expect(screen.getByText(code)).toBeTruthy();
   rerender(<AddDevice hosts={[host]} now={new Date(expires_at)} />);
   expect(screen.queryByText(code)).toBeNull();
   expect(button("コードを再発行")).toBeTruthy();
   rerender(<AddDevice hosts={[host, { id: "desk-2" }]} now={now} />);
-  expect(screen.getByText("端末を登録しました")).toBeTruthy();
+  expect(screen.getByText("マシンを登録しました")).toBeTruthy();
   expect(screen.queryByText(code)).toBeNull();
 });
 
@@ -101,7 +101,7 @@ function setup(initial: RunnerDevice, save?: () => Response) {
 it("承認は画面に表示中の端末と鍵に限定し、保存後は Runner の確認を待つ", async () => {
   const posts = setup(device);
   render(<RunnerSettings host={host} projects={[]} now={now} />);
-  const toggle = await screen.findByRole("switch", { name: "この端末での実行を許可" });
+  const toggle = await screen.findByRole("switch", { name: "このマシンでの実行を許可" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(toggle);
   await screen.findByText("確認中");
@@ -110,11 +110,11 @@ it("承認は画面に表示中の端末と鍵に限定し、保存後は Runner
   ]);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(toggle);
-  await screen.findByText("オフ");
+  await screen.findByText("実行停止中");
   expect(toggle.getAttribute("aria-checked")).toBe("false");
 });
 
-it("動いている端末には許可のスイッチを出さない。止めるのはマシンの「作業を受ける」で足りる", async () => {
+it("動いている端末には許可のスイッチを出さない。止めるのはマシンの「有効」で足りる", async () => {
   setup({ ...device, state: "ready", enabled: true });
   render(<RunnerSettings host={host} projects={[]} now={now} />);
   await screen.findByText("実行可能");
@@ -151,11 +151,11 @@ it("端末で利用可能なプロジェクトを数え、個別指定の解除�
   ];
   render(<RunnerSettings host={host} projects={projects} now={now} />);
   fireEvent.click(
-    await screen.findByRole("button", { name: /プロジェクト別の作業先.*利用可 0 \/ 1/ }),
+    await screen.findByRole("button", { name: /プロジェクト別の作業フォルダ.*利用可 0 \/ 1/ }),
   );
   expect(screen.getByText("フォルダがありません")).toBeTruthy();
   expect(screen.queryByText("private")).toBeNull();
-  fireEvent.click(button("demoの作業先を変更"));
+  fireEvent.click(button("demo の作業フォルダを変更"));
   expect(screen.getByText("~/src/demo")).toBeTruthy();
   fireEvent.click(button("個別の指定を解除"));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -172,8 +172,8 @@ it("親フォルダに相対パスを使わず、保存が競合したときは�
     Response.json({ error: { message: "別の画面で変更されました" } }, { status: 400 }),
   );
   render(<RunnerSettings host={host} projects={[]} now={now} />);
-  await screen.findByText("承認待ち");
-  fireEvent.click(button("リポジトリの親フォルダの作業先を変更"));
+  await screen.findByText("実行許可待ち");
+  fireEvent.click(button("リポジトリの親フォルダを変更"));
   const input = screen.getByRole("textbox", { name: "フォルダのパス" }) as HTMLInputElement;
   expect(input.value).toBe("~/src");
   for (const value of ["src", "~/../foo", "~/src"]) {

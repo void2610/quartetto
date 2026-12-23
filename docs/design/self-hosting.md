@@ -73,7 +73,7 @@ Access の設定があれば `./quartetto deploy console --dry-run` は Hub の�
 
 ## 端末の登録
 
-別の端末でタスクを実行するには、端末から到達できる Hub の Console で「設定」→「端末を追加」を開く。[端末の登録と実行の許可](runner-install.md)を参照。管理端末だけで待ち受ける `127.0.0.1` の Hub には他の端末から直接接続できない。
+別の端末でタスクを実行するには、端末から到達できる Hub の Console で「設定」→「マシンを追加」を開く。[端末の登録と実行の許可](runner-install.md)を参照。管理端末だけで待ち受ける `127.0.0.1` の Hub には他の端末から直接接続できない。
 
 運用リポジトリのプロジェクト ID は `quartetto` を使う。
 フォークの所有者名やリポジトリ名が異なっても同じ ID で扱う。
@@ -132,9 +132,9 @@ Access の設定があれば `./quartetto deploy console --dry-run` は Hub の�
 
 `HOME` と必要なら `QT_CONNECTION_FILE` を設定し、ホスト ID と `hub` の端末鍵を用意する。動作確認には `result/bin/qt-monitor --once`、常駐には引数なしで起動する。`./quartetto start monitor` と併用しない。
 
-### 無料枠の使用量を測る
+### 無料枠の使用量を取得する
 
-Console の「Quartetto」に、Cloudflare の無料枠の使用量を出せる。監視を担当する端末に、配信で使う `instance.json` を `connection.json` と同じ場所に置き、API トークンを環境変数 `CLOUDFLARE_API_TOKEN` か、`QT_CLOUDFLARE_TOKEN_FILE` で指定したファイルで渡す。トークンには Account Analytics の読み取り権限が要る。どちらかが無ければ測らず、ほかの測定は続ける。
+Console の「Quartetto」に、Cloudflare の無料枠の使用量を表示できる。監視を担当する端末に、配信で使う `instance.json` を `connection.json` と同じ場所に置き、API トークンを環境変数 `CLOUDFLARE_API_TOKEN` か、`QT_CLOUDFLARE_TOKEN_FILE` で指定したファイルで渡す。トークンには Account Analytics の読み取り権限が要る。どちらかが無い場合は取得を省略し、AI の利用枠の取得は続ける。
 
 Hub に送るのは日付ごとの通信・読み取り・書き込みの数だけで、トークンとアカウント ID は送らない。
 

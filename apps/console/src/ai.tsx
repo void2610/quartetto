@@ -17,7 +17,7 @@ function AgentName({ agent }: { agent: ConsoleAgentItem }) {
       <AgentAvatar kind={agent.kind} name={agent.name} className="tile" size={20} />
       <span>
         {agent.name}
-        {agent.is_primary ? <small>優先して使用</small> : null}
+        {agent.is_primary ? <small>プライマリ</small> : null}
       </span>
     </span>
   );
@@ -44,7 +44,7 @@ function Quota({ label, cell }: { label: string; cell: QuotaCell | null }) {
 const COLUMNS = [
   ["fiveHour", "5 時間"],
   ["week", "7 日"],
-  ["extra", "追加の枠"],
+  ["extra", "追加枠"],
 ] as const;
 
 function QuotaLine({ row, providers }: { row: QuotaRow; providers: string }) {
@@ -53,7 +53,7 @@ function QuotaLine({ row, providers }: { row: QuotaRow; providers: string }) {
       <AgentName agent={row.agent} />
       {row.metered ? (
         <span className="quota-metered">
-          使った分だけ払う契約<small>{providers}</small>
+          従量課金<small>{providers}</small>
         </span>
       ) : (
         COLUMNS.map(([key, label]) => <Quota key={key} label={label} cell={row[key]} />)
@@ -65,7 +65,7 @@ function QuotaLine({ row, providers }: { row: QuotaRow; providers: string }) {
   );
 }
 
-/** AI ごとの残り。帯の長さも数字も、使った量ではなく残りで書く */
+/** AI ごとの利用枠。割合とバーの長さは、使用量ではなく残量 */
 export function QuotaCard({
   status,
   now,
@@ -82,8 +82,8 @@ export function QuotaCard({
     .join("・");
   return (
     <Card
-      title="AI の残り"
-      note={full && latest ? `${relativeText(latest, now)}に測定` : null}
+      title="AI の利用枠"
+      note={full && latest ? `${relativeText(latest, now)}に取得` : null}
       right={full ? null : <a href={routeHash({ kind: "ai" })}>開く</a>}
     >
       {rows.length ? (
@@ -124,9 +124,9 @@ export function AgentSettings({ status, title }: { status: ConsoleStatus; title:
     <Card title={title}>
       <div className="setting-row is-ai is-head" aria-hidden="true">
         <span />
-        <span>使う</span>
-        <span>同時に</span>
-        <span>動かし方</span>
+        <span>有効</span>
+        <span>同時実行数</span>
+        <span>実行方法</span>
         <span />
       </div>
       {view.map((agent) => {
@@ -135,7 +135,7 @@ export function AgentSettings({ status, title }: { status: ConsoleStatus; title:
           <div className="setting-row is-ai" key={agent.id} data-agent={agent.id}>
             <AgentName agent={agent} />
             <SettingsSwitch
-              label={`${agent.name} を使う`}
+              label={`${agent.name} を有効にする`}
               checked={agent.enabled}
               onToggle={controls.onToggle}
             />
@@ -167,20 +167,22 @@ export function ProviderSettings({ status, now }: { status: ConsoleStatus; now: 
   );
   if (!view.length) return null;
   return (
-    <Card title="Claude API の提供先" note="上から順に使います">
+    <Card title="Claude API プロバイダ" note="上から順に使用">
       {view.map((provider) => (
         <div className="setting-row is-provider" key={provider.id} data-provider={provider.id}>
           <span className="row-name">{providerName(provider)}</span>
           <SettingsSwitch
-            label={`${provider.name} を使う`}
+            label={`${provider.name} を有効にする`}
             checked={provider.enabled}
             onToggle={controlsFor(provider).onToggle}
           />
           <span className="setting-note">
             {provider.last_used_at
-              ? `最後に使ったのは ${relativeText(provider.last_used_at, now)}`
-              : "まだ使っていません"}
-            {provider.key_host_count ? `・鍵は ${provider.key_host_count} 台` : "・鍵がありません"}
+              ? `最終使用: ${relativeText(provider.last_used_at, now)}`
+              : "未使用"}
+            {provider.key_host_count
+              ? `・API キー設定済み: ${provider.key_host_count} 台`
+              : "・API キーなし"}
           </span>
           <SettingsMenu
             name={provider.name}
@@ -199,7 +201,7 @@ export function AiPage({ status, now }: { status: ConsoleStatus; now: Date }) {
   return (
     <div className="stack">
       <QuotaCard status={status} now={now} full />
-      <AgentSettings status={status} title="使い方" />
+      <AgentSettings status={status} title="実行設定" />
       <ProviderSettings status={status} now={now} />
     </div>
   );

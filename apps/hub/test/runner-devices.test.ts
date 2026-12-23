@@ -141,7 +141,7 @@ it("ホストをまたぐ申請と失効済みの中継からの承認を拒む"
   ).toBe(412);
 });
 
-it("参加コードは一度だけ引き換え、別ホストの上書きや平文の保存をしない", async () => {
+it("招待コードは一度だけ引き換え、別ホストの上書きや平文の保存をしない", async () => {
   env.RUNNER_HUB_URL = "https://hub.example";
   env.RUNNER_REPOSITORY = "owner/repo";
   env.RUNNER_BUNDLE = {

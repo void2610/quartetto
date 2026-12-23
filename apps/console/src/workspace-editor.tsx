@@ -48,7 +48,7 @@ export function WorkspaceEditor({
       await postJson("/api/runners/workspace", change);
       saved();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "フォルダを保存できませんでした");
+      setError(e instanceof Error ? e.message : "フォルダの設定を保存できませんでした");
     } finally {
       setBusy(false);
     }
@@ -64,7 +64,7 @@ export function WorkspaceEditor({
       description={
         view?.project
           ? `${host} で ${view.name} を実行するときに使います。`
-          : `${host} で作業先を個別に指定していないプロジェクトに適用します。`
+          : `${host} で作業フォルダを個別に指定していないプロジェクトに適用します。`
       }
       icon={
         <span className="pl-tile">
@@ -95,7 +95,7 @@ export function WorkspaceEditor({
         <span className="pl-sub">
           {text && !value
             ? "~/ または / から始まるパスを入力してください。.. やシェルの展開記号は使えません。"
-            : "既存のファイルは移動しません。保存後にこの端末で読み書きを確認します。"}
+            : "既存のファイルは移動しません。保存後にこのマシンで読み書きを確認します。"}
         </span>
       </label>
       {view?.project && view.current && (

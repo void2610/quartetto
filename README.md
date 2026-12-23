@@ -23,7 +23,7 @@ flowchart LR
 - **Hub** はタスクと実行履歴を D1 に保存します。必要な能力、ホストの環境や空き、AI の利用枠、プロジェクトの制約を照合し、一つの割り当てを `lease` として記録します。
 - **Runner** は端末で起動依頼を引き受け、Worker を起動し、追加指示や停止を処理して結果を返します。受理された依頼は、依頼元の会話を閉じた後も処理が続きます。
 - **Worker** には Codex、Claude Code、Claude 互換 API、Antigravity、Muse を使えます。途中入力や会話の再利用など、[対応する操作](docs/design/agents-hosts.md)は種類によって異なります。
-- **Relay** は端末の機能や利用できる CLI などを報告し、必要な接続を中継します。**Console** はマシンの状態、AI の残り、Quartetto 自体の動作を確かめ、設定を変える Web 画面です。
+- **Relay** は端末の機能や利用できる CLI などを報告し、必要な接続を中継します。**Console** はマシンの状態、AI の利用枠、Quartetto の稼働状況を確認し、設定を変更する Web 画面です。
 
 依頼の入口は **Dot・Duet・Muse の MCP コネクタ**です。Console を閉じても、実行中の Worker と Hub の記録は残ります。**Monitor** は対応する AI の使用量を定期的に測り、Hub に報告します。
 
@@ -109,7 +109,7 @@ export QT_CONNECTION_FILE="$HOME/.config/quartetto-demo/connection.json"
 ./quartetto status relay runner
 ```
 
-Console の「マシン」で実行許可と作業先を、「AI」で残りを確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
+Console の「マシン」で実行許可と作業先を、「AI」で利用枠を確認し、[最初の依頼](docs/clients.md#mcp-から最初の依頼を送る)を試します。CLI は初期設定、サービス管理、診断に使います。Worker の起動は MCP が受け付けます。
 
 試用後は実行中の作業がないことを確認し、同じ設定で `./quartetto stop relay runner` を実行します。Hub と Console はそれぞれ `Ctrl+C` で終了します。端末鍵とローカルデータは残ります。
 

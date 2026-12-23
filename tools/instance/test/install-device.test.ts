@@ -112,7 +112,7 @@ it("無効な作業場所と登録失敗で鍵を上書きしない", async () =
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }));
   vi.stubGlobal("fetch", call);
-  await expect(installDevice(options)).rejects.toThrow(/参加コード/);
+  await expect(installDevice(options)).rejects.toThrow(/招待コード/);
   expect(options.start).not.toHaveBeenCalled();
   expect(existsSync(options.env.QT_CONNECTION_FILE)).toBe(false);
   expect(existsSync(join(options.env.HOME, "config/keys/relay"))).toBe(false);

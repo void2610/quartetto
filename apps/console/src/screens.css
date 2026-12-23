@@ -351,7 +351,7 @@
   color: var(--muted);
 }
 
-/* マシン: 箱がメモリ、中の荷物が動いているもの */
+/* マシン: 物理メモリのバーと、プロセスごとのブロック */
 .machine-row {
   display: grid;
   gap: 9px;

@@ -71,7 +71,7 @@ async function send(hub: string, path: string, token: string, body: unknown) {
   if (!res.ok) {
     if (res.status === 401)
       throw new Error(
-        "参加コードまたは端末の鍵を確認してください。参加コードは発行から15分間、1回だけ使えます",
+        "招待コードまたは端末の鍵を確認してください。招待コードは発行から15分間、1回だけ使えます",
       );
     throw new Error(`Hub が端末を登録できませんでした（${res.status}）`);
   }
@@ -204,7 +204,7 @@ export async function installDevice({
     ? connection(role, { HOME: env.HOME, QT_CONNECTION_FILE: configPath(env) }).token()
     : code();
   if (!profile && !/^[0-9a-f]{32}$/.test(key))
-    throw new Error("参加コードの形式を確認してください");
+    throw new Error("招待コードの形式を確認してください");
   const delivery = (await send(url, "installer", key, {})) as Delivery;
   if (
     !isSlug(delivery.host) ||

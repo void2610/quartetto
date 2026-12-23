@@ -5,7 +5,7 @@ Mac で Worker を実行するときは、[端末を登録](design/runner-instal
 ## ログインユーザーで準備する
 
 1. 実行する AI の CLI、Git、プロジェクトの依存関係を同じユーザーで準備する。常駐ジョブからアクセスできる作業フォルダを選ぶ。Claude Code は `claude auth status --json` で契約のログイン状態を確認する。
-2. 参加コードを使う場合は [インストーラー](design/runner-install.md) の手順に従う。管理端末で作業コピーから動かす場合は [セルフホスト](design/self-hosting.md#端末の登録) の設定を使う。
+2. 招待コードを使う場合は [インストーラー](design/runner-install.md) の手順に従う。管理端末で作業コピーから動かす場合は [セルフホスト](design/self-hosting.md#端末の登録) の設定を使う。
 3. 管理端末の作業コピーでは `./quartetto doctor`、`./quartetto connection check relay`、`./quartetto connection check runner` で接続と鍵の用途を確認する。必要なサービスだけ [常駐させる](design/self-hosting.md#relay-と-runner-を常駐させる)。
 4. Console の「概況」でマシンと AI を確認する。MCP の [起動例](clients.md#2-何をどこで実行するかを決める) にその Mac の `host_id` を指定し、`get_worker_start` の `host_confirmed` と Worker の報告を照合する。
 

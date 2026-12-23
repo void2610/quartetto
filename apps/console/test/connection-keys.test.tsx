@@ -29,7 +29,7 @@ it("鍵の一覧を読み込み、時刻が進むと招待の期限を更新す�
   expect(getByText("期限切れ")).toBeTruthy();
   expect(fetcher).toHaveBeenCalledTimes(1);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  fireEvent.click(getByRole("button", { name: /鍵 ID をコピー/ }));
+  fireEvent.click(getByRole("button", { name: /キー ID をコピー/ }));
   expect(writeText).toHaveBeenCalledWith(ticket.id);
 });
 
@@ -42,5 +42,5 @@ it("読み込めなかったときは、その場で読み直せる", async () =
   const { getByRole, findByRole, findByText } = render(<ConnectionKeys now={now} />);
   await findByRole("alert");
   fireEvent.click(getByRole("button", { name: "再読み込み" }));
-  await findByText("端末ごとに発行した鍵はありません");
+  await findByText("マシンごとに発行したキーはありません");
 });

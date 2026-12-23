@@ -55,11 +55,12 @@ export function workspaceProblem(status: WorkspaceCheck) {
     ok: "読み書きできます",
     missing: "フォルダがありません",
     denied: "フォルダを開く権限がありません",
-    timeout: "フォルダが応答しません。端末に許可の確認が出ていないか確認してください",
+    timeout:
+      "フォルダが応答しません。マシンにアクセス許可のダイアログが出ていないか確認してください",
     invalid: "フォルダの指定を確認してください",
     read_only: "フォルダに書き込めません",
-    not_git: "Git の作業コピーを確認できません",
-    git_unavailable: "この端末で Git を実行できません",
+    not_git: "Git リポジトリを確認できません",
+    git_unavailable: "このマシンで Git を実行できません",
     unavailable: "フォルダを開けません",
   }[status];
 }

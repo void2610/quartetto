@@ -266,7 +266,7 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 {"sub":"owner@example.com","console_tools":["console_snapshot","console_worker_instruction"]}
 ```
 
-一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な参加コードを発行する。録画、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
+一覧と実行時の両方で権限を照合する。`console_invite_runner` は短時間有効な招待コードを発行する。録画、スナップショットの取得も機密情報を含み得る。各ツールの引数は `tools/list` のスキーマを参照。リクエスト全体は 16 KiB まで。録画はバイト位置を指定して 24 KiB ずつ読み出す。
 
 - `console_reopen_task` は担当のいない中断タスクを未着手に戻す。タスクの `id` と最新の `updated_at` を `expected_updated_at` として渡す。新しい Worker の起動は別途依頼する。
 - 版が古い場合は最新の状態を読み直し、操作がまだ必要か確認する。

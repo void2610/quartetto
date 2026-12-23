@@ -125,7 +125,7 @@ describe("Console Worker の 403 (CN-02)", () => {
     } as unknown as ConsoleEnv["HUB"],
   };
 
-  it("端末管理の情報はログイン後だけ返し、参加コードもキャッシュしない", async () => {
+  it("端末管理の情報はログイン後だけ返し、招待コードもキャッシュしない", async () => {
     const token = await sign(validPayload);
     const base = "https://console.example";
     const request = (

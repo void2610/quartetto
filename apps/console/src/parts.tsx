@@ -79,7 +79,7 @@ export function Stepper({
     <span className="stepper">
       <button
         type="button"
-        aria-label={`${name} の同時に動かす数を減らす`}
+        aria-label={`${name} の同時実行数を減らす`}
         disabled={value <= 1}
         onClick={() => onStep(-1)}
       >
@@ -88,7 +88,7 @@ export function Stepper({
       <b>{value}</b>
       <button
         type="button"
-        aria-label={`${name} の同時に動かす数を増やす`}
+        aria-label={`${name} の同時実行数を増やす`}
         disabled={value >= 99}
         onClick={() => onStep(1)}
       >

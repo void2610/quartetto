@@ -360,8 +360,8 @@ try {
       await page.locator('[data-page="machines"] .heavy-row').first().waitFor();
       await page.waitForLoadState("networkidle");
       await capture("-machine");
-      await page.getByRole("switch", { name: "studio で作業を受ける" }).click();
-      await page.getByRole("button", { name: "studio の同時に動かす数を増やす" }).click();
+      await page.getByRole("switch", { name: "studio を有効にする" }).click();
+      await page.getByRole("button", { name: "studio の同時実行数を増やす" }).click();
       assert.deepEqual(sent, [
         { path: "/api/hosts/studio/settings", body: { enabled: false, max_concurrency: 4 } },
         { path: "/api/hosts/studio/settings", body: { enabled: false, max_concurrency: 5 } },

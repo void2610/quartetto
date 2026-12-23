@@ -10,7 +10,7 @@ export function InstallCommand({ url }: { url: string }) {
   const command = `curl -fsS ${url}/install | sh`;
   return (
     <div className="pl-field">
-      <span className="pl-label">端末のターミナルで実行</span>
+      <span className="pl-label">マシンのターミナルで実行</span>
       <div className="runner-copy">
         <code>{command}</code>
         <button
@@ -54,7 +54,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
       const response = await postJson("/api/runners/invite", { host });
       setTicket(await response.json());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "参加コードを発行できませんでした");
+      setError(e instanceof Error ? e.message : "招待コードを発行できませんでした");
     } finally {
       setBusy(false);
     }
@@ -64,7 +64,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
     <>
       <button ref={trigger} type="button" className="btn-secondary" onClick={start}>
         <Plus size={16} />
-        端末を追加
+        マシンを追加
       </button>
       <EditorDialog
         open={open}
@@ -73,13 +73,13 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
         input={input}
         onClose={() => setOpen(false)}
         className="runner-dialog"
-        title={done ? "端末を登録しました" : ticket ? `${host} を接続` : "端末を追加"}
+        title={done ? "マシンを登録しました" : ticket ? `${host} を接続` : "マシンを追加"}
         description={
           done
             ? "マシンの詳細で、作業フォルダの確認結果を見られます。"
             : ticket
-              ? "コマンドを実行し、参加コードとリポジトリの親フォルダを入力します。"
-              : "AI に作業を任せる端末の名前を決めてください。"
+              ? "コマンドを実行し、招待コードとリポジトリの親フォルダを入力します。"
+              : "追加するマシン名を入力してください。"
         }
         icon={
           <span className="pl-tile">
@@ -89,11 +89,11 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
       >
         {!ticket ? (
           <label className="pl-field">
-            <span className="pl-label">端末名</span>
+            <span className="pl-label">マシン名</span>
             <input
               ref={input}
               className="pl-input"
-              aria-label="端末名"
+              aria-label="マシン名"
               value={host}
               onChange={(e) => {
                 setHost(e.target.value);
@@ -119,7 +119,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
             <InstallCommand url={ticket.hub_url} />
             <div className="pl-field">
               <div className="pl-label-row">
-                <span className="pl-label">参加コード</span>
+                <span className="pl-label">招待コード</span>
                 <span className="pl-hint">
                   {expired
                     ? "期限切れ"
@@ -141,7 +141,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label={visible ? "参加コードを隠す" : "参加コードを表示"}
+                    aria-label={visible ? "招待コードを隠す" : "招待コードを表示"}
                     onClick={() => setVisible(!visible)}
                   >
                     {visible ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -149,7 +149,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label="参加コードをコピー"
+                    aria-label="招待コードをコピー"
                     onClick={() => void copyWithToast(ticket.code)}
                   >
                     <Copy size={16} />
@@ -159,7 +159,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
             </div>
             <div className="pl-sub">
               macOS または Linux（systemd、WSL 対応）で Node.js 22.16 以上と curl
-              が必要です。参加コードは本人だけが使ってください。
+              が必要です。招待コードは第三者に共有しないでください。
             </div>
           </>
         )}
@@ -188,7 +188,7 @@ export function AddDevice({ now, hosts }: { now: Date; hosts: { id: string }[] }
             disabled={!valid}
             onClick={() => void submit()}
           >
-            参加コードを発行
+            招待コードを発行
           </EditorActions>
         )}
       </EditorDialog>

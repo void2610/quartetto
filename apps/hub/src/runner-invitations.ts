@@ -41,7 +41,7 @@ export async function inviteRunner(env: Env, host: string): Promise<RunnerInvita
 }
 
 function invalid() {
-  return new ApiError("unauthorized", "参加コードが無効、使用済み、または期限切れです");
+  return new ApiError("unauthorized", "招待コードが無効、使用済み、または期限切れです");
 }
 
 async function checkCode(db: D1Database, code: string) {

@@ -122,10 +122,10 @@ const show = (route: string, value = status()) =>
   );
 
 describe("概況", () => {
-  it("マシンの箱・AI の残り・Quartetto の状態だけを出し、タスクへの入口を持たない", () => {
+  it("マシンの箱・利用枠・Quartetto の状態だけを表示し、タスクへの入口を持たない", () => {
     show("#/");
     const row = document.querySelector('[data-machine="desk"]') as HTMLElement;
-    expect(row.textContent).toContain("メモリの残り 6 GB");
+    expect(row.textContent).toContain("メモリ 空き 6 GB");
     expect(row.querySelector('[data-kind="ci"]')?.textContent).toContain("果樹園");
     expect(row.querySelector('[data-kind="ci"]')?.getAttribute("style")).toContain("25%");
     expect(screen.getAllByText("残り 60%")).toHaveLength(2);
@@ -144,7 +144,7 @@ describe("概況", () => {
       report: { ...report, swap: { total_mb: 8 * GB, used_mb: 9 * GB }, heavy },
     });
     show("#/", status({ machines: [full] }));
-    expect(screen.getByText("メモリが 3 GB 足りません")).toBeTruthy();
+    expect(screen.getByText("メモリ 3 GB 不足")).toBeTruthy();
     expect(document.querySelector(".box-scale")).not.toBeNull();
     expect(document.querySelector(".cargo.is-free")).toBeNull();
   });
@@ -155,7 +155,7 @@ describe("概況", () => {
       runner: { state: "offline", enabled: true, checked_at: "2026-03-04T01:10:00Z" },
     });
     show("#/", status({ machines: [off] }));
-    expect(screen.getByText(/今の状態を読めません。最後の応答は 10:10 です/)).toBeTruthy();
+    expect(screen.getByText(/状態を取得できません。最終応答: 10:10/)).toBeTruthy();
     expect(document.querySelector(".nav-badge")?.textContent).toContain("2");
   });
 });
@@ -168,7 +168,7 @@ describe("判定", () => {
     expect(alertsOf(low, now)).toEqual([]);
     const disk = { total_mb: 900 * GB, free_mb: 12 * GB };
     expect(alertsOf(status({ machines: [machine({ report: { ...report, disk } })] }), now)).toEqual(
-      ["desk のディスクの空きが 12 GB です"],
+      ["desk のディスク空き容量が 12 GB です"],
     );
     const service = { ...status().service, monitor: false };
     expect(alertsOf(status({ service }), now)).toHaveLength(1);
@@ -187,10 +187,10 @@ describe("判定", () => {
     };
     expect(read(windows(week(40)))).toMatchObject({
       week: { remaining: 60, tone: "ok" },
-      state: { text: "使えます" },
+      state: { text: "利用可能" },
     });
     expect(read(windows(week(90)))?.state.text).toBe("残りわずか");
-    expect(read(windows(week(100)))?.state.text).toBe("使えません");
+    expect(read(windows(week(100)))?.state.text).toBe("利用不可");
     const extra = {
       kind: "extra_tokens",
       percent_used: 22,
@@ -199,9 +199,9 @@ describe("判定", () => {
     };
     expect(read(windows(week(100), extra))).toMatchObject({
       extra: { remaining: 78, note: "31億" },
-      state: { text: "追加の枠で使えます" },
+      state: { text: "追加枠で利用可能" },
     });
-    expect(read(windows(week(10), { ...extra, percent_used: 100 }))?.state.text).toBe("使えます");
+    expect(read(windows(week(10), { ...extra, percent_used: 100 }))?.state.text).toBe("利用可能");
     expect(
       read(windows(week(40)), { usage_failed_at: ago(1), usage_failure: "unauthenticated" })?.state,
     ).toEqual({ text: "ログインが必要です", tone: "bad" });
@@ -232,9 +232,9 @@ describe("判定", () => {
         { reason: "whatever", count: 1 },
       ]),
     ).toEqual([
-      { label: "マシンの Unity がいっぱい", count: 5 },
-      { label: "Muse に送れなかった", count: 2 },
-      { label: "そのほか", count: 10 },
+      { label: "Unity の起動上限", count: 5 },
+      { label: "Muse への送信失敗", count: 2 },
+      { label: "その他", count: 10 },
     ]);
   });
 
@@ -274,8 +274,8 @@ describe("設定", () => {
 
   it("マシンと AI の受ける・使うと同時に動かす数を、その行で変える", async () => {
     show("#/settings");
-    fireEvent.click(screen.getByRole("button", { name: "desk の同時に動かす数を増やす" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Claude を使う" }));
+    fireEvent.click(screen.getByRole("button", { name: "desk の同時実行数を増やす" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Claude を有効にする" }));
     await waitFor(() =>
       expect(posts).toEqual([
         ["/api/hosts/desk/settings", { enabled: true, max_concurrency: 5 }],
@@ -293,8 +293,8 @@ describe("設定", () => {
 
   it("マシンの画面では、見込みの空きと実際の使用量を並べる", async () => {
     show("#/machines/desk");
-    expect(screen.getByText("あと 4 つ")).toBeTruthy();
-    expect(screen.getByText(/いま動いている Unity は 4 GB です/)).toBeTruthy();
+    expect(screen.getByText("あと 4 件")).toBeTruthy();
+    expect(screen.getByText(/実行中の Unity の実測値は 4 GB です/)).toBeTruthy();
     expect(screen.getByText("1 時間 5 分")).toBeTruthy();
     await screen.findByText("実行設定を読み込めませんでした");
   });
