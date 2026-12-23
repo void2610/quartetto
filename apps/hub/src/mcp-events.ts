@@ -823,6 +823,7 @@ async function dispatch(
               instructions: [
                 "For requested project work, use list_projects to identify the project and submit_worker_start to create and run the task.",
                 "Follow the same request_id with get_worker_start while pending or queued.",
+                "Each machine reuses one existing clone per project. Do not ask a Worker for a separate clone, worktree, or copy, even for verification. If that clone holds other unfinished work, the start stops with the reason: choose another machine or ask the user.",
                 ...(canReadRun
                   ? [
                       "Once assigned, use get_worker_run for progress and results. Check the actual report and task status before claiming completion.",

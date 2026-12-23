@@ -59,7 +59,7 @@ ${driver}
     lease: {
       id,
       task_id: "tsk_124567890abcdef0",
-      external_ref: { prepared_workdir: shellQuote(home) },
+      external_ref: {},
     },
     worker: {
       id: "test",
@@ -73,7 +73,11 @@ ${driver}
         repo_root: home,
       },
     },
-    project: { id: "test", repo: "example/test", config: PROJECT_CONFIG },
+    project: {
+      id: "test",
+      repo: "example/test",
+      config: { ...PROJECT_CONFIG, local: { host: "test", path: home } },
+    },
   };
   const caps = {
     processRun: async (argv: string[], opts?: { stdin?: string }) => {

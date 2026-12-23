@@ -580,7 +580,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
         external_ref: {
           task_url: "https://muse.ai/task/9",
           brief_branch: "work/tsk_0123456789abcdef",
-          prepared_workdir: "/tmp/demo-tsk0123",
+          workdir: "/tmp/demo-tsk0123",
         },
       },
     };

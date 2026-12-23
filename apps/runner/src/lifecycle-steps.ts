@@ -1,14 +1,18 @@
 // 組み込みの準備・後片付けの段。増やすときは LifecycleStep を1件書いて LIFECYCLE_STEPS に並べる
 import { type LeaseWithContext, profileOf, workerHostConfigOf } from "@quartetto/core/pure/worker";
 import { unpushedWorkRefusal } from "./adapters/workspace-git.js";
-import { browserWorkHost, leaseWorkdir, runOnLeaseHost } from "./adapters/workspace.js";
+import {
+  browserWorkHost,
+  leaseWorkdir,
+  runOnLeaseHost,
+  workDirShell,
+} from "./adapters/workspace.js";
 import { briefRulesBrief, briefRulesOf } from "./brief-rules.js";
 import { closeCompanionProcesses } from "./companion-processes.js";
 
 import { adapterSteps } from "./adapters/registry.js";
 import { prepareLeftoverWork } from "./leftover-work.js";
 import type { LifecycleStep } from "./lifecycle.js";
-import { cleanupServedFolder, prepareServedFolder, preparedWorkdirOf } from "./served-folder.js";
 import { prepareWorkerPlugin } from "./worker-plugin.js";
 import { checkWorkloadBudget } from "./workload-budget.js";
 
@@ -30,17 +34,6 @@ export const WORKLOAD_BUDGET_STEP: LifecycleStep = {
   appliesTo: checksWorkload,
   // 枠を読めなかったときは通す。読めないだけで Worker を始められなくするより、膨らみの見張りに任せる
   prepare: (caps, lease, env) => checkWorkloadBudget(caps, lease, env.hubUrl).catch(() => null),
-};
-
-// Remote Control (Claude アプリ・端末の claude remote-control) が使っているフォルダでは Worker を起こせないので、
-// 別の clone で起こす。後続の leftover-work が用意した複製もこの段で片付ける。
-export const SERVED_FOLDER_STEP: LifecycleStep = {
-  name: "served-folder",
-  refuseCode: "needs_input",
-  appliesTo: (lease, phase) =>
-    onHostFolder(lease) && (phase !== "cleanup" || preparedWorkdirOf(lease) !== null),
-  prepare: prepareServedFolder,
-  cleanup: cleanupServedFolder,
 };
 
 // 落ちた Worker の書きかけで同じタスクの付け直しが断られないよう、前の lease の変更だけをパッチへ退かす
@@ -79,6 +72,28 @@ export const COMPANION_PROCESSES_STEP: LifecycleStep = {
     if (closed.length === 0) return null;
     return `閉じた: ${closed.map((c) => `${c.kind} (pid ${c.pids.join(", ")})`).join("、")}`;
   },
+};
+
+/** ゲームのように大きいリポジトリは複製のたびに容量と取り込み直しの時間を使うので、既存のクローンだけを使わせる */
+export function workFolderBrief(lease: LeaseWithContext): string {
+  const path = workDirShell(lease).replace(/^\$HOME(?=\/|$)/, "~");
+  return [
+    "# 作業フォルダ",
+    `${lease.lease.host_id ?? "このマシン"} での作業は、既存のクローン \`${path}\` で行う。`,
+    "- 別のクローン・ワークツリー・フォルダのコピーを作らない。検証や比較のためでも作らない。",
+    // ブラウザで動く Worker のフォルダは、起動前に Runner が調べていない
+    ...(browserWorkHost(lease)
+      ? [
+          "- 着手する前に `git status` と未 push のコミットを調べる。ほかの作業の変更が残っていれば、何も変えずに needs_input で返す。",
+        ]
+      : []),
+  ].join("\n");
+}
+
+export const WORK_FOLDER_STEP: LifecycleStep = {
+  name: "work-folder",
+  appliesTo: (lease) => onHostFolder(lease) || browserWorkHost(lease) !== null,
+  brief: async (_caps, lease) => ({ brief: workFolderBrief(lease) }),
 };
 
 export const PROGRESS_ARTIFACT_BRIEF = [
@@ -123,15 +138,13 @@ export const BRIEF_RULES_STEP: LifecycleStep = {
 
 export const LIFECYCLE_STEPS: LifecycleStep[] = [
   WORKLOAD_BUDGET_STEP,
-  // 片付けは逆順なので、clone の中の一体プロセスとセッションを閉じた後に clone を消す
-  SERVED_FOLDER_STEP,
-  // 別の clone を用意した後に、Worker が実際に使う作業フォルダを見る
   LEFTOVER_WORK_STEP,
   // 前の段が断ったときに無駄に入れ直さないよう、準備の最後に置く
   WORKER_PLUGIN_STEP,
   UNPUSHED_WORK_STEP,
   ...adapterSteps(),
   COMPANION_PROCESSES_STEP,
+  WORK_FOLDER_STEP,
   PROGRESS_ARTIFACT_STEP,
   RECORDING_STEP,
   // プロジェクトの決まりの節は指示書の末尾に置く

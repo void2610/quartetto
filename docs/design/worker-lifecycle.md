@@ -24,10 +24,9 @@
 | 名前 | 役割 |
 | --- | --- |
 | `workload-budget` | Mac で重い処理を始める前に端末の余裕を調べる。余裕の無い間は、Runner が依頼を引き受けずに並ばせておく。引き受けた直後に埋まったときだけ断る |
-| `served-folder` | ほかのセッションが使っているフォルダを避ける |
-| `leftover-work` | 前回中断した作業の変更を確認する |
+| `leftover-work` | 作業フォルダに残っている変更を確認する。前回中断した同じタスクのものは引き継ぎ、ほかの作業のものがあれば起動しない |
 | `worker-plugin` | Claude Code の Worker 用プラグインを準備する |
-| `recording`・`brief-rules` | 録画の報告方法、プロジェクトの規則を指示書に含める |
+| `work-folder`・`recording`・`brief-rules` | 使う作業フォルダ、録画の報告方法、プロジェクトの規則を指示書に含める |
 | `unpushed-work` | 未送信の変更を確認する |
 | `companion-processes` | 作業フォルダに結びついた [関連プロセス](worker-reuse.md#4-一体プロセスcompanion-processes) を終了する |
 | `muse-thread`・`muse-unity` | 対象のスレッドをアーカイブし、その作業で開いた Unity を閉じる。対象は、始める前には無く、ssh 越しに開かれ、リポジトリと同じ名前のフォルダを開いているもの。人が操作している Unity は残す |
@@ -35,16 +34,15 @@
 
 Muse はタスクごとに新しいスレッドを使う。アーカイブしたスレッドは URL で経緯を確認できる。
 
-## 作業フォルダの選択
+## 作業フォルダ
 
-作業場所の解決、ホスト上の実行、lease ごとのパスは `adapters/workspace.ts`、作業ブランチの準備・復帰と未送信の確認は `adapters/workspace-git.ts` が担当する。Claude の Remote Control がプロジェクトのフォルダを使用しているときは Worker 用の別の clone を用意する。
+各マシンにある既存のクローンを使い回す。作業ごとの複製は作らない。ゲームのように大きいリポジトリでは、複製のたびに数 GB の容量と、アセットを取り込み直す時間がかかるためである。
 
-- **見分け方。** 端末の `claude remote-control` は、作業フォルダ（cwd、Linux は `/proc`、Mac は `lsof`）がプロジェクトのフォルダのプロセスのうち、Quartetto の Worker（`--name "qt-lse_…"`）でないもの。Claude アプリは、Remote Control の daemon が `~/.claude/daemon.status.json`（`CLAUDE_CONFIG_DIR` があればその下）の `workers[].servedFolder.dir` に書く使用中のフォルダで、`supervisorPid` が生きているときだけ信じる。デスクトップの Claude アプリは、`~/Library/Application Support/Claude/remote-control-state.json` の `identities[].folders` のうち `serve` が `on` のもの（キーと `keys[]`）。アプリは Worker が閉じた後のフォルダも受け持ちに入れるので、一度 Worker が使ったフォルダはこれで見分ける。Quartetto の前の Worker が残っているだけなら、いままでどおりアダプターの start が空くまで待つ（FIX-64）。
-- **別の clone で、worktree ではない。** worktree は baseを二重に checkout できず、アダプターの `git switch "$base"` が断られる。手元の clone から写し（オブジェクトはハードリンク）、`origin` を本物の URL へ向け直して `fetch --prune` する。`.gitignore` のもの（`node_modules`・`.env` など）は写らないので、Worker が入れ直す。
-- **置き場は lease ごとに1つ。** デスクトップの Claude アプリが前の Worker の clone を受け持ちに入れるので、同じ場所を次の Worker に使い回さない。同じ lease の clone が残っていれば使い回し、書きかけの扱いはアダプターの start（`QT_DIRTY`・続きの再開）に任せる。
-- **origin の無いリポジトリは写さない。** clone の変更を戻す先が人間のフォルダしか無いので、`needs_input` で断る。
-- **アダプターは中身を知らない。** `workDirShell` が `external_ref.prepared_workdir` を作業フォルダとして読むだけで、clone の作り方も Remote Control も知らない。close は用意した作業フォルダを base に戻さない（段がフォルダごと消す）。
-- **消すのは置き場の直下だけ。** `prepared_workdir` が `~/.local/share/quartetto/workdirs/<名前>` の形でなければ消さない。
+- **場所。** [作業フォルダの設定](runner-install.md#作業フォルダ) で決まる 1 か所。`adapters/workspace.ts` の `workDirShell` が返す。
+- **作業ブランチ。** `adapters/workspace-git.ts` が、起動時に base を最新にしてから作業ブランチへ切り替え、終了時に base へ戻す。
+- **ほかの作業の変更があるとき。** 未コミットの変更や未 push のコミットには触れず、`needs_input` で起動を断る。依頼元は別のマシンを選ぶか、人に確認する。
+- **指示書。** `work-folder` が、マシンの名前とフォルダのパス、複製を作らないことを書く。Muse のフォルダは Runner が起動前に調べないので、着手前の確認と、ほかの作業の変更があったときに返すことも書く。
+- **依頼元への案内。** 複製を作る指示を書かないことを、MCP サーバーの `instructions` で伝える。
 
 ## 中断した Worker が残した変更
 
@@ -53,8 +51,7 @@ Muse はタスクごとに新しいスレッドを使う。アーカイブした
 - **戻すのは写せたと確かめた後だけ。** パッチが空でなく `git apply --check -R` が通ってから `git reset --hard HEAD` と `git clean -fd` で戻す。写す・確かめるが失敗したら作業フォルダに触らずに断る。変更を失わない。
 - **当てるか捨てるかは新しい Worker が決める。** 指示書の末尾にパッチの場所と前の lease を書き、どちらにしたかを報告に書かせる。写した場所は lease の `external_ref.salvaged_patch`・`salvaged_from_lease` に残る。
 - **同じタスクの作業ブランチはその場で続ける。** 今のブランチが base 以外で、同じタスクの直前の lease の `brief_branch` と一致すれば、アダプターがその場で再開する。
-- **別のタスクや持ち主が分からない変更は引き継がない。** 元の作業場所やブランチには手を加えず、Git で管理するプロジェクトでは `origin` の base から lease 専用の作業フォルダを作る。`prepared_workdir_reason` に `unrelated_changes` を記録する。起動前に未追跡ファイルやステージ済みの変更に加え、現在の HEAD から到達できる未 push のコミットを調べる。差分がなくても他の作業の未 push コミットがあれば分離し、今回の Worker の終了を妨げない。リモートのないリポジトリでは未 push の判定を行わない。複製に残った新しい変更や未送信のコミットは終了時に保護する。
-- **複製できないときは起動前に止める。** `config.local` に固定した作業場所や、`origin` がないリポジトリ、複製先の準備に失敗した場合は、元の作業場所に変更を残したまま起動を断る。端末ごとに専用の作業場所を常用する場合は [作業フォルダの設定](runner-install.md#作業フォルダ) を使う。
+- **別のタスクや持ち主が分からない変更は引き継がない。** 作業フォルダにもブランチにも手を加えず、理由を付けて起動を断る。起動前に、未追跡ファイルやステージ済みの変更に加え、現在の HEAD から到達できる未 push のコミットを調べる。リモートのないリポジトリでは未 push の判定を行わない。
 - **Mac と Windows の台の両方で動く。** スクリプトは `/bin/sh`（Mac の bash、WSL の dash）で動く形だけを使い、作業フォルダが `/mnt/c` でも同じ git の操作で済む。
 
 ## Claude Code の Worker プラグイン
@@ -69,4 +66,4 @@ Muse はタスクごとに新しいスレッドを使う。アーカイブした
 
 ## 検証
 
-`apps/runner/test/` の `lifecycle.test.ts`、`served-folder.test.ts`、`leftover-work.test.ts`、`worker-plugin.test.ts`、`worker-reuse.test.ts` が準備、終了、引き継ぎを検証する。`apps/hub/test/mcp-runner-e2e.test.ts` では実際の Runner プロセスとテスト用 CLI を使って、再起動後も作業が重複しないことを確かめる。
+`apps/runner/test/` の `lifecycle.test.ts`、`work-folder.test.ts`、`leftover-work.test.ts`、`leftover-refusal.test.ts`、`worker-plugin.test.ts`、`worker-reuse.test.ts` が準備、終了、引き継ぎを検証する。`apps/hub/test/mcp-runner-e2e.test.ts` では実際の Runner プロセスとテスト用 CLI を使って、再起動後も作業が重複しないことを確かめる。

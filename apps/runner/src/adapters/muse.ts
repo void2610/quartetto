@@ -209,15 +209,13 @@ export function musePanelIdentityTokens(lease: LeaseWithContext): string[] {
   addId(lease.task?.id ?? lease.lease.task_id);
   add(lease.lease.external_ref?.brief_branch);
   add(lease.lease.external_ref?.branch);
-  for (const key of ["prepared_workdir", "workdir"] as const) {
-    const workdir = lease.lease.external_ref?.[key];
-    add(workdir);
-    if (typeof workdir === "string") {
-      const base = workdir.replace(/\/+$/, "").split("/").at(-1);
-      // 末尾だけではリポジトリ名のような共通名と区別できないため、固有の断片を含むときだけ使う
-      if (base && [...tokens].some((token) => base.toLowerCase().includes(token.toLowerCase()))) {
-        add(base);
-      }
+  const workdir = lease.lease.external_ref?.workdir;
+  add(workdir);
+  if (typeof workdir === "string") {
+    const base = workdir.replace(/\/+$/, "").split("/").at(-1);
+    // 末尾だけではリポジトリ名のような共通名と区別できないため、固有の断片を含むときだけ使う
+    if (base && [...tokens].some((token) => base.toLowerCase().includes(token.toLowerCase()))) {
+      add(base);
     }
   }
   return [...tokens];

@@ -17,10 +17,6 @@ export function shellQuoteHomePath(path: string): string {
   return path.startsWith("~/") ? `"$HOME"/${shellQuote(path.slice(2))}` : shellQuote(path);
 }
 
-// Mac の pgrep は自分の祖先を一覧から外し、Runner の子から Runner 自身の remote-control を見落とすので ps で探す。
-// 正規表現を [^ ]* にして、この行を引数に含むシェル自身に当たらないようにする
-export const REMOTE_CONTROL_PIDS_SHELL = `ps -axo pid=,args= 2>/dev/null | grep -E "claude[^ ]* remote-control" | awk '{print $1}'`;
-
 export interface SelfHost {
   /** QT_RELAY_HOST (中継での自ホスト名。登録済みの Mac) */
   relayHost: string | null;

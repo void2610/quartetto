@@ -87,7 +87,7 @@ function fixture(mode: string) {
     status: "active",
     instruction_revision: 0,
     instruction_pending: 0,
-    external_ref: { prepared_workdir: shellQuote(home) },
+    external_ref: {},
   };
   const ctx: LeaseWithContext = {
     lease,
@@ -106,7 +106,11 @@ function fixture(mode: string) {
       auth_env: "ANTHROPIC_AUTH_TOKEN",
       api_key_file: "sample",
     },
-    project: { id: "demo", repo: "example/demo", config: PROJECT_CONFIG },
+    project: {
+      id: "demo",
+      repo: "example/demo",
+      config: { ...PROJECT_CONFIG, repo_paths: { host: home } },
+    },
     task: { id: lease.task_id, title: "確認" },
   };
   const row = (body: unknown) => ({ ok: true, status: 200, text: JSON.stringify(body) });

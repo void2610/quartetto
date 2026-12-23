@@ -179,32 +179,32 @@ describe("組み込みの段", () => {
       LIFECYCLE_STEPS.filter((s) => s.appliesTo(lease(kind))).map((s) => s.name);
     expect(names("claude-local")).toEqual([
       "workload-budget",
-      "served-folder",
       "leftover-work",
       "worker-plugin",
       "unpushed-work",
       "companion-processes",
+      "work-folder",
       "progress-artifact",
       "recording",
     ]);
     expect(names("claude-api")).toEqual([
       "workload-budget",
-      "served-folder",
       "leftover-work",
       "worker-plugin",
       "unpushed-work",
       "companion-processes",
+      "work-folder",
       "recording",
     ]);
     expect(names("muse")).toEqual(["muse-thread", "muse-unity", "recording"]);
     // Codex も台のフォルダで動くので同じ段が当たる。プラグインと Artifact の段は当たらない
     expect(names("codex")).toEqual([
       "workload-budget",
-      "served-folder",
       "leftover-work",
       "unpushed-work",
       "codex-thread",
       "companion-processes",
+      "work-folder",
       "recording",
     ]);
     expect(names("antigravity")).not.toContain("worker-plugin");
@@ -218,10 +218,10 @@ it("同じ Claude エージェントでもコンテナでは台の作業フォ�
   ctx.host = { id: "host-a", start: "container", access_policy: null };
   const names = () => LIFECYCLE_STEPS.filter((s) => s.appliesTo(ctx)).map((s) => s.name);
   expect(names()).not.toContain("claude-session");
-  expect(names()).not.toContain("served-folder");
+  expect(names()).not.toContain("work-folder");
   ctx.host.start = "relay";
   ctx.host.config = { platform: "darwin" };
-  expect(names()).toContain("served-folder");
+  expect(names()).toContain("work-folder");
   expect(names()).toContain("workload-budget");
   ctx.host.config.platform = "linux";
   expect(names()).not.toContain("workload-budget");

@@ -61,7 +61,7 @@ it.each(scenarios)(
       lease: {
         id: "lse_0000000000000001",
         task_id: "tsk_0000000000000001",
-        external_ref: { run_dir: home, prepared_workdir: workdir },
+        external_ref: { run_dir: home },
       },
       worker: {
         id: "worker",
@@ -74,7 +74,14 @@ it.each(scenarios)(
           platform: "linux",
         },
       },
-      project: { id: "test", repo: "example/test", config: PROJECT_CONFIG },
+      project: {
+        id: "test",
+        repo: "example/test",
+        config: {
+          ...PROJECT_CONFIG,
+          local: { host: "mac-a", path: workdir },
+        },
+      },
     };
     const adapter = createHeadlessCliAdapter(caps, { ...spec, binary: path("cli") });
     try {

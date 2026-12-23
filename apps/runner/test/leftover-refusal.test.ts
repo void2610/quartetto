@@ -8,7 +8,6 @@ import { unpushedWorkRefusal } from "../src/adapters/workspace-git.js";
 import { workDirShell } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { prepareLeftoverWork } from "../src/leftover-work.js";
-import { cleanupServedFolder } from "../src/served-folder.js";
 
 let home: string;
 let source: string;
@@ -79,76 +78,21 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-it("既存のブランチと未追跡ファイルに触れず、別の作業を終えて片付ける", async () => {
-  await prepare();
-  const dir = workDirShell(lease);
-  expect(dir).not.toBe(source);
-  expect(git("-C", dir, "branch", "--show-current")).toBe("main");
-  expect(existsSync(join(dir, "draft.md"))).toBe(false);
-  expect(await unpushedWorkRefusal(caps, lease)).toBeNull();
-  await cleanupServedFolder(caps, lease, "closed");
-  expect(existsSync(dir)).toBe(false);
-  expect(git("-C", source, "branch", "--show-current")).toBe("work/other");
-  expect(readFileSync(join(source, "draft.md"), "utf8")).toBe("personal draft");
-});
-
-it("複製で作られた新しい変更は保護する", async () => {
-  git("-C", source, "switch", "main");
+it("別の作業の変更があれば、複製を作らず、フォルダに触れずに起動を断る", async () => {
   git("-C", source, "add", "draft.md");
   const before = git("-C", source, "write-tree");
-  await prepare();
-  const dir = workDirShell(lease);
-  expect(dir).not.toBe(source);
-  writeFileSync(join(dir, "new.md"), "new work");
-  expect(await unpushedWorkRefusal(caps, lease)).toMatch(/未コミット/);
-  await expect(cleanupServedFolder(caps, lease, "cancelled")).rejects.toThrow(/残しました/);
-  expect(readFileSync(join(dir, "new.md"), "utf8")).toEqual("new work");
-  expect(git("-C", source, "write-tree")).toEqual(before);
+  expect(await prepare()).toMatch(/未コミットの変更 1 件.*別のマシンで始めるか/);
+  expect(workDirShell(lease)).toBe(source);
+  expect(existsSync(join(home, ".local/share/quartetto/workdirs"))).toBe(false);
+  expect(git("-C", source, "branch", "--show-current")).toBe("work/other");
+  expect(git("-C", source, "write-tree")).toBe(before);
+  expect(readFileSync(join(source, "draft.md"), "utf8")).toBe("personal draft");
 });
 
 it("origin がなければ、持ち主の分からない作業ブランチでも起動しない", async () => {
   git("-C", source, "remote", "remove", "origin");
   expect(await prepare()).toMatch(/未コミット/);
   expect(readFileSync(join(source, "draft.md"), "utf8")).toEqual("personal draft");
-});
-
-it("端末に固定したローカルの作業場所を勝手に複製しない", async () => {
-  lease.project.config.local = { host: "device", path: source };
-  expect(await prepare()).toMatch(/未コミット/);
-  expect(workDirShell(lease)).toBe(source);
-  expect(readFileSync(join(source, "draft.md"), "utf8")).toBe("personal draft");
-});
-
-it("複製でブランチに紐づかない新しいコミットを作ったときも片付けない", async () => {
-  await prepare();
-  const dir = workDirShell(lease);
-  expect(dir).not.toBe(source);
-  git("-C", dir, "switch", "--detach");
-  git(
-    "-C",
-    dir,
-    "-c",
-    "user.email=fixture@example.org",
-    "-c",
-    "user.name=Fixture",
-    "commit",
-    "--allow-empty",
-    "-m",
-    "retain",
-  );
-  await expect(cleanupServedFolder(caps, lease, "cancelled")).rejects.toThrow(
-    /未 push のコミット 1 件/,
-  );
-  expect(git("-C", dir, "log", "-1", "--format=%s")).toBe("retain");
-});
-
-it("複製の Git 管理情報を読めなくなっても削除しない", async () => {
-  await prepare();
-  const dir = workDirShell(lease);
-  expect(dir).not.toBe(source);
-  rmSync(join(dir, ".git", "HEAD"));
-  await expect(cleanupServedFolder(caps, lease, "closed")).rejects.toThrow();
-  expect(existsSync(dir)).toBe(true);
 });
 
 function commitDraft() {
@@ -167,21 +111,14 @@ function commitDraft() {
   return git("-C", source, "rev-parse", "HEAD");
 }
 
-it("差分がなくても別の作業の未 push コミットを持ち込まず、終了時に保留しない", async () => {
+it("差分がなくても、別の作業の未 push コミットがあれば起動を断る", async () => {
   const original = commitDraft();
   expect(git("-C", source, "status", "--porcelain")).toBe("");
-  expect(await unpushedWorkRefusal(caps, lease)).toMatch(/未 push のコミット 1 件/);
-  await prepare();
-  const dir = workDirShell(lease);
-  expect(dir).not.toBe(source);
-  expect(git("-C", dir, "rev-parse", "HEAD")).toBe(git("-C", source, "rev-parse", "origin/main"));
-  expect(await unpushedWorkRefusal(caps, lease)).toBeNull();
-  await cleanupServedFolder(caps, lease, "closed");
+  expect(await prepare()).toMatch(/未 push のコミット 1 件/);
   expect(git("-C", source, "rev-parse", "HEAD")).toBe(original);
-  expect(readFileSync(join(source, "draft.md"), "utf8")).toBe("personal draft");
 });
 
-it("ローカル専用の Git 作業場所は未 push として分離しない", async () => {
+it("origin の無いリポジトリのコミットは未 push として数えない", async () => {
   commitDraft();
   git("-C", source, "remote", "remove", "origin");
   expect(await prepare()).toBeNull();

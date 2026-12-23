@@ -1,11 +1,9 @@
-// 持ち主が不明な変更には触れず、別の作業フォルダを準備するか起動を断る。
+// 持ち主が不明な変更には触れず、起動を断る。クローンは使い回すので、別の作業フォルダは作らない。
 import { type LeaseWithContext, requireBranchPolicy } from "@quartetto/core/pure/worker";
-import { projectLocalsOf } from "@quartetto/core/pure/workspace-path";
 import { runOnLeaseHost, workDirShell } from "./adapters/workspace.js";
 import type { Caps } from "./caps.js";
 import { hubGet } from "./hub-client.js";
 import type { PrepareResult, StepEnv } from "./lifecycle.js";
-import { prepareCleanFolder } from "./served-folder.js";
 
 /** パッチの置き場 ($HOME 基準)。作業フォルダの外に置き、戻した後も残す */
 export const SALVAGE_DIR = "$HOME/.local/share/quartetto/salvage";
@@ -138,16 +136,11 @@ export async function prepareLeftoverWork(
 
   // 未 push のコミットは変更パッチでは退避できないので、元のブランチをそのまま残す。
   if (owner.kind === "other" || unpushed > 0) {
-    // CLI によってはブランチを切り替えず、このまま人の作業を読む。全種類で起動前に分離する。
-    if (lease.project.repo && !projectLocalsOf(lease.project.config).length) {
-      const clean = await prepareCleanFolder(caps, lease, base);
-      if (clean) return clean;
-    }
     const why =
       owner.kind === "other"
         ? `同じタスクの前の Worker のものと決められない (${owner.why})`
         : "同じタスクの作業ブランチで再開できない";
-    return `${workdir} に未コミットの変更 ${changes} 件、未 push のコミット ${unpushed} 件があり、${why}ため起動しませんでした。変更を確認してから始め直してください`;
+    return `${workdir} に未コミットの変更 ${changes} 件、未 push のコミット ${unpushed} 件があり、${why}ため起動しませんでした。別のマシンで始めるか、変更を片付けてから始め直してください`;
   }
 
   const name = owner.lease.id.replace(/[^A-Za-z0-9_-]/g, "");

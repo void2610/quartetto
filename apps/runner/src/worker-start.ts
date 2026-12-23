@@ -127,7 +127,7 @@ export async function startLeasedWorker(
         : {}),
     });
     // EX-05 の照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
-    // 準備の段が控えた値 (別の作業フォルダなど) も残し、閉じるときの片付けが読めるようにする
+    // 準備の段が控えた値 (退かした変更のパッチなど) も残し、閉じるときの片付けが読めるようにする
     const refWithBranch = {
       ...(ctx.lease.external_ref ?? {}),
       ...(model ? { model } : {}),

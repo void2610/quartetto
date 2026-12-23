@@ -68,10 +68,7 @@ export function branchSwitchShell(git: string, branch: string, makeBranch: boole
 export function restoreBaseShell(lease: LeaseWithContext, git: string): string[] {
   // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
   const workBranch = lease.lease.external_ref?.branch;
-  // 準備の段が用意した別の作業フォルダは、段の片付けがフォルダごと消すので base に戻さない
-  const preparedWorkdir = lease.lease.external_ref?.prepared_workdir;
   if (
-    preparedWorkdir ||
     typeof workBranch !== "string" ||
     !workBranch ||
     lease.lease.external_ref?.branch_created === false
