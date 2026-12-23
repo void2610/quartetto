@@ -1,4 +1,4 @@
-// API の入出力の zod スキーマ (6.8, LG-02)。Hub と mod はここから import する。
+// API の入出力の zod スキーマ。Hub と mod はここから import する。
 import { z } from "zod";
 import {
   AGENT_KINDS,
@@ -16,11 +16,11 @@ export const labelsSchema = z.array(labelSchema);
 export const jsonObjectSchema = z.record(z.string(), z.unknown());
 
 // --- 登録系 (PUT) ---
-/** リポジトリの形式 "owner/name" (PJ-01) */
+/** リポジトリの形式 "owner/name" */
 export const REPO_RE = /^[^/\s]+\/[^/\s]+$/;
 export const repoSchema = z.string().regex(REPO_RE);
 
-/** PJ-04 (FIX-26): config.branch_policy の形。mode は pr / direct、base は既定のブランチ */
+/** config.branch_policy の形。mode は pr / direct、base は既定のブランチ */
 export const branchPolicySchema = z.object({
   mode: z.enum(["pr", "direct"]),
   base: z.string().min(1),
@@ -29,13 +29,13 @@ export const branchPolicySchema = z.object({
 });
 
 /**
- * projects.config (PJ-04)。branch_policy と default_requires は必須で、Hub は補わない。
+ * projects.config。branch_policy と default_requires は必須で、Hub は補わない。
  * それ以外の鍵は自由な JSON のまま受ける
  */
 export const projectConfigSchema = z
   .object({
     branch_policy: branchPolicySchema,
-    /** lease の取得で requires を渡さないときに使う能力ラベル (L-02)。要らなければ [] を書く */
+    /** lease の取得で requires を渡さないときに使う能力ラベル。要らなければ [] を書く */
     default_requires: labelsSchema,
   })
   .passthrough();
@@ -48,7 +48,7 @@ export const projectPutSchema = z.object({
   status: z.enum(["active", "archived"]),
 });
 
-/** PJ-01: プロジェクトの新規登録。repo は必須で形式を満たすこと */
+/** プロジェクトの新規登録。repo は必須で形式を満たすこと */
 export const projectCreateSchema = z.object({
   name: z.string().min(1),
   repo: repoSchema,
@@ -139,7 +139,7 @@ export const hostReportSchema = z.object({
   notes: z.record(z.string(), z.string().max(1000)).optional(),
 });
 
-// --- Task (6.8)。状態は自由なラベルで、形式だけを検証する (H-09) ---
+// --- Task。状態は自由なラベルで、形式だけを検証する ---
 export const taskStatusLabelSchema = z.string().regex(TASK_STATUS_LABEL_RE);
 
 export const taskCreateSchema = z.object({
@@ -188,7 +188,7 @@ export const guardCommandSchema = z.discriminatedUnion("type", [
     .strict(),
 ]);
 
-// --- Lease (6.5, 6.6) ---
+// --- Lease ---
 export const workerBriefSchema = z
   .object({
     goal: z.string().trim().min(1).max(8000),
@@ -246,7 +246,7 @@ export const leaseReleaseSchema = z.object({
   reason: z.string().optional(),
 });
 
-// --- Event (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
+// --- Event。task_id / lease_id の両方 NULL は全体のイベント ---
 export const eventCreateSchema = z.object({
   type: z.string().regex(EVENT_TYPE_RE),
   payload: jsonObjectSchema.optional(),

@@ -65,7 +65,7 @@ const eventOut = (r: EventRow) => ({
 export function recordRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
 
-  // --- events (6.8)。task_id / lease_id の両方 NULL は全体のイベント ---
+  // --- events。task_id / lease_id の両方 NULL は全体のイベント ---
   app.post("/events", async (c) => {
     const input = eventCreateSchema.parse(await c.req.json());
     if (input.type === WORKER_TEXT_ARTIFACT_EVENT)
@@ -120,7 +120,7 @@ export function recordRoutes() {
     return c.json({ items: results.map(eventOut), next_cursor: null });
   });
 
-  // --- artifacts (6.8)。(kind, ref) で作成または上書き ---
+  // --- artifacts。(kind, ref) で作成または上書き ---
   app.put("/artifacts", async (c) => {
     const db = c.env.DB;
     const parsed = artifactPutSchema.parse(await c.req.json());
@@ -280,7 +280,7 @@ export function recordRoutes() {
     return c.json({ items: results.map(artifactOut), next_cursor: null });
   });
 
-  // --- PR 一覧 (6.8)。kind=pr の artifact にタスクとプロジェクトを結合 ---
+  // --- PR 一覧。kind=pr の artifact にタスクとプロジェクトを結合 ---
   app.get("/prs", async (c) => {
     const url = new URL(c.req.url);
     const state = url.searchParams.get("state");

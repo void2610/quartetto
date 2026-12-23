@@ -1,4 +1,4 @@
-// Hub: Cloudflare Workers + Hono (H-01)。状態の正本。自分からは何も実行しない。
+// Hub: Cloudflare Workers + Hono。状態の正本。自分からは何も実行しない。
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
@@ -125,22 +125,22 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
     });
   });
 
-  // GET /v1/health だけは認証なし (H-03)
+  // GET /v1/health だけは認証なし
   app.get("/v1/health", (c) => c.json({ ok: true, version: c.env.VERSION ?? HUB_VERSION }));
 
   // SSH 中継のエージェント接続口は Mac ごとのトークンで認証するため、
-  // HUB_TOKEN のミドルウェアより前に登録する (6.13, RL-05)
+  // HUB_TOKEN のミドルウェアより前に登録する
   const agentV1 = new Hono<{ Bindings: Env }>();
   agentV1.route("/", relayAgentRoutes());
   agentV1.route("/", invitationRoutes());
   app.route("/v1", agentV1);
 
-  // GitHub webhook は HUB_TOKEN ではなく署名で認証するため前に登録する (H-09)
+  // GitHub webhook は HUB_TOKEN ではなく署名で認証するため前に登録する
   const githubV1 = new Hono<{ Bindings: Env }>();
   githubV1.route("/", githubRoutes());
   app.route("/v1", githubV1);
 
-  // FIX-32: relay トークンで入ったホストの記録。間引きの控えは createApp ごとに持つ
+  // relay トークンで入ったホストの記録。間引きの控えは createApp ごとに持つ
   const recordRelayAuth = createRelayAuthRecorder();
 
   app.use("/v1/*", async (c, next) => {
@@ -174,7 +174,7 @@ node "$tmp/install.mjs" "${hub_url}" "$@"
     }
     // 平文を返す口は、冪等の保存に応答を残さないため除く
     const secretPath = path.startsWith("/v1/connections/") || path === "/v1/muse-keys";
-    // H-06: POST の冪等キー
+    // POST の冪等キー
     const headerKey =
       c.req.method === "POST" &&
       !secretPath &&

@@ -29,7 +29,7 @@ export interface ConsoleTaskItem {
   updated_at: string;
 }
 
-/** active な lease と、その最新の worker.status (CN-05) */
+/** active な lease と、その最新の worker.status */
 export interface ConsoleLeaseItem {
   id: string;
   /** lease のエージェント (leases.agent_id) */
@@ -45,7 +45,7 @@ export interface ConsoleLeaseItem {
   provider_id?: string | null;
   instruction_closed?: boolean;
   latest_worker_status: string | null;
-  /** 最新の worker.status の時刻 (CN-19 の「停止中」判定の基準) */
+  /** 最新の worker.status の時刻 (「停止中」の判定の基準) */
   latest_worker_status_at: string | null;
   /** Runner が報告した作業の要約(120字まで)。まだ送られていなければ null */
   activity_text: string | null;
@@ -127,7 +127,7 @@ export function activityLine(text: string | null | undefined): string | null {
     : cleaned;
 }
 
-/** Hub の projects の1件 (CN-23)。snapshot には status: active だけが入る */
+/** Hub の projects の1件。snapshot には status: active だけが入る */
 export interface ConsoleProjectItem {
   id: string;
   name: string;
@@ -136,17 +136,17 @@ export interface ConsoleProjectItem {
   status: string;
   created_at: string;
   updated_at: string;
-  /** FIX-58: 目印の絵文字 (1つ)。無い・空は null として扱う */
+  /** 目印の絵文字 (1つ)。無い・空は null として扱う */
   emoji?: string | null;
-  /** FIX-58: 表示名 (最大40字)。無い・空は id (name) で出す */
+  /** 表示名 (最大40字)。無い・空は id (name) で出す */
   display_name?: string | null;
-  /** FIX-66: 並び順 (10, 20, 30…)。一覧・メニュー・検索はこの順に出す */
+  /** 並び順 (10, 20, 30…)。一覧・メニュー・検索はこの順に出す */
   sort_order?: number;
   /** 左の一覧から隠した時刻。null は出す。隠すのは左の一覧だけで、ほかの画面には出し続ける */
   hidden_at?: string | null;
 }
 
-/** Hub の pools の1件 (CN-23)。active は使用数 (active な lease の数) */
+/** Hub の pools の1件。active は使用数 (active な lease の数) */
 export interface ConsolePoolItem {
   id: string;
   capacity: number | null;
@@ -221,7 +221,7 @@ export interface ConsoleHostItem {
   updated_at: string;
 }
 
-/** artifacts の1件 (CN-23 のタスク詳細) */
+/** artifacts の1件 (タスクの詳細に出す) */
 export interface ConsoleArtifactItem {
   id: string;
   task_id: string | null;
@@ -240,7 +240,7 @@ export interface ConsoleTaskStart {
   reason: string | null;
 }
 
-/** task(id) の中身 (CN-23)。タスク本体と lease・artifact・直近のイベント */
+/** task(id) の中身。タスク本体と lease・artifact・直近のイベント */
 export interface ConsoleTaskDetail {
   start?: ConsoleTaskStart;
   instructions?: WorkerInstruction[];
@@ -385,7 +385,7 @@ export interface ConsoleRefusals {
   reasons: { reason: string; count: number; last_at: string }[];
 }
 
-/** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 (CN-03, CN-05, CN-06, CN-23) */
+/** Console が Hub の ConsoleApi (WorkerEntrypoint) に対して使う RPC の形 */
 export interface ConsoleMediaRead {
   status: number;
   headers: Record<string, string>;
@@ -423,12 +423,12 @@ export interface ConsoleApiShape extends RunnerConsole, ProjectConsole {
   /** 検索のパレット用: Hub の GET /v1/tasks?q= に当たる読み取り */
   searchTasks(q: string): Promise<ConsoleTaskItem[]>;
   snapshot(): Promise<ConsoleSnapshot>;
-  /** FIX-58: プロジェクトの目印と表示名だけを変える。id と repo は変えない */
+  /** プロジェクトの目印と表示名だけを変える。id と repo は変えない */
   updateProjectLabel(
     id: string,
     input: { emoji: string | null; display_name: string | null },
   ): Promise<{ ok: boolean }>;
-  /** FIX-66: プロジェクトの並びをまとめて保存する。渡された順に sort_order を振り直す */
+  /** プロジェクトの並びをまとめて保存する。渡された順に sort_order を振り直す */
   reorderProjects(ids: string[]): Promise<{ ok: boolean }>;
   /** 左の一覧からプロジェクトを隠す (true) か戻す (false)。並び順は変えない */
   setProjectHidden(id: string, hidden: boolean): Promise<{ ok: boolean }>;
@@ -453,7 +453,7 @@ export interface ConsoleApiShape extends RunnerConsole, ProjectConsole {
   ): Promise<{ ok: boolean }>;
   /** Worker の録画を Range に応えて取る (docs/design/worker-recordings.md)。無ければ status 404 */
   media(id: string, range: string | null): Promise<ConsoleMediaRead>;
-  /** CN-25: 返事・伝言・様子の変化を最大 timeoutMs 待つ。変化があれば true */
+  /** 画面に出すものの変化を最大 timeoutMs 待つ。変化があれば true */
   waitForChange(timeoutMs: number): Promise<boolean>;
   /** タスクを消す (PATCH /v1/tasks/:id {status: "cancelled"} と同じ。task.cancelled の出来事が残る) */
   reopenTask(id: string, expectedUpdatedAt: string): Promise<{ ok: boolean }>;

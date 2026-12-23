@@ -1,6 +1,6 @@
 import { parseBriefHeaders } from "./lib/pure/brief.js";
 import { isHumanUtterance } from "./lib/pure/origin.js";
-// Quartetto Worker mod の入口 (F-30, 8節)。W-06: Worker は Hub にアクセスしない。
+// Quartetto Worker mod の入口。Worker は Hub にアクセスしない。
 // 状態はモジュールの値として持つ (実物の $ に state という名詞はない)。
 import type { Register } from "claude-code";
 import {
@@ -16,11 +16,11 @@ interface WorkerState {
   leaseId: string | null;
   taskId: string | null;
   branch: string | null;
-  /** QT-PR (FIX-26, W-03) */
+  /** QT-PR */
   pr: "open" | "none" | null;
-  /** git pull --rebase を実行したか (W-05) */
+  /** git pull --rebase を実行したか */
   pulledRebase: boolean;
-  /** このセッションで人間がじかに書いた発言 (W-05 の main への push の言いつけを読む) */
+  /** このセッションで人間がじかに書いた発言 (main への push の言いつけを読む) */
   humanUtterances: HumanUtteranceLike[];
 }
 
@@ -35,7 +35,7 @@ const state: WorkerState = {
 };
 
 export const register: Register = (on, _options) => {
-  // W-03: 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH / QT-PR 行を読み取り、状態に保存する。
+  // 最初のプロンプトの QT-LEASE / QT-TASK / QT-BRANCH / QT-PR 行を読み取り、状態に保存する。
   // lease を受けたセッションへ人間以外から届いた次の指示書 でも読み直す
   on("prompt.submit", (_$, e, next) => {
     const human = Boolean(e.text) && isHumanUtterance(e.origin.kind, e.text);
@@ -50,14 +50,14 @@ export const register: Register = (on, _options) => {
         state.pulledRebase = false;
       }
     } else if (human) {
-      // W-05: 人間がこのセッションにじかに書いた発言だけを控える
+      // 人間がこのセッションにじかに書いた発言だけを控える
       state.humanUtterances.push({ text: e.text, at: Date.now() });
       if (state.humanUtterances.length > 50) state.humanUtterances.shift();
     }
     return next(e);
   });
 
-  // W-01 / W-02: ツール一覧から取り除く (lease のあるセッションだけ)
+  // ツール一覧から取り除く (lease のあるセッションだけ)
   on("tool.list", async (_$, e, next) => {
     const res = await next(e);
     if (!state.leaseId || !res || !("value" in res) || !res.value) return res;
@@ -65,7 +65,7 @@ export const register: Register = (on, _options) => {
     return { value: res.value.filter((t) => kept.has(t.name)) };
   });
 
-  // W-02 / W-05: マージと、形の違うブランチへの push を拒否する
+  // マージと、形の違うブランチへの push を拒否する
   on("tool.call", async ($, e, next) => {
     if (!state.leaseId) return next(e);
     let currentBranch: string | null = null;
@@ -95,7 +95,7 @@ export const register: Register = (on, _options) => {
     next.called ? next(e) : { deny: "Worker mod の判定でエラーが発生したため拒否します" },
   );
 
-  // W-04: 停止前に qt-report を確認する。無ければ停止をブロックして理由を返す
+  // 停止前に qt-report を確認する。無ければ停止をブロックして理由を返す
   on("classic.Stop", (_$, e, next) => {
     const text = e.last_assistant_message ?? "";
     const verdict = checkStopReport(text, { leaseId: state.leaseId });

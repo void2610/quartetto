@@ -1,4 +1,4 @@
-// qt-muse の状態と報告の整形 (MU-03, MU-04)。ドライバから分離した部分。
+// qt-muse の状態と報告の整形。ドライバから分離した部分。
 // サイドチャット走査の控え (前回の表示と走査結果) の読み書きもここに置く。
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -341,7 +341,7 @@ export interface MuseStatus {
   muse_error?: string;
   report?: QtReport | null;
   diagnostics?: string;
-  /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態)。活動項目を確定できなければ unknown */
+  /** 右のパネルのアバターの下の表示 (このスレッドの状態)。活動項目を確定できなければ unknown */
   panel_status?: string | null;
   /** 活動項目の候補はあるが、このスレッドのものと確定できないときだけ unknown */
   panel_state?: "unknown";
@@ -349,7 +349,7 @@ export interface MuseStatus {
   stop_visible?: boolean;
   /** panel_status が作業中の表示なら true、idle なら false、読めなければ null */
   busy?: boolean | null;
-  /** WK-10 改: このスレッドのものと確定できた項目だけから作る最後の経過。
+  /** このスレッドのものと確定できた項目だけから作る最後の経過。
    *  確定できないときは driver が入れないため、他のスレッドの項目の文がここに出ることはない */
   panel_active_last?: string | null;
   /** このスレッドのものと確定できた項目の最近の手順 (古い順)。会話にまだ出ていない作業中の動きを見るのに使う */
@@ -387,14 +387,14 @@ export interface RawObservation {
     text: string;
     approvalButtonPresent: boolean;
   } | null;
-  /** MU-20: 右のパネルのアバターの下の表示。読めなければ null */
+  /** 右のパネルのアバターの下の表示。読めなければ null */
   panelStatus?: string | null;
   /** 活動項目とこのスレッドの対応。unknown のときは項目の文を status に出さない */
   panelState?: PanelAttributionState;
   /** このスレッドのものと確定できた項目の経過の行だけ (driver が照合して入れる)。
    *  確定できない項目の行をここへ入れてはいけない (ほかのスレッドの実行中で running にしないため) */
   panelActiveLines?: string[];
-  /** WK-10 改: このスレッドのものと確定できた項目の最後の経過。確定できなければ null */
+  /** このスレッドのものと確定できた項目の最後の経過。確定できなければ null */
   panelActiveLast?: string | null;
   /** 項目の照合に使った、送った時刻の並び。status の sent_ats としてそのまま返す */
   sentAts?: string[];
@@ -655,7 +655,7 @@ export function threadItemRunning(obs: RawObservation): boolean {
   );
 }
 
-/** 観測を MU-04 の状態へ写す。done のときは最後の応答から qt-report を取り出す */
+/** 観測を Hub に渡す状態へ写す。done のときは最後の応答から qt-report を取り出す */
 export function toMuseStatus(obs: RawObservation): MuseStatus {
   const panelUnknown = obs.panelState === "unknown" || obs.panelStatus === "unknown";
   const panelStatus = panelUnknown ? "unknown" : obs.panelStatus;
@@ -732,7 +732,7 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
   const last = obs.messages[obs.messages.length - 1] ?? "";
-  // FIX-51: qt-report は Muse の発言からだけ読む。最後の発言が Runner の指示書なら、
+  // qt-report は Muse の発言からだけ読む。最後の発言が Runner の指示書なら、
   // その中の見本を報告と読まず、パネルが作業中なら running、そうでなければ返事待ち (needs_input) とする
   if (isMuseOutgoingMessage(last)) {
     // 活動項目を確定できない unknown 自体は、作業中とも返事待ちとも決める信号にしない。
@@ -744,12 +744,12 @@ export function toMuseStatus(obs: RawObservation): MuseStatus {
       : { state: "needs_input", last_messages: obs.messages, ...panel };
   }
   const report = reportSinceInstruction(obs.messages, obs.owner);
-  // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る (MU-20)。
+  // 会話に出さずに VM で作業を続けている間も、アバターの下にはこのスレッドの状態が出る。
   // 活動の項目は照合できたものだけを上の threadItemRunning で使う
   if (!report && !panelUnknown && isPanelBusy(panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }
-  // FIX-44: パネルの状態が分からない (接続中… や null) ときは done に倒さず running とする
+  // パネルの状態が分からない (接続中… や null) ときは done に倒さず running とする
   if (!report && !panelUnknown && isPanelStatusUnknown(panelStatus ?? null)) {
     return { state: "running", last_messages: obs.messages, ...panel };
   }

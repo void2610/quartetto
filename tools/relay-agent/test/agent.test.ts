@@ -57,7 +57,7 @@ function setup() {
   return { agent, sent, sockets };
 }
 
-describe("RelayAgent (RL-01, RL-02)", () => {
+describe("RelayAgent", () => {
   it("OPEN で接続を作り、DATA を双方向に流し、CLOSE で閉じる", () => {
     const { agent, sent, sockets } = setup();
     agent.handleFrame(encodeRelayFrame(RELAY_FRAME_OPEN, STREAM));
@@ -93,7 +93,7 @@ describe("RelayAgent (RL-01, RL-02)", () => {
     expect(sockets).toHaveLength(0);
   });
 
-  it("再接続の間隔は1秒から最大30秒 (RL-01)", () => {
+  it("再接続の間隔は1秒から最大30秒", () => {
     expect(nextBackoffMs(0)).toBe(1000);
     expect(nextBackoffMs(1)).toBe(2000);
     expect(nextBackoffMs(2)).toBe(4000);
@@ -113,7 +113,7 @@ describe("cli の設定", () => {
     );
   });
 
-  it("トークンは QT_RELAY_TOKEN_FILE のファイルから読む (FIX-15)", () => {
+  it("トークンは QT_RELAY_TOKEN_FILE のファイルから読む", () => {
     const fromFile = resolveAgentConfig(
       { QT_HUB_URL: "https://h", QT_RELAY_HOST: "mac-b", QT_RELAY_TOKEN_FILE: "/run/secrets/qt" },
       (path) => (path === "/run/secrets/qt" ? "file-token" : undefined),
@@ -135,7 +135,7 @@ describe("cli の設定", () => {
     );
   });
 
-  it("FIX-28: トークンのファイルが遅れて現れても、1回の起動のまま読み直して接続に進む", async () => {
+  it("トークンのファイルが遅れて現れても、1回の起動のまま読み直して接続に進む", async () => {
     let t = 0;
     const sleeps: number[] = [];
     const clock = {
@@ -158,7 +158,7 @@ describe("cli の設定", () => {
     expect(sleeps).toEqual([1000, 2000]);
   });
 
-  it("FIX-28: waitForToken は最大10分で諦め、間隔は30秒で頭打ちになる", async () => {
+  it("waitForToken は最大10分で諦め、間隔は30秒で頭打ちになる", async () => {
     let t = 0;
     const sleeps: number[] = [];
     const err = await waitForToken(
@@ -180,7 +180,7 @@ describe("cli の設定", () => {
     expect(sleeps.slice(0, 3)).toEqual([1000, 2000, 4000]);
   });
 
-  it("FIX-28: トークンが最初から読めれば待たない", async () => {
+  it("トークンが最初から読めれば待たない", async () => {
     const token = await waitForToken(
       {
         read: () => "ready",

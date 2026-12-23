@@ -16,9 +16,9 @@ import { toMuseStatus } from "../src/state.js";
 const DONE_ICON = "M15.79 7.66C16.08 7.27 16.63 7.18 17.02 7.47";
 const SPINNER_ICON = "M0,-35 C19.316499710083";
 
-describe("MU-20 パネルの状態", () => {
+describe("パネルの状態", () => {
   it("2 行目をスレッドの状態として読み、日の見出しは状態にしない", () => {
-    expect(panelStatus(["Muse", "テストを編集中", "今日", "FIX-39 作業リストを更新"])).toBe(
+    expect(panelStatus(["Muse", "テストを編集中", "今日", "作業リストを更新"])).toBe(
       "テストを編集中",
     );
     expect(panelStatus(["Muse", "今日", "項目", "13:45"])).toBeNull();
@@ -59,18 +59,18 @@ describe("MU-20 パネルの状態", () => {
   });
 });
 
-describe("MU-20 活動の項目", () => {
+describe("活動の項目", () => {
   it("題名・詳細・時刻と完了かどうかを読む", () => {
     expect(
       parsePanelItem({
-        lines: ["FIX-39 作業リストを更新", "src/console-inbox.ts を編集中", "13:45"],
+        lines: ["作業リストを更新", "src/console-inbox.ts を編集中", "13:45"],
         iconPath: SPINNER_ICON,
         day: "今日",
       }),
     ).toEqual({
       day: "今日",
       time: "13:45",
-      title: "FIX-39 作業リストを更新",
+      title: "作業リストを更新",
       detail: "src/console-inbox.ts を編集中",
       done: false,
     });
@@ -328,7 +328,7 @@ describe("別タスクの活動の項目の除外", () => {
   });
 });
 
-describe("MU-20 状態の変換", () => {
+describe("状態の変換", () => {
   const base = { stopVisible: false, approvalText: null, errorText: null };
 
   it("報告が無く、パネルにこのスレッドの作業が出ていれば running", () => {
@@ -373,7 +373,7 @@ describe("MU-20 状態の変換", () => {
     ).toBe("done");
   });
 
-  it("FIX-44: 「接続中…」や null では done に倒さず running", () => {
+  it("「接続中…」や null では done に倒さず running", () => {
     expect(
       toMuseStatus({ ...base, messages: ["作業を開始いたしました"], panelStatus: "接続中…" }).state,
     ).toBe("running");
@@ -401,7 +401,7 @@ describe("MU-20 状態の変換", () => {
   });
 
   it("項目の経過 (他のスレッドのものかもしれない) では busy にならない", () => {
-    // FIX-44 で項目の経過を見ていた判定は、他のスレッドの「実行中」で終わったスレッドが
+    // 項目の経過を見る判定は、他のスレッドの「実行中」で終わったスレッドが
     // 作業中と読まれる事故 (2026-11-30) のため廃止。busy はアバターの下の表示だけから作る
     expect(isPanelBusy("リンク済み")).toBe(false);
     expect(
@@ -496,7 +496,7 @@ describe("MU-20 状態の変換", () => {
     expect(status.report?.status).toBe("done");
   });
 
-  it("FIX-51: 最後の発言が Runner の指示書 (見本の qt-report を含む) なら done にならない", () => {
+  it("最後の発言が Runner の指示書 (見本の qt-report を含む) なら done にならない", () => {
     const brief =
       '自分:\n\n次の作業をしてください。\n\n# 報告\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"やったことの要約","questions":[],"artifacts":[]}\n```';
     // パネルが作業中なら running
@@ -509,7 +509,7 @@ describe("MU-20 状態の変換", () => {
     expect(waiting.report ?? null).toBeNull();
   });
 
-  it("FIX-51 (取りこぼし): 最後の発言が Runner でパネルの状態が分からなければ running", () => {
+  it("最後の発言が Runner でパネルの状態が分からなければ running", () => {
     const brief = "自分:\n\n次の作業をしてください。";
     // パネルが読めない (null) ときに needs_input にしない
     expect(toMuseStatus({ ...base, messages: [brief], panelStatus: null }).state).toBe("running");
@@ -527,7 +527,7 @@ describe("MU-20 状態の変換", () => {
     );
   });
 
-  it("FIX-51: Muse の発言の qt-report は今までどおり読める", () => {
+  it("Muse の発言の qt-report は今までどおり読める", () => {
     const report =
       '終わりました。\n```qt-report\n{"lease_id":"lse_0123456789abcdef","task_id":"tsk_0123456789abcdef","status":"done","summary":"s","branch":"main","questions":[],"artifacts":[]}\n```';
     const status = toMuseStatus({

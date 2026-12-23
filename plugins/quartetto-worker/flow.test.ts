@@ -1,6 +1,6 @@
 // フロー試験: 実物のエンジンに対して register を読み込み、$ の呼び出しをモックで受ける。
 // 実行は `claude plugin test <生成先>`。
-// 注: tool.list はテスト用 $ から発火できないため、W-01 の道具の絞り込みは単体試験側で担保する。
+// 注: tool.list はテスト用 $ から発火できないため、道具の絞り込みは単体試験側で担保する。
 import { expect, test } from "claude-code/testing";
 
 type On = (name: string, fn: (dollar: unknown, e: never) => unknown) => void;
@@ -14,14 +14,14 @@ function setup(on: On) {
   on("classic.Stop", () => ({}));
 }
 
-test("指示書が無ければ停止を止めない (W-02)", async ($, on) => {
+test("指示書が無ければ停止を止めない", async ($, on) => {
   setup(on as On);
   await $.prompt.submit({ text: "普通の指示", origin: { kind: "composer" } });
   const stopped = await $.classic.Stop({ last_assistant_message: "終わりました" });
   expect(stopped.block).toBeFalsy();
 });
 
-test("指示書を受けたら、報告なしの停止を止める (W-04)", async ($, on) => {
+test("指示書を受けたら、報告なしの停止を止める", async ($, on) => {
   setup(on as On);
   await $.prompt.submit({
     text: "QT-LEASE: lse_0123456789abcdef\nQT-TASK: tsk_0123456789abcdef\n\n実装してください",

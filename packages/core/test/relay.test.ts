@@ -10,7 +10,7 @@ import {
   relayHostOf,
 } from "../src/pure/relay.js";
 
-describe("中継フレーム (RL-01)", () => {
+describe("中継フレーム", () => {
   it("stream ID は32桁の小文字16進", () => {
     const id = generateStreamId();
     expect(id).toMatch(/^[0-9a-f]{32}$/);

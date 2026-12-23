@@ -18,7 +18,7 @@ export function briefConstraintsFor(input: Obj): string[] {
   return [PRE_COMMIT_BRIEF_CONSTRAINT, ...fromInput];
 }
 
-/** 作業ブランチと QT-PR の決め方 (FIX-22, FIX-26)。start と assign で同じにする */
+/** 作業ブランチと QT-PR の決め方。start と assign で同じにする */
 export async function briefBranchFor(
   caps: Caps,
   hubUrl: string,

@@ -1,4 +1,4 @@
-// Tailwind CSS の設定 (CN-09, CN-24)。色は CN-24 の実測値の変数に合わせ、shadcn/ui の既定色は残さない
+// Tailwind CSS の設定。色は styles.css の変数に合わせ、shadcn/ui の既定色は残さない
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: "media",

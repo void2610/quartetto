@@ -37,7 +37,7 @@ const validPayload = {
 };
 
 beforeAll(async () => {
-  // テストでは自前で作った鍵で署名した JWT を使う (CN-02)
+  // テストでは自前で作った鍵で署名した JWT を使う
   const pair = await crypto.subtle.generateKey(
     {
       name: "RSASSA-PKCS1-v1_5",
@@ -53,7 +53,7 @@ beforeAll(async () => {
   jwks = { keys: [{ ...pub, kid: "test-key" }] };
 });
 
-describe("Access JWT の検証 (CN-02)", () => {
+describe("Access JWT の検証", () => {
   it("自前の鍵で署名した正しい JWT は通る", async () => {
     const token = await sign(validPayload);
     const payload = await verifyAccessJwt(token, { teamDomain: TEAM, aud: AUD, jwks });
@@ -88,7 +88,7 @@ describe("Access JWT の検証 (CN-02)", () => {
   });
 });
 
-describe("Console Worker の 403 (CN-02)", () => {
+describe("Console Worker の 403", () => {
   const rpcCalls: unknown[] = [];
   const env: ConsoleEnv = {
     ACCESS_TEAM_DOMAIN: TEAM,
@@ -268,7 +268,7 @@ describe("Console Worker の 403 (CN-02)", () => {
       { archiveProject: { id: "archive" } },
     ]);
   });
-  it("CN-25: /api/wait は Hub の waitForChange の結果を返す", async () => {
+  it("/api/wait は Hub の waitForChange の結果を返す", async () => {
     const token = await sign(validPayload);
     const e = { ...env, ACCESS_JWKS_JSON: JSON.stringify(jwks) };
     const headers = { "Cf-Access-Jwt-Assertion": token };

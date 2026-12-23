@@ -31,13 +31,6 @@ export function newReportCiCache(): ReportCiCache {
 
 const sharedCache = newReportCiCache();
 
-/** テスト用: 覚えた CI の結果を忘れる */
-export function clearReportCiCache(): void {
-  sharedCache.started.clear();
-  sharedCache.decided.clear();
-  sharedCache.targets.clear();
-}
-
 export interface ReportCiDeps {
   /** push の関門と同じ CI の始め方。テストでは代役を渡して開始の回数を数える */
   runVerify?: (sha: string, cwd: string | undefined) => Promise<VerifyResult>;

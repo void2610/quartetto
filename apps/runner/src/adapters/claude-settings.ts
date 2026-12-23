@@ -127,10 +127,10 @@ export const WORKER_LEAN_SETTINGS = {
 };
 
 /**
- * FIX-30 (V-24, R-36): spawn するセッションの permissions.deny を書く小さな python。
+ * spawn するセッションの permissions.deny を書く小さな python。
  * bypassPermissions でも deny は効く。マージ・強制 push・QT-BRANCH 以外への push のうち、
  * settings で表せるものを書く (base への push の拒否)。QT-BRANCH 以外への push 全般は
- * quartetto-worker の W-05 が tool.call で止める (R-36)。
+ * quartetto-worker が tool.call で止める。
  */
 const SETTINGS_PY = [
   "import json, sys",

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
-// qt-muse のコマンド (MU-03)。出力は標準出力に JSON 1行。
-// MU-05: 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
+// qt-muse のコマンド。出力は標準出力に JSON 1行。
+// 終了コードは 0=成功、1=操作の失敗、2=引数の誤り、3=要素が見つからない (driver_error)。
 import { pathToFileURL } from "node:url";
 import { MuseNotSent } from "@quartetto/core/pure/muse-run";
 import type { QtReportOwner } from "@quartetto/core/pure/report";
@@ -156,7 +156,7 @@ function taskUrl(options: Record<string, string>): string {
   return url;
 }
 
-/** list の件数。既定は 20 (FIX-21) */
+/** list の件数。既定は 20 */
 function listLimit(options: Record<string, string>): number {
   const raw = options.limit;
   if (raw === undefined) return 20;
@@ -167,7 +167,7 @@ function listLimit(options: Record<string, string>): number {
   return n;
 }
 
-/** history の --last。未指定なら全件 (FIX-24) */
+/** history の --last。未指定なら全件 */
 function lastCount(options: Record<string, string>): number | undefined {
   const raw = options.last;
   if (raw === undefined) return undefined;

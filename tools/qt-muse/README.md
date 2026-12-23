@@ -35,7 +35,7 @@ qt-muse files ls|cat|put|rm --path <path> [--from <file>] [--out <file>]  # ホ�
 「削除」が選ばれて削除の確認が出る (2026-12-03 実測)。削除の確認が出たら押さずに止まる。
 一覧に無いスレッド (アーカイブ済み) とメインのスレッドは `archived: false` を返す。
 
-`panel` (MU-20) の `status` は開いたスレッドのアバターの下の表示 (作業が無ければ「リンク済み」)。
+`panel` の `status` は開いたスレッドのアバターの下の表示 (作業が無ければ「リンク済み」)。
 `items` は全サイドチャットの活動の一覧で、どのスレッドの項目かは画面に出ない。完了していない
 項目 (`done: false`) は押して開いた詳細 (経過の手順と実行中のもの) を `active` に入れるので、
 題名や作業フォルダから目的の作業を見分ける。`status` も同じ表示を `panel_status` に入れ、
@@ -73,7 +73,7 @@ Runner に `QT_MUSE_CONTROL_HOST` を指定する。値は `control_host` と同
   `QT_MUSE_HEADFUL=1 qt-muse status --task https://muse.ai/` を実行し、開いた
   ウィンドウでログインする。以後の通常実行は headless でウィンドウは開かない。
   プロファイルは `~/.local/share/qt-muse/profile` に保持され、リポジトリには
-  入れない (MU-01)。Playwright が `--use-mock-keychain` で起動するため、ログイン済みの
+  入れない。Playwright が `--use-mock-keychain` で起動するため、ログイン済みの
   プロファイルを別の Mac から写せば、ログインし直さずに使える。
 - 別の Linux 環境 (WSL など) を操作ホストとして使う場合は、Mac で `qt-muse export-login --dir <dir>` を実行し、`<dir>` を写して
   Linux で `qt-muse import-login --dir <dir>` を実行する。Cookie は OS ごとの鍵で暗号化され
@@ -82,7 +82,7 @@ Runner に `QT_MUSE_CONTROL_HOST` を指定する。値は `control_host` と同
   取り込んだら消す。
 - NixOS には Playwright が探す `/opt/google/chrome/chrome` が無いので、`QT_MUSE_CHROME` に
   ブラウザの実行ファイルの場所を渡す。
-- 画面の要素の指定は `src/selectors.ts` に集約してある (MU-06)。Muse の画面が
+- 画面の要素の指定は `src/selectors.ts` に集約してある。Muse の画面が
   変わったら、まずここを実物に合わせて直す。失敗時はスクリーンショットと HTML が
   `~/.local/share/qt-muse/diagnostics` に保存され、両方のパスが出力に入る。
   保存に失敗したときはパスを出さず、失敗したことをエラーの文に書く。

@@ -1,6 +1,6 @@
 import { CONNECTION_ROLES } from "./connection.js";
 import { satisfiesAll } from "./labels.js";
-// エージェントと台 (docs/design/agents-hosts.md)。外部依存なし (MR-02)
+// エージェントと台 (docs/design/agents-hosts.md)。外部依存なし
 import { instructionTiming } from "./worker-instruction.js";
 
 import { AGENT_CATALOG, API_AUTH_ENVS, type AgentKind, type ConfigKey } from "./agent-catalog.js";

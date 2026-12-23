@@ -67,7 +67,7 @@ afterAll(async () => {
   await mf.dispose();
 });
 
-describe("プロジェクトの目印と表示名 (FIX-58)", () => {
+describe("プロジェクトの目印と表示名", () => {
   afterAll(async () => {
     // ほかのテストの projects の数え方へ漏らさない
     await env.DB.prepare("DELETE FROM projects WHERE id = 'fix58-proj'").run();
@@ -114,7 +114,7 @@ describe("プロジェクトの目印と表示名 (FIX-58)", () => {
   });
 });
 
-describe("Console RPC の読み書き (CN-05, CN-06)", () => {
+describe("Console RPC の読み書き", () => {
   it("snapshot だけで稼働状況とタスクが分かる", async () => {
     const svc = createConsoleService(env.DB);
     const task = await post("/v1/tasks", {
@@ -232,7 +232,7 @@ describe("リソース更新の通知", () => {
   });
 });
 
-describe("FIX-42: projects / agents / pools / task(id) / agent(id) (CN-23)", () => {
+describe("projects / agents / pools / task(id) / agent(id)", () => {
   const put = (path: string, body: unknown) =>
     req(path, { method: "PUT", body: JSON.stringify(body) });
   it("projects は active だけ、agents はつながりつき、pools は使用数つきで返る", async () => {
@@ -457,7 +457,7 @@ describe("Console の更新待ち", () => {
   });
 });
 
-describe("snapshot のタスク (FIX-61)", () => {
+describe("snapshot のタスク", () => {
   it("active な lease のタスクは完了していても snapshot に入り、lease の無い完了タスクは入らない", async () => {
     const ts = "2026-11-29T00:00:00.000Z";
     await env.DB.prepare(
@@ -610,7 +610,7 @@ describe("タスクを消す (cancelTask)", () => {
   });
 });
 
-describe("プロジェクトの並び替え (FIX-66)", () => {
+describe("プロジェクトの並び替え", () => {
   const ids = ["fix66-a", "fix66-b", "fix66-c"];
   afterAll(async () => {
     await env.DB.prepare("DELETE FROM projects WHERE id LIKE 'fix66-%'").run();

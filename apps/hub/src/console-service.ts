@@ -1,4 +1,4 @@
-// Console の RPC の本体 (15節, CN-03, CN-05, CN-06)。
+// Console の RPC の本体。
 // ConsoleApi (WorkerEntrypoint) はこれへの薄いラッパーで、テストはこの関数群を直接使う。
 import type {
   ConsoleApiShape,
@@ -97,7 +97,7 @@ export function createConsoleService(
     return results.map(eventOut);
   };
 
-  // CN-25: Console の長い待ち受け。最大25秒で空 (false) を返す
+  // Console の長い待ち受け。最大25秒で空 (false) を返す
   const waitForChange = async (timeoutMs: number): Promise<boolean> => {
     if (!waitInbox) return false;
     const clamped = Math.max(0, Math.min(Math.floor(timeoutMs) || 0, 25_000));
@@ -116,7 +116,7 @@ export function createConsoleService(
     return { ok: true };
   };
 
-  // FIX-60: 12個の問い合わせを1つずつ順に待つと本番で数秒かかる。全て並べて引く
+  // 12個の問い合わせを1つずつ順に待つと本番で数秒かかる。全て並べて引く
   const snapshot = async (): Promise<ConsoleSnapshot> => {
     const [
       summaryR,

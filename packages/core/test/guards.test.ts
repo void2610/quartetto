@@ -21,7 +21,7 @@ function bash(command: string) {
   return { tool: "Bash", input: { command } };
 }
 
-describe("人間の許可を要らない (R-34)", () => {
+describe("人間の許可を要らない", () => {
   it("リポジトリ内への書き込み、書き込み系の Bash、gh、ssh は止めない", () => {
     for (const call of [
       { tool: "Write", input: { file_path: "/repo/src/a.ts" } },
@@ -38,7 +38,7 @@ describe("人間の許可を要らない (R-34)", () => {
   });
 });
 
-describe("G-06 (FIX-26)", () => {
+describe("G-06", () => {
   const pr = (repo: string) => ({
     tool: "mcp__github__create_pull_request",
     input: { owner: "sample-team", repo },
@@ -290,7 +290,7 @@ describe("G-09 / G-11", () => {
     expect(pushDeployDirs("cd /r && git -C sub push")).toEqual(["/r/sub"]);
     expect(pushDeployDirs("git push")).toEqual([]);
   });
-  it("DP-02 の rollback は verify なしで許可", async () => {
+  it("rollback は verify なしで許可", async () => {
     expect((await checkG11(bash("wrangler rollback"), ctx({ dp02: true })))?.action).toBe("allow");
   });
 });

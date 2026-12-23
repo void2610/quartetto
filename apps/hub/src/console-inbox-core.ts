@@ -15,7 +15,7 @@ export interface WaitSocket {
   close(code?: number, reason?: string): void;
 }
 
-/** 伝言が届いたことを、待っているすべての WebSocket へ知らせる。知らせた数を返す */
+/** 画面に出すものが変わったことを、待っているすべての WebSocket へ知らせる。知らせた数を返す */
 export function notifySockets(sockets: readonly NotifySocket[]): number {
   let sent = 0;
   for (const ws of sockets) {

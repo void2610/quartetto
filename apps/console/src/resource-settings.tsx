@@ -333,10 +333,6 @@ export function useSettingsControls<T extends SettingsItem>(
 
 const agentSettingsUrl = (id: string) => `/api/agents/${encodeURIComponent(id)}/settings`;
 
-export function PrimaryBadge() {
-  return <span className="chip chip-blue">プライマリ</span>;
-}
-
 export function useAgentSettings(agents: ConsoleAgentItem[]) {
   const saved = agents.find((a) => a.is_primary)?.id;
   const [selected, setSelected] = React.useState<string | null>(null);

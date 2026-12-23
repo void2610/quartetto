@@ -97,7 +97,7 @@ const artifactBriefOut = (r: ArtifactBriefRow): ConsoleArtifactBrief => ({
 
 export function taskQueries(db: D1Database) {
   const tasks = async (): Promise<ConsoleTaskItem[]> => {
-    // FIX-61 (16): active な lease のタスクは状態にかかわらず入れる。
+    // active な lease のタスクは状態にかかわらず入れる。
     // 完了したタスクが lease の行で題名ではなく id で出てしまうのを防ぐ
     const [{ results }, starts] = await Promise.all([
       db
@@ -408,7 +408,7 @@ export function taskQueries(db: D1Database) {
       >();
     if (!record) throw notFound("task");
     const { start_status, start_lease, start_kind, wait_reason, ...row } = record;
-    // FIX-60: 本体が引けたら、残りは並べて引く
+    // 本体が引けたら、残りは並べて引く
     const [instructions, taskLeases, { results: artifactRows }, { results: eventRows }] =
       await Promise.all([
         instructionsFor(db, { task_id: id }),

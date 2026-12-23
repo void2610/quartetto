@@ -1,15 +1,15 @@
-// 指示書の生成と解析 (9.1)。外部依存なし (MR-02)。
+// 指示書の生成と解析。外部依存なし。
 
 export interface BriefInput {
   lease_id: string;
   task_id: string;
   /** 依頼で指定した作業ブランチ名 (9.1 の QT-BRANCH) */
   branch: string;
-  /** PR の扱い (9.1 の QT-PR)。PJ-05: branch_policy が pr なら open、direct なら none */
+  /** PR の扱い (QT-PR)。branch_policy が pr なら open、direct なら none */
   pr?: "open" | "none";
   goal: string;
   acceptance: string[];
-  /** 追加の制約。既定の制約 (9.1) の後ろに足される */
+  /** 追加の制約。既定の制約の後ろに足される */
   constraints?: string[];
   /** 指示書の末尾に足す任意の追記 */
   extra?: string;
@@ -76,7 +76,7 @@ export interface BriefHeaders {
   lease_id: string | null;
   task_id: string | null;
   branch: string | null;
-  /** QT-PR (FIX-26)。行が無い古い指示書では null */
+  /** QT-PR。行が無い古い指示書では null */
   pr: "open" | "none" | null;
 }
 

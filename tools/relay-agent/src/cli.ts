@@ -3,15 +3,15 @@ import { realpathSync } from "node:fs";
 import { type Socket, connect as netConnect } from "node:net";
 import { pathToFileURL } from "node:url";
 // Hub の RelayHub へ WebSocket で外向きに接続し続け、sshd (127.0.0.1:22) へつなぐ。
-// 接続先は 127.0.0.1:22 だけ (KEY-03)。それ以外の宛先には接続しない。
-// 共通設定か sops-nix が置く QT_RELAY_TOKEN_FILE を使う (FIX-15)。
+// 接続先は 127.0.0.1:22 だけ。それ以外の宛先には接続しない。
+// 共通設定か sops-nix が置く QT_RELAY_TOKEN_FILE を使う。
 import { type TokenReader, connection, readText, requireHost } from "@quartetto/connection";
 import { signalReady } from "@quartetto/connection/service";
 import WebSocket from "ws";
 import { RelayAgent, type TcpSocketLike, nextBackoffMs } from "./agent.js";
 import { defaultProbeDeps, hostReporter, sendHostReport } from "./host-report.js";
 
-export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping (RL-01)
+export const PING_INTERVAL_MS = 20_000; // 20秒ごとに ping
 
 /** Hub の URL (http/https) からエージェントの WebSocket URL を作る */
 export function hubToWsUrl(hubUrl: string, host: string): string {
@@ -27,7 +27,7 @@ export interface AgentConfig {
   hubUrl: string;
   host: string;
   token: string;
-  /** sshd のポート。宛先は常に 127.0.0.1 (KEY-03)。既定は22、検証用にだけ変える */
+  /** sshd のポート。宛先は常に 127.0.0.1。既定は22、検証用にだけ変える */
   sshPort: number;
 }
 
@@ -76,7 +76,7 @@ export async function waitForToken(deps: TokenWaitDeps, path: string): Promise<s
   }
 }
 
-/** 起動用の設定解決。トークンのファイルが無ければ waitForToken で待つ (FIX-28) */
+/** 起動用の設定解決。トークンのファイルが無ければ waitForToken で待つ */
 export async function resolveAgentConfigAsync(
   env: NodeJS.ProcessEnv,
   deps: {
@@ -104,7 +104,7 @@ export async function resolveAgentConfigAsync(
   return { ...config, token: value };
 }
 
-/** sshd への接続。宛先は 127.0.0.1 に固定 (RL-02, KEY-03)。ポートだけ検証用に変えられる */
+/** sshd への接続。宛先は 127.0.0.1 に固定。ポートだけ検証用に変えられる */
 function connectSshd(port: number): TcpSocketLike {
   const socket: Socket = netConnect({ host: "127.0.0.1", port });
   socket.setNoDelay(true);
@@ -201,7 +201,7 @@ export async function run(env: NodeJS.ProcessEnv = process.env): Promise<void> {
       attempt = 0;
       if (firstOpen) {
         firstOpen = false;
-        // FIX-28: 起動から接続までの時間をログに出す
+        // 起動から接続までの時間をログに出す
         console.error(
           `relay-agent: 起動から ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒で接続しました`,
         );

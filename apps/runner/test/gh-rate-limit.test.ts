@@ -51,7 +51,7 @@ describe("reader は上限を rate_limited で返す", () => {
   });
 });
 
-describe("報告の確かめ (EX-05)", () => {
+describe("報告の確かめ", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",
@@ -106,14 +106,15 @@ describe("報告の確かめ (EX-05)", () => {
     expect(state.ghRateLimitUntil).toBeNull();
   });
 
-  it("本当に無いコミットは今までどおり EX-05 の needs_input", async () => {
+  it("本当に無いコミットは今までどおり needs_input", async () => {
     const run = (async (argv: string[]) =>
       argv[2]?.startsWith("repos/sample-team/demo/commits?")
         ? result(0, JSON.stringify([{ sha: "ffff0000" }]))
         : result(0, JSON.stringify({ parents: [] }))) as unknown as ProcessRun;
     const status = await verifyFinished(run, ctx, report);
     expect(status.state).toBe("needs_input");
-    if (status.state === "needs_input") expect(status.questions.join(" ")).toContain("EX-05");
+    if (status.state === "needs_input")
+      expect(status.questions.join(" ")).toContain("見つかりません");
   });
 
   it("上限でない 403 (権限) は確認できませんでした、のまま needs_input", async () => {

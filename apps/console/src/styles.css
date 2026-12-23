@@ -135,7 +135,7 @@
     --muse-bg: #182540;
     --agy-bg: #2a2d36;
     --card: #1e1f21;
-    /* FIX-61 (3): ダークのスケルトンは地 #2A2B2E。明滅の明るい側はアニメ側で #34363A */
+    /* ダークのスケルトンは地 #2A2B2E。明滅の明るい側はアニメ側で #34363A */
     --shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
     --glass: rgba(30, 31, 33, 0.92);
     --knob: #111112;
@@ -304,7 +304,7 @@ body,
   background: var(--blue-bg);
   color: var(--accent-text);
 }
-/* FIX-58: プロジェクトの目印 (絵文字 16px を幅 20px の枠の中央、無ければ色の四角) */
+/* プロジェクトの目印 (絵文字 16px を幅 20px の枠の中央、無ければ色の四角) */
 .proj-mark {
   flex: none;
   width: 20px;
@@ -316,7 +316,7 @@ body,
   font-size: var(--fs-16);
   line-height: var(--lh-20);
 }
-/* FIX-58: 名前と目印を変える画面 (デスクトップは中央、スマホは下から) */
+/* 名前と目印を変える画面 (デスクトップは中央、スマホは下から) */
 .editor-scrim {
   position: fixed;
   inset: 0;
@@ -616,7 +616,7 @@ body,
   font-size: var(--fs-15);
   font-weight: var(--fw-semibold);
 }
-/* FIX-66: 並びの保存に失敗したときの知らせ */
+/* 並びの保存に失敗したときの知らせ */
 .proj-swatch {
   width: 10px;
   height: 10px;
@@ -624,7 +624,7 @@ body,
   margin: 0 4px;
   flex: none;
 }
-/* タスクの要約は 2 行で省略する (CN-21, FIX-50) */
+/* タスクの要約は 2 行で省略する */
 .task-note-sent {
   display: block;
   margin: var(--space-6) 0 0;
@@ -839,7 +839,7 @@ a.rd-row-name:hover {
 
 /* 検索のパレット */
 
-/* CN-28: 動き。短い var(--dur-120) / ふつう 200ms / 長い 280ms、入りは ease-out 系、出は ease-in 系で7割 */
+/* 動き。短い var(--dur-120) / ふつう 200ms / 長い 280ms、入りは ease-out 系、出は ease-in 系で7割 */
 :root {
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);

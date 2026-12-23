@@ -1,4 +1,4 @@
-// FIX-32: ローカルの Runner は QT_HUB_TOKEN_FILE のトークンを Authorization に付ける
+// ローカルの Runner は QT_HUB_TOKEN_FILE のトークンを Authorization に付ける
 import { describe, expect, it } from "vitest";
 import type { ProcessRun } from "../src/caps.js";
 import { parseHubTokenText, resolveHubTokenFile } from "../src/hub-token.js";

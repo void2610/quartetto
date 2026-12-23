@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// qt-gui-run: Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)。
+// qt-gui-run: Mac の GUI セッションでコマンドを1回だけ動かす。
 // 使い方:
 //   qt-gui-run [--label <label>] [--workdir <dir>] [--stdout <path>]
 //              [--stderr <path>] [--env KEY=VALUE ...] [--timeout <秒>]

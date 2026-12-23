@@ -6,9 +6,9 @@ import type { Env } from "../env.js";
 import { agentPoolSql } from "../pool-sql.js";
 import { NEEDS_ATTENTION_STATES } from "./records.js";
 
-/** GET /v1/summary の本体。Console の RPC (CN-05) からも同じ形を返す */
+/** GET /v1/summary の本体。Console の RPC からも同じ形を返す */
 export async function buildSummary(db: D1Database): Promise<SummaryResponse> {
-  // FIX-60: 6つの問い合わせは互いに独立なので並べて引く
+  // 6つの問い合わせは互いに独立なので並べて引く
   const [taskCounts, leaseRows, poolRows, prs] = await Promise.all([
     db.prepare("SELECT status, n FROM task_status_counts").all<{ status: string; n: number }>(),
     db
@@ -74,7 +74,7 @@ export function systemRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
 
   app.get("/summary", async (c) => {
-    // 形は 6.8 の定義どおり。型は @quartetto/core で Hub と Console が共有する (FIX-06)
+    // 型は @quartetto/core で Hub と Console が共有する
     return c.json(await buildSummary(c.env.DB));
   });
 

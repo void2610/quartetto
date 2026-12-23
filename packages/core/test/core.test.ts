@@ -12,7 +12,7 @@ import {
   workerLabels,
 } from "../src/index.js";
 
-describe("指示書 (9.1, FIX-11, FIX-22)", () => {
+describe("指示書", () => {
   it("報告の形式を指示書自体に埋め込み、QT-BRANCH を入れる", () => {
     const brief = buildBrief({
       lease_id: "lse_0123456789abcdef",
@@ -36,7 +36,7 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
     expect(brief).not.toContain("qt/<task_id>-<slug>");
   });
 
-  it("FIX-26: QT-PR の見出し (既定は open、direct は none) と parse の往復", () => {
+  it("QT-PR の見出し (既定は open、direct は none) と parse の往復", () => {
     const base = {
       lease_id: "lse_0123456789abcdef",
       task_id: "tsk_0123456789abcdef",
@@ -100,7 +100,7 @@ describe("指示書 (9.1, FIX-11, FIX-22)", () => {
   });
 });
 
-describe("branch_policy (PJ-04, FIX-26)", () => {
+describe("branch_policy", () => {
   it("branchPolicyOf は正しい形だけを読む", () => {
     expect(branchPolicyOf({ branch_policy: { mode: "direct", base: "main" } })).toEqual({
       mode: "direct",
@@ -171,7 +171,7 @@ describe("branch_policy (PJ-04, FIX-26)", () => {
   });
 });
 
-describe("ids (6.2)", () => {
+describe("ids", () => {
   it("prefix + 16進16桁の ID を生成する", () => {
     for (const kind of ["task", "lease", "artifact"] as const) {
       const id = generateId(kind);
@@ -180,7 +180,7 @@ describe("ids (6.2)", () => {
   });
 });
 
-describe("labels (6.7 M-01)", () => {
+describe("labels", () => {
   it("完全一致と接頭辞で満たす", () => {
     expect(satisfies("unity:6000.0", "unity")).toBe(true);
     expect(satisfies("unity", "unity")).toBe(true);

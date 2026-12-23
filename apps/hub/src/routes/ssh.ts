@@ -1,4 +1,4 @@
-// SSH 証明書の発行 (6.8, 6.13, H-08)。CA の秘密鍵は Workers のシークレット (12.1)。
+// SSH 証明書の発行。CA の秘密鍵は Workers のシークレット。
 import { Hono } from "hono";
 import { z } from "zod";
 import { addEvent, parseJson } from "../db/helpers.js";
@@ -11,8 +11,8 @@ const certRequestSchema = z.object({
   host: z.string().min(1),
 });
 
-const CERT_TTL_SECONDS = 3600; // 有効期限1時間 (6.8)
-const RATE_LIMIT_PER_MINUTE = 5; // 発行は1分に5回まで (H-08)
+const CERT_TTL_SECONDS = 3600; // 有効期限1時間
+const RATE_LIMIT_PER_MINUTE = 5; // 発行は1分に5回まで
 
 export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
@@ -27,7 +27,7 @@ export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
       throw new ApiError("forbidden", `この鍵では host ${body.host} の証明書を出せません`);
     }
 
-    // 台の行の ssh_user を principal にする (6.8)。使わないにした台も引く (止めるのは配り先から外すためで、そのホストへ設定を当てる道は残す)
+    // 台の行の ssh_user を principal にする。使わないにした台も引く (止めるのは配り先から外すためで、そのホストへ設定を当てる道は残す)
     const host = await c.env.DB.prepare("SELECT config FROM hosts WHERE id = ?")
       .bind(body.host)
       .first<{ config: string }>();
@@ -61,7 +61,7 @@ export function sshRoutes(): Hono<{ Bindings: Env; Variables: HubVariables }> {
     const validAfter = nowSec - 300;
     const validBefore = nowSec + CERT_TTL_SECONDS;
     const fingerprint = await sshFingerprint(userKey.blob);
-    // Key ID には発行時刻を含める (FIX-14)。lease やセッションは Hub 側のこの要求には
+    // Key ID には発行時刻を含める。lease やセッションは Hub 側のこの要求には
     // 含まれないため、時刻と乱数で発行を一意にする
     const keyIdSuffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) =>
       b.toString(16).padStart(2, "0"),

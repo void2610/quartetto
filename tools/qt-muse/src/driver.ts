@@ -1,4 +1,4 @@
-// Muse の Web 画面を Playwright で操作するドライバ (MU-01, MU-02, MU-06)。
+// Muse の Web 画面を Playwright で操作するドライバ。
 // プロファイルはリポジトリに入れない。初回だけ人間が手動でログインする。
 // 実画面の形 (2026-11-28 確認): 送信は Enter。タスクは /thread/<uuid> の URL を持つ。
 // 入力欄は textarea[aria-label="メッセージ"]、発言は .hatch-chat-groupable-bubble。
@@ -120,7 +120,7 @@ export const PROFILE_DIR =
 export const DIAGNOSTICS_DIR =
   process.env.QT_MUSE_DIAGNOSTICS ?? join(homedir(), ".local", "share", "qt-muse", "diagnostics");
 
-/** FIX-31: 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
+/** 既定は headless (ウィンドウを開かずフォーカスも奪わない)。
  *  QT_MUSE_HEADFUL=1 のときだけ画面ありで起動する (初回ログインなど人間が操作するとき) */
 export const REPLY_LANDED_TIMEOUT_MS = 30_000;
 
@@ -222,7 +222,7 @@ export function copiesProfileEntry(relPath: string): boolean {
   return !LOGIN_COPY_SKIP.test(relPath);
 }
 
-/** 会話一覧の1件 (FIX-21 の list が返す形) */
+/** 会話一覧の1件 (list が返す形) */
 export interface MuseTaskSummary {
   task_url: string;
   title: string;
@@ -235,7 +235,7 @@ export type DiagnosticsResult =
   | { path: string; failure?: undefined }
   | { path?: undefined; failure: string };
 
-/** MU-05: 終了コード 3 (画面の要素が見つからない) に対応する失敗 */
+/** 終了コード 3 (画面の要素が見つからない) に対応する失敗 */
 export class DriverError extends Error {
   readonly diagnostics?: string;
   constructor(message: string, diagnostics?: string | DiagnosticsResult) {
@@ -279,7 +279,7 @@ async function saveDiagnostics(page: Page, label: string): Promise<DiagnosticsRe
 }
 
 /** 名前の候補からボタンを探す */
-/** MU-20: 右のパネルの文字と活動の項目。パネルが無ければ null */
+/** 右のパネルの文字と活動の項目。パネルが無ければ null */
 async function readPanelRaw(
   page: Page,
 ): Promise<{ lines: string[]; items: RawPanelItem[] } | null> {
@@ -404,7 +404,7 @@ async function readPanelItemDetails(
   return active;
 }
 
-/** MU-20: 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
+/** 完了していない項目を押して詳細 (手順・実行中のもの) を読む */
 async function readActiveItems(
   page: Page,
   parsed: { index: number; item: PanelItem | null }[],
@@ -490,7 +490,7 @@ export async function findComposerStop(page: Pick<Page, "locator">): Promise<Loc
 export type ChatRole = "human" | "muse" | "tool";
 
 /**
- * 会話の発言1件 (MU-03 の history の形)。役割は 人間 / Muse / ツール に対応する。
+ * 会話の発言1件 (history の形)。役割は 人間 / Muse / ツール に対応する。
  * 画像の発言は text が空で image を持つ。読み取りの間は image に画像の ID が入り、
  * 保存の後に保存先のパスへ置き換わる
  */
@@ -834,7 +834,7 @@ export class MuseDriver {
   private context: BrowserContext | null = null;
 
   async open(timeout?: number): Promise<Page> {
-    // MU-01: launchPersistentContext でプロファイルを保持。FIX-31: 既定は headless
+    // launchPersistentContext でプロファイルを保持。既定は headless
     this.context = await chromium.launchPersistentContext(PROFILE_DIR, {
       ...resolveBrowser(),
       headless: resolveHeadless(),
@@ -1082,7 +1082,7 @@ export class MuseDriver {
         expected.origin === MUSE_BASE_URL &&
         threadIdFromUrl(expected.pathname) !== null &&
         threadIdFromUrl(current.pathname) === threadIdFromUrl(expected.pathname);
-      // WK-10 改: パネルの状態 (アバターの下 = このスレッド) と、このスレッドのものと
+      // パネルの状態 (アバターの下 = このスレッド) と、このスレッドのものと
       // 確定できた項目の経過だけを status で返す。活動の項目は全スレッド分が混ざるため、
       // 確定できない項目を押して他のスレッドのコマンドを返す事故 (2026-11-30) を防ぐ
       let panelRaw = await readPanelRaw(page).catch(() => null);
@@ -1532,15 +1532,15 @@ export class MuseDriver {
   }
 
   /**
-   * 会話の全履歴を読む (MU-03 の {messages: [{role, text}]} の形。status の
-   * last_messages は最後の3件だけ)。役割はバブルから判定する (FIX-24):
+   * 会話の全履歴を読む ({messages: [{role, text}]} の形。status の
+   * last_messages は最後の3件だけ)。役割はバブルから判定する:
    * 人間は class の bg-chat-user-bubble、Muse は本文 (.prose) を持つバブル、
    * それ以外 (ツールの完了カード等) はツール。カードのバブルも背景色の変数を
    * 含むため、class の目印だけでは Muse と分けられない (差し戻し対応で実測)。
    * スレッド画面は仮想化されており、開いた時点では最近の分しか描かれない。
    * 会話の列へフォーカスしてホイールで遡りながら、発言ごとに中身を控え (HistoryAccumulator)、
    * スレッドの先頭に着いたら (reachedThreadStart) やめる。
-   * last を渡すと末尾からその件数だけ返す (FIX-24)。
+   * last を渡すと末尾からその件数だけ返す。
    * dir を渡すと、画像の発言も並びに入れ、元の大きさの画像を dir へ保存してそのパスを image に入れる。
    */
   async history(
@@ -1633,7 +1633,7 @@ export class MuseDriver {
   }
 
   /**
-   * 会話の一覧を画面の表示順 (新しい順) に返す (FIX-21、FIX-24 で高速化)。
+   * 会話の一覧を画面の表示順 (新しい順) に返す。
    * 行はリンクではなく role=button の行で、URL は行の属性にもページの HTML にも
    * 現れない (thread の ID 自体が HTML に無いことを実測で確認)。
    * スレッド画面でも一覧の行は表示されたままなので、行から行へ直接遷移して URL を読む。
@@ -1641,7 +1641,7 @@ export class MuseDriver {
    * 行には相対時刻 (例: 8h) しか無く ISO の更新時刻は画面に無いため、updated_at は
    * 行内に time 要素の datetime があればそれ、無ければ null。
    */
-  /** MU-20: パネル全体の読み取り (明示的に panel を見るとき用)。items / active は全スレッド分の
+  /** パネル全体の読み取り (明示的に panel を見るとき用)。items / active は全スレッド分の
    *  一覧で、開いているスレッドのものではない。status の判定には使わない (status は照合できた項目だけを使う) */
   async panel(taskUrl: string, limit: number, activeLimit = 3): Promise<PanelSnapshot> {
     const page = await this.open();

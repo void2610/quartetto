@@ -1,5 +1,5 @@
-// Hub への HTTP (7.4, CM-02, FIX-13)。トークンは mod に持たず、プロキシの注入を受ける。
-// $.http.fetch には注入されないため (V-02 確定)、curl を子プロセスで呼んで運ぶ。
+// Hub への HTTP。トークンは mod に持たず、プロキシの注入を受ける。
+// $.http.fetch には注入されないため、curl を子プロセスで呼んで運ぶ。
 import type { HubFetch, HubResponse } from "./caps.js";
 
 export class HubRequestError extends Error {
@@ -17,12 +17,12 @@ export class HubRequestError extends Error {
 export interface HubRequestOptions {
   refreshConfig?: boolean;
   body?: unknown;
-  /** POST の冪等キー (TL-02)。tool_use の ID から作る */
+  /** POST の冪等キー。tool_use の ID から作る */
   idempotencyKey?: string;
   query?: Record<string, string | undefined>;
-  /** CN-12 / CM-02: curl の --max-time (秒) */
+  /** curl の --max-time (秒) */
   maxTimeSeconds?: number;
-  /** CM-02: $.process.run の制限時間 (ms) */
+  /** $.process.run の制限時間 (ms) */
   timeoutMs?: number;
 }
 
@@ -95,7 +95,7 @@ export function clearHubConfigCache(): void {
   configWriteGeneration += 1;
 }
 
-/** Hub に届かない・応答がエラーのときは HubRequestError を投げる (TL-01) */
+/** Hub に届かない・応答がエラーのときは HubRequestError を投げる */
 export async function hubRequest(
   fetch: HubFetch,
   baseUrl: string,

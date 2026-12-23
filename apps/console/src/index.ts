@@ -1,6 +1,6 @@
 import type { ConsoleApiShape } from "@quartetto/core/pure/console";
-// Console の Worker (CN-01)。quartetto-console として Hub とは別に置く。
-// 入口で Access の JWT を検証し (CN-02)、Hub へはサービスバインディングの RPC だけを使う (CN-03)。
+// Console の Worker。quartetto-console として Hub とは別に置く。
+// 入口で Access の JWT を検証し、Hub へはサービスバインディングの RPC だけを使う。
 // Console は HUB_TOKEN を持たない。
 import type { ProjectCreateInput, ProjectSettingsInput } from "@quartetto/core/pure/project-setup";
 import type { RunnerChange, WorkspaceChange } from "@quartetto/core/pure/runner-setup";
@@ -42,7 +42,7 @@ export async function handleConsoleRequest(
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("not found", { status: 404 });
   }
-  // CN-02: API は Access の JWT が合わなければ 403
+  // API は Access の JWT が合わなければ 403
   const verify = deps.verify ?? verifyAccessJwt;
   const config: AccessConfig = {
     teamDomain: env.ACCESS_TEAM_DOMAIN ?? "",
@@ -168,7 +168,7 @@ export async function handleConsoleRequest(
         });
       return Response.json(await env.HUB.archiveProject(body as { id: string; archived: boolean }));
     }
-    // CN-25: 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
+    // 変化の長い待ち受け (最大25秒で空を返す)。30秒ごとの読み直しの代わり
     if (request.method === "GET" && url.pathname === "/api/wait") {
       const changed = await env.HUB.waitForChange(25_000);
       return Response.json({ changed });

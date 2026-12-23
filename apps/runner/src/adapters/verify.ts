@@ -1,15 +1,15 @@
-// EX-05: 契約はエージェントの外でも検証する。qt-report を core のスキーマで検証し、
+// 契約はエージェントの外でも検証する。qt-report を core のスキーマで検証し、
 // PR が GitHub に存在すること、報告のブランチが指示書の QT-BRANCH と一致し、
-// PR の head がそのブランチであることを確かめる (FIX-22)。
+// PR の head がそのブランチであることを確かめる。
 // 報告のブランチが `<QT-BRANCH>-` で始まる別名も受け入れる。前の段のコミットが
 // main に入って元の作業ブランチへ早送りで押せないとき、Worker は main の上に
 // 作り直して別名へ押すのが正しい振る舞いのため。受け入れたら exec-tools が
 // lease の brief_branch をその名前に更新する。
-// FIX-26: QT-PR: none では PR の照合をやめ、報告のコミットが QT-BRANCH に実在することを確かめる。
+// QT-PR: none では PR の照合をやめ、報告のコミットが QT-BRANCH に実在することを確かめる。
 // 報告のコミットの URL がプロジェクトとは別のリポジトリを指すときは、そのリポジトリの
 // 既定のブランチから辿れるかで確かめる (別のリポジトリの main へ直接 push した報告を通すため)。
-// FIX-36: repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
-// FIX-32 (4): GitHub の MCP が無いローカルの Runner では gh で確かめる (github.ts)。
+// repo が無いプロジェクトでは GitHub を見ず、コミットが作業フォルダに実在することを確かめる。
+// GitHub の MCP が無いローカルの Runner では gh で確かめる (github.ts)。
 import { normalizeArtifactKind } from "@quartetto/core/pure/deliverable";
 import { extractQtReportRaw, parseQtReport, validateQtReport } from "@quartetto/core/pure/report";
 import {
@@ -59,7 +59,7 @@ export function diversionCommitOf(ref: string): { repo: string; commit: string }
   return m?.[1] && m[2] ? { repo: m[1], commit: m[2] } : null;
 }
 
-/** base の先端から第一親をたどり、sha が base に実在するか確かめる (EX-05, FIX-26)。
+/** base の先端から第一親をたどり、sha が base に実在するか確かめる。
  *  API の上限で読めないときは「無い」と決めず RateLimited を返す */
 export async function commitExistsOnBase(
   github: GithubReader,
@@ -124,7 +124,7 @@ export function parsePrRef(pr: string): PrRef | null {
   return { owner: match[1] as string, repo: match[2] as string, number: Number(match[3]) };
 }
 
-/** 報告が無いことを示す文面。起床ループはこの文面を見て報告のやり直しを求める (FIX-11) */
+/** 報告が無いことを示す文面 */
 export const NO_REPORT_MESSAGE =
   "最後の応答に有効な qt-report がありません。形式を確かめて報告し直してください";
 
@@ -198,7 +198,7 @@ export async function verifyFinished(
   processRun: ProcessRun,
   lease: LeaseWithContext,
   lastResponse: string,
-  /** repo が無いプロジェクトで、報告のコミットが作業フォルダに実在するか (FIX-36) */
+  /** repo が無いプロジェクトで、報告のコミットが作業フォルダに実在するか */
   localCommitExists?: (sha: string) => Promise<boolean>,
 ): Promise<ExecStatus> {
   const github = createGithubReader(processRun);
@@ -219,7 +219,7 @@ export async function verifyFinished(
   if (taskId && report.task_id !== taskId) {
     problems.push(`qt-report の task_id (${report.task_id}) がタスク (${taskId}) と一致しません`);
   }
-  // FIX-22: ブランチ検査は形ではなく QT-BRANCH との一致 (lease の external_ref に控えがある)
+  // ブランチ検査は形ではなく QT-BRANCH との一致 (lease の external_ref に控えがある)
   const expectedBranch =
     typeof lease.lease.external_ref?.brief_branch === "string"
       ? (lease.lease.external_ref.brief_branch as string)
@@ -229,13 +229,13 @@ export async function verifyFinished(
       `報告のブランチ (${report.branch}) が指示書の QT-BRANCH (${expectedBranch}) と一致しません`,
     );
   }
-  // FIX-26 (EX-05): QT-PR: none の照合は PR ではなくコミットの実在に替える
+  // QT-PR: none の照合は PR ではなくコミットの実在に替える
   const briefPr =
     typeof lease.lease.external_ref?.brief_pr === "string"
       ? (lease.lease.external_ref.brief_pr as string)
       : null;
   if (!lease.project.repo && localCommitExists) {
-    // FIX-36: repo が無いので GitHub は見ず、PR は作れない。コミットは作業フォルダで確かめる
+    // repo が無いので GitHub は見ず、PR は作れない。コミットは作業フォルダで確かめる
     if (report.pr) {
       problems.push(
         `repo の無いプロジェクトで PR (${report.pr}) が報告されています。PR は作れません`,
@@ -250,13 +250,13 @@ export async function verifyFinished(
           `報告のコミット (${a.ref}) が sha か Diversion のコミットの URL の形ではありません`,
         );
       } else if (!(await localCommitExists(sha))) {
-        problems.push(`報告のコミット (${a.ref}) が作業フォルダに見つかりません (EX-05)`);
+        problems.push(`報告のコミット (${a.ref}) が作業フォルダに見つかりません`);
       }
     }
   } else if (briefPr === "none") {
     if (report.pr) {
       problems.push(
-        `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません (EX-02)`,
+        `QT-PR: none のタスクで PR (${report.pr}) が報告されています。direct のプロジェクトでは PR を作りません`,
       );
     }
     // コミットの在りかは、受け入れた報告のブランチ (別名ならその名前) で確かめる
@@ -294,7 +294,7 @@ export async function verifyFinished(
         if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
         if (!exists) {
           problems.push(
-            `報告のコミット (${ref}) が ${repoFull.owner}/${repoFull.repo} の ${target} に見つかりません (EX-05)`,
+            `報告のコミット (${ref}) が ${repoFull.owner}/${repoFull.repo} の ${target} に見つかりません`,
           );
         }
         continue;
@@ -320,7 +320,7 @@ export async function verifyFinished(
       if (typeof exists === "object") return deferForRateLimit(exists.rateLimitedUntil);
       if (!exists) {
         problems.push(
-          `報告のコミット (${ref}) が ${urlRepo.owner}/${urlRepo.repo} の ${defaultBranch ?? "既定のブランチ"} に見つかりません (EX-05)`,
+          `報告のコミット (${ref}) が ${urlRepo.owner}/${urlRepo.repo} の ${defaultBranch ?? "既定のブランチ"} に見つかりません`,
         );
       }
     }

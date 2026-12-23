@@ -1,7 +1,7 @@
-// Worker mod の判定 (8節)。lease を受けたセッションでだけ働く (W-03)。
+// Worker mod の判定。lease を受けたセッションでだけ働く。
 import { extractQtReportRaw, parseQtReport } from "./pure/report.js";
 
-/** W-01 / W-02: 一覧から取り除くツール */
+/** 一覧から取り除くツール */
 export const WORKER_REMOVED_TOOLS = [
   "mcp__claude-code-remote__subscribe_pr_activity",
   "mcp__github__merge_pull_request",
@@ -78,7 +78,7 @@ function refspecDestination(refspec: string): string | null {
 }
 
 /**
- * git push の行き先のブランチ名をすべて取り出す (W-05)。push が無ければ undefined。
+ * git push の行き先のブランチ名をすべて取り出す。push が無ければ undefined。
  * refspec が無い・HEAD の行き先は null (現在のブランチで判定する)。--all / --mirror は "--all" / "--mirror" として返す
  */
 export function pushTargetBranches(command: string): (string | null)[] | undefined {
@@ -131,7 +131,7 @@ export function mainPushGrantedUntil(utterances: readonly HumanUtteranceLike[]):
   return latest === null ? null : latest + MAIN_PUSH_GRANT_MS;
 }
 
-/** コマンドの中に git pull --rebase があるか (W-05 の前提の判定) */
+/** コマンドの中に git pull --rebase があるか (push の前提の判定) */
 export function isPullRebaseCommand(command: string): boolean {
   return commandSegments(command).some((segment) => {
     const words = commandWords(segment);
@@ -140,7 +140,7 @@ export function isPullRebaseCommand(command: string): boolean {
   });
 }
 
-/** git push が強制 push か (W-05)。--force / -f / +refspec を見る */
+/** git push が強制 push か。--force / -f / +refspec を見る */
 export function isForcePush(command: string): boolean {
   return pushSegmentsWords(command).some((words) =>
     words
@@ -160,11 +160,11 @@ export interface WorkerCheckState {
   leaseId: string | null;
   taskId: string | null;
   branch?: string | null;
-  /** QT-PR (FIX-26, W-03) */
+  /** QT-PR */
   pr?: "open" | "none" | null;
-  /** git pull --rebase をこのセッションで実行したか (W-05)。判定の中で更新される */
+  /** git pull --rebase をこのセッションで実行したか。判定の中で更新される */
   pulledRebase?: boolean;
-  /** このセッションの人間の発言 (W-05 の main への push の言いつけを読む) */
+  /** このセッションの人間の発言 (main への push の言いつけを読む) */
   humanUtterances?: readonly HumanUtteranceLike[];
 }
 
@@ -174,34 +174,34 @@ export function checkWorkerToolCall(
   currentBranch?: string | null,
   now: number = Date.now(),
 ): WorkerDecision {
-  // W-03: QT-LEASE の無いセッションではすべて無効
+  // QT-LEASE の無いセッションではすべて無効
   if (!state.leaseId) return ALLOW;
-  // W-08 (FIX-26): QT-PR: none のときは PR を作らない
+  // QT-PR: none のときは PR を作らない
   if (state.pr === "none") {
     if (call.tool === "mcp__github__create_pull_request") {
-      return { action: "deny", reason: "QT-PR: none のため PR は作りません (W-08, R-35)" };
+      return { action: "deny", reason: "QT-PR: none のため PR は作りません" };
     }
     if (call.tool === "Bash") {
       const w = commandWords(String(call.input.command ?? ""));
       if (w[0] === "gh" && w[1] === "pr" && w[2] === "create") {
-        return { action: "deny", reason: "QT-PR: none のため PR は作りません (W-08, R-35)" };
+        return { action: "deny", reason: "QT-PR: none のため PR は作りません" };
       }
     }
   }
   if (call.tool !== "Bash") return ALLOW;
   const command = String(call.input.command ?? "");
   const words = commandWords(command);
-  // W-02: gh pr merge は拒否
+  // gh pr merge は拒否
   if (words[0] === "gh" && words[1] === "pr" && words[2] === "merge") {
-    return { action: "deny", reason: "PR のマージは GitHub 上で行ってください (W-02)" };
+    return { action: "deny", reason: "PR のマージは GitHub 上で行ってください" };
   }
-  // W-05 の前提: pull --rebase の実行を控える
+  // 前提: pull --rebase の実行を控える
   if (isPullRebaseCommand(command)) state.pulledRebase = true;
-  // W-05 (FIX-22, FIX-26): push の行き先は QT-BRANCH で指定されたブランチだけ。強制 push は拒否
+  // push の行き先は QT-BRANCH で指定されたブランチだけ。強制 push は拒否
   const targets = pushTargetBranches(command);
   if (targets !== undefined) {
     if (isForcePush(command)) {
-      return { action: "deny", reason: "強制 push はできません (W-05)" };
+      return { action: "deny", reason: "強制 push はできません" };
     }
     if (state.branch) {
       const grantUntil = mainPushGrantedUntil(state.humanUtterances ?? []);
@@ -213,22 +213,22 @@ export function checkWorkerToolCall(
         if (branch === "main" && mainGranted) continue;
         return {
           action: "deny",
-          reason: `push 先は QT-BRANCH (${state.branch}) だけです (W-05)。対象: ${branch}`,
+          reason: `push 先は QT-BRANCH (${state.branch}) だけです。対象: ${branch}`,
         };
       }
     }
-    // W-05: QT-PR: none では、push の前に git pull --rebase を求める
+    // QT-PR: none では、push の前に git pull --rebase を求める
     if (state.pr === "none" && !state.pulledRebase) {
       return {
         action: "deny",
-        reason: "QT-PR: none では push の前に git pull --rebase してください (W-05)",
+        reason: "QT-PR: none では push の前に git pull --rebase してください",
       };
     }
   }
   return ALLOW;
 }
 
-/** W-04: 最後の応答に qt-report があり、スキーマに合うか */
+/** 最後の応答に qt-report があり、スキーマに合うか */
 export function checkStopReport(
   text: string,
   state: { leaseId: string | null },
@@ -239,7 +239,7 @@ export function checkStopReport(
     return {
       ok: false,
       reason:
-        "最後の応答に qt-report ブロックがありません。作業を終える前に、指示書の「報告」の形式で qt-report を書いてください (W-04)",
+        "最後の応答に qt-report ブロックがありません。作業を終える前に、指示書の「報告」の形式で qt-report を書いてください",
     };
   }
   const report = parseQtReport(text);
@@ -247,13 +247,13 @@ export function checkStopReport(
     return {
       ok: false,
       reason:
-        "qt-report の形式が @quartetto/core のスキーマに合いません。lease_id / task_id / status / summary を確かめて書き直してください (W-04)",
+        "qt-report の形式が @quartetto/core のスキーマに合いません。lease_id / task_id / status / summary を確かめて書き直してください",
     };
   }
   if (report.lease_id !== state.leaseId) {
     return {
       ok: false,
-      reason: `qt-report の lease_id がこのセッションの lease (${state.leaseId}) と一致しません (W-04)`,
+      reason: `qt-report の lease_id がこのセッションの lease (${state.leaseId}) と一致しません`,
     };
   }
   return { ok: true };

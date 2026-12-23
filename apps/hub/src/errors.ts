@@ -1,4 +1,4 @@
-// エラー形式 (6.8): {"error": {"code", "message", "details"}}
+// エラー形式: {"error": {"code", "message", "details"}}
 export type ErrorCode =
   | "precondition_failed"
   | "unauthorized"

@@ -51,7 +51,7 @@ function fakeCaps(stdout: string | (() => string), seen?: string[][]): Caps {
   } as unknown as Caps;
 }
 
-describe("muse アダプター (9.4, MU-04)", () => {
+describe("muse アダプター", () => {
   beforeEach(() => {
     state.museDoneNoReport = {};
   });
@@ -109,7 +109,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(seen[0]?.[2]).toBe("submit");
   });
 
-  it("start は指示書の qt-report の形式の前に MU-16 の節を入れる", async () => {
+  it("start は指示書の qt-report の形式の前に、Muse に守らせる決まりの節を入れる", async () => {
     const seen: string[][] = [];
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }), seen);
     const repoCtx = { ...ctx, project: { ...ctx.project, repo: "sample-team/quartetto" } };
@@ -214,7 +214,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(sent).not.toContain("人間の Mac へ SSH しない");
   });
 
-  it("台の決まらない lease でエージェントの mac_access が無ければ、qt_agent_put を指して断る", async () => {
+  it("台の決まらない lease でエージェントの mac_access が無ければ、登録する API を指して断る", async () => {
     const caps = fakeCaps(JSON.stringify({ task_url: "https://muse.ai/task/9" }));
     const missing: LeaseWithContext = {
       ...ctx,
@@ -223,7 +223,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
       controlHost: { id: "mac-b", config: { ssh_host: "mac-b", repo_root: "~/src" } },
     };
     await expect(createMuseAdapter(caps).start(missing, "# 目的\nやる\n# 報告\n")).rejects.toThrow(
-      "agent muse の config.mac_access がありません。qt_agent_put で登録する",
+      "agent muse の config.mac_access がありません。Hub の /v1/agents で登録する",
     );
   });
 
@@ -386,7 +386,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     if (failed.state === "failed") expect(failed.reason).toContain("diagnostics/x");
   });
 
-  it("MU-20 改: running の note はそのスレッドの中身 (最後の発言と確定できた経過) で、確定できない項目は混ぜない", async () => {
+  it("running の note はそのスレッドの中身 (最後の発言と確定できた経過) で、確定できない項目は混ぜない", async () => {
     const running = fakeCaps(
       JSON.stringify({
         state: "running",
@@ -406,7 +406,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
       thread_open_items: null,
       panel_active_last: null,
     });
-    // WK-10 改: panel_active_last (他のスレッドの項目かもしれない) は note に入れない。
+    // panel_active_last (他のスレッドの項目かもしれない) は note に入れない。
     // 停滞の検知はスレッドの中身の変化で数える
     const withProgress = fakeCaps(
       JSON.stringify({
@@ -702,7 +702,7 @@ describe("muse アダプター (9.4, MU-04)", () => {
     expect(status).not.toHaveProperty("note");
   });
 
-  it("done は report を EX-05 で検証して finished", async () => {
+  it("done は report を検証して finished", async () => {
     const report = {
       lease_id: "lse_0123456789abcdef",
       task_id: "tsk_0123456789abcdef",

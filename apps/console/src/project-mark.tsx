@@ -9,7 +9,7 @@ function projectColor(id: string): string {
 }
 
 /**
- * FIX-58: プロジェクトの目印。絵文字があれば 16px を幅 20px の枠の中央に、
+ * プロジェクトの目印。絵文字があれば 16px を幅 20px の枠の中央に、
  * 無ければ今の色の四角 (10px、角丸 3px) を同じ枠に出す
  */
 export function ProjectMark({

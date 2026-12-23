@@ -1,4 +1,4 @@
-// FIX-32 (5): agent の ssh_host が自ホストなら、中継を通さずローカルで実行する
+// agent の ssh_host が自ホストなら、中継を通さずローカルで実行する
 import type { LeaseWithContext } from "@quartetto/core/pure/worker";
 import { describe, expect, it } from "vitest";
 import { createMuseAdapter } from "../src/adapters/muse.js";
@@ -29,7 +29,7 @@ function recordingCaps(selfHost?: SelfHost, stdout = ""): { caps: Caps; runs: st
   return { caps, runs };
 }
 
-describe("isSelfHost (FIX-32 (5))", () => {
+describe("isSelfHost", () => {
   it("QT_RELAY_HOST と一致すれば自ホスト (hostname が中継名と違う mac-a-server でも)", () => {
     const self = { relayHost: "mac-a", hostname: "mac-a-server" };
     expect(isSelfHost("mac-a", self)).toBe(true);
@@ -127,7 +127,7 @@ describe("runShellOnHost / runArgvOnHost", () => {
   });
 });
 
-describe("muse アダプターの自ホスト (FIX-32 (5))", () => {
+describe("muse アダプターの自ホスト", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",

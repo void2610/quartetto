@@ -209,17 +209,6 @@ function pendingQuestions(run: OwnedRun) {
 function heldReason(reason: string | null) {
   // Runner の診断文にはホスト、パスや内部 URL が含まれ得る。既知の終了条件だけ分類する。
   if (reason?.startsWith("未 push の変更があるため、")) return "unpublished_work";
-  if (
-    reason?.startsWith("このタスクには人間の言った症状が ") ||
-    reason?.startsWith("最後の報告は qt_task_accept で")
-  )
-    return "acceptance_required";
-  if (
-    reason?.startsWith("調べ物のレポート（") ||
-    reason?.startsWith("data.research_follow_up.impl_task_id の") ||
-    reason?.startsWith("実装のタスク ")
-  )
-    return "research_follow_up";
   return "other";
 }
 

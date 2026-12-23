@@ -16,8 +16,8 @@ const active = {
 };
 const inactive = { leaseId: null, taskId: null };
 
-describe("Worker mod (8節)", () => {
-  it("W-01 / W-02: 購読とマージ系を一覧から取り除く", () => {
+describe("Worker mod", () => {
+  it("購読とマージ系を一覧から取り除く", () => {
     expect(
       applyWorkerToolList([
         "Bash",
@@ -29,20 +29,20 @@ describe("Worker mod (8節)", () => {
     ).toEqual(["Bash", "Read"]);
   });
 
-  it("W-03: lease の無いセッションではすべて素通し", () => {
+  it("lease の無いセッションではすべて素通し", () => {
     expect(
       checkWorkerToolCall({ tool: "Bash", input: { command: "gh pr merge 1" } }, inactive).action,
     ).toBe("allow");
     expect(checkStopReport("報告なし", inactive).ok).toBe(true);
   });
 
-  it("W-02: gh pr merge を拒否", () => {
+  it("gh pr merge を拒否", () => {
     expect(
       checkWorkerToolCall({ tool: "Bash", input: { command: "gh pr merge 12" } }, active).action,
     ).toBe("deny");
   });
 
-  it("W-05 (FIX-22): push できるのは QT-BRANCH だけ", () => {
+  it("push できるのは QT-BRANCH だけ", () => {
     const push = (command: string, branch?: string) =>
       checkWorkerToolCall({ tool: "Bash", input: { command } }, active, branch).action;
     expect(push("git push origin work/tsk_0123456789abcdef-work")).toBe("allow");
@@ -59,7 +59,7 @@ describe("Worker mod (8節)", () => {
     expect(pushTargetBranches("git push origin main > /tmp/log 2>/dev/null")).toEqual(["main"]);
   });
 
-  it("W-05: refspec の行き先 (src:dst の dst、複数の refspec のそれぞれ) を読む", () => {
+  it("refspec の行き先 (src:dst の dst、複数の refspec のそれぞれ) を読む", () => {
     const b = "work/tsk_db54f56de5e9450d";
     const state = { ...active, branch: b };
     const push = (command: string, current?: string) =>
@@ -82,7 +82,7 @@ describe("Worker mod (8節)", () => {
     expect(push(`git push origin HEAD:${b}; git push origin HEAD:main`)).toBe("deny");
   });
 
-  it("W-05: 人間がじかに main への push を言いつけてから1時間は main への push を通す", () => {
+  it("人間がじかに main への push を言いつけてから1時間は main への push を通す", () => {
     const t0 = Date.parse("2026-12-04T23:21:54Z");
     const b = "work/tsk_db54f56de5e9450d";
     const said = (text: string) => ({ text, at: t0 });
@@ -117,7 +117,7 @@ describe("Worker mod (8節)", () => {
     expect(push("git push -f origin HEAD:main", t0 + 60_000)).toBe("deny");
   });
 
-  it("W-05 (FIX-26): 強制 push は常に拒否", () => {
+  it("強制 push は常に拒否", () => {
     const push = (command: string) =>
       checkWorkerToolCall({ tool: "Bash", input: { command } }, active).action;
     expect(push("git push --force origin work/tsk_0123456789abcdef-work")).toBe("deny");
@@ -128,7 +128,7 @@ describe("Worker mod (8節)", () => {
     expect(isForcePush("git pull --rebase")).toBe(false);
   });
 
-  it("W-08 (FIX-26): QT-PR: none では PR 作成を拒否、draft では許可", () => {
+  it("QT-PR: none では PR 作成を拒否、draft では許可", () => {
     const direct = { ...active, branch: "main", pr: "none" as const };
     const draft = { ...active, pr: "open" as const };
     expect(
@@ -155,7 +155,7 @@ describe("Worker mod (8節)", () => {
     ).toBe("allow");
   });
 
-  it("W-05 (FIX-26): QT-PR: none では base への push の前に git pull --rebase を求める", () => {
+  it("QT-PR: none では base への push の前に git pull --rebase を求める", () => {
     const direct = {
       leaseId: active.leaseId,
       taskId: active.taskId,
@@ -196,7 +196,7 @@ describe("Worker mod (8節)", () => {
     ).toBe("deny");
   });
 
-  it("W-04: qt-report が無ければ止め、合えば通す", () => {
+  it("qt-report が無ければ止め、合えば通す", () => {
     expect(checkStopReport("終わりました", active).ok).toBe(false);
     const good = [
       "作業が終わりました。",

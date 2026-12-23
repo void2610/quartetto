@@ -7,13 +7,13 @@ import {
   inputString,
   splitCommandSegments,
 } from "./guard-context.js";
-// --- G-10: 生成物の直接変更は拒否 (MR-01) ---
+// --- G-10: 生成物の直接変更は拒否 ---
 export function checkG10(call: ToolCallLike): GuardDecision | null {
   if (!["Write", "Edit", "NotebookEdit"].includes(call.tool)) return null;
   const path = inputString(call.input, "file_path") || inputString(call.input, "notebook_path");
   if (/(^|\/)plugins\//.test(path)) {
     return deny(
-      "生成物は直接編集できません。mods/ のソースを直して pnpm build:mods を実行すること (G-10, MR-01)",
+      "生成物は直接編集できません。mods/ のソースを直して pnpm build:mods を実行すること (G-10)",
     );
   }
   return null;

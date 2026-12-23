@@ -1,4 +1,4 @@
-// POST の Idempotency-Key 対応 (H-06)。同じキーの再送には24時間以内なら最初の応答をそのまま返す。
+// POST の Idempotency-Key 対応。同じキーの再送には24時間以内なら最初の応答をそのまま返す。
 import { now } from "./db/helpers.js";
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;

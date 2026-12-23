@@ -1,4 +1,4 @@
-// SSH 中継のフレーム形式 (6.13, RL-01)。Hub (RelayHub) と relay-agent と qt-relay で共有する。
+// SSH 中継のフレーム形式。Hub (RelayHub) と relay-agent と qt-relay で共有する。
 // バイナリ: 先頭1バイトが種類、続く16バイトが stream ID (16進文字列を解いた生バイト)、残りが中身。
 // HTTP 上では stream ID は32桁の小文字16進文字列で表す。
 

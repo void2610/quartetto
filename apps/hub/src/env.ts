@@ -30,19 +30,19 @@ export interface Env {
   /** Request-scoped, not a Worker binding. Cron remains the durable recovery path. */
   scheduleTaskEvent?: (taskId: string, occurredAt: string) => void;
   VERSION?: string;
-  /** SSH の認証局 (CA) の秘密鍵 (6.11, 12.1)。値は人間が入力する */
+  /** SSH の認証局 (CA) の秘密鍵。値は人間が入力する */
   SSH_CA_PRIVATE_KEY?: string;
-  /** 中継エージェントのトークン (ホスト名 → トークン の JSON) (6.11, RL-05) */
+  /** 中継エージェントのトークン (ホスト名 → トークン の JSON) */
   RELAY_AGENT_TOKENS?: string;
-  /** GitHub webhook の署名検証用シークレット (H-09)。値は人間が入れる */
+  /** GitHub webhook の署名検証用シークレット。値は人間が入れる */
   GITHUB_WEBHOOK_SECRET?: string;
-  /** GitHub App の ID (GH-06, PJ-01)。値は人間が入れる */
+  /** GitHub App の ID。値は人間が入れる */
   GITHUB_APP_ID?: string;
-  /** GitHub App の秘密鍵 (PKCS#1 の PEM) (GH-06, PJ-01)。値は人間が入れる */
+  /** GitHub App の秘密鍵 (PKCS#1 の PEM)。値は人間が入れる */
   GITHUB_APP_PRIVATE_KEY?: string;
-  /** RelayHub Durable Object (6.13, H-10) */
+  /** RelayHub Durable Object */
   RELAY_HUB?: DurableObjectNamespace;
-  /** ConsoleInbox Durable Object (CN-12)。1インスタンスで伝言の待ち受けを解く */
+  /** ConsoleInbox Durable Object。開いている Console に、画面に出すものの変化を1インスタンスで知らせる */
   CONSOLE_INBOX?: DurableObjectNamespace;
   /** MediaStore Durable Object。Worker の録画を 1 インスタンスに置く */
   MEDIA_STORE?: DurableObjectNamespace;

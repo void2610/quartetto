@@ -13,7 +13,7 @@ import {
   joinDir,
   splitCommandSegments,
 } from "./guard-context.js";
-// --- G-06: direct のプロジェクトでは PR 作成を拒否 (R-35, FIX-26) ---
+// --- G-06: direct のプロジェクトでは PR 作成を拒否 ---
 // 先頭の語だけを見ると cd x && gh pr create や gh api で抜けるため、G-08 と同じく節ごとに見る
 
 /** 節が PR を作るなら、その repo (-R / --repo / API のパス)。repo が書かれていなければ ""、PR 作成でなければ null */
@@ -59,7 +59,7 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
     return deny("Hub からプロジェクトのブランチ方針を取得できません (G-06)");
   const denied = (repo: string) =>
     deny(
-      `direct のプロジェクト (${repo}) では PR を作りません。既定ブランチへ直接 push すること (G-06, R-35)`,
+      `direct のプロジェクト (${repo}) では PR を作りません。既定ブランチへ直接 push すること (G-06)`,
     );
   if (call.tool === "mcp__github__create_pull_request") {
     const repo = `${inputString(call.input, "owner")}/${inputString(call.input, "repo")}`;
@@ -80,7 +80,7 @@ export function checkG06(call: ToolCallLike, ctx: GuardContext): GuardDecision |
   return null;
 }
 
-// --- G-08: マージは拒否 (A-04)。人間が「マージしろ」と言った後のしばらくだけ通す ---
+// --- G-08: マージは拒否。人間が「マージしろ」と言った後のしばらくだけ通す ---
 // 先頭の語だけを見ると cd x && gh pr merge や gh api の merge で抜けるため、節ごとに見る
 function isMergeSegment(segment: string): boolean {
   const joined = commandWords(segment).join(" ");
@@ -200,9 +200,9 @@ export function checkG09(call: ToolCallLike, ctx: GuardContext = {}): GuardDecis
     const args = pushArgsOf(segment);
     if (args === null) continue;
     const { branches, force } = pushTarget(args);
-    if (force) return deny("強制 push はできません (G-09, R-11)");
+    if (force) return deny("強制 push はできません (G-09)");
     if (branches.some((b) => b !== "main")) {
-      return deny("quartetto では main 以外へ push しません (G-09, R-11)");
+      return deny("quartetto では main 以外へ push しません (G-09)");
     }
   }
   return null; // main への push は G-11 を通す
@@ -293,7 +293,7 @@ function isDeploySegment(segment: string): boolean {
   return DEPLOY_PATTERNS.some((re) => re.test(words));
 }
 
-/** G-11: push とデプロイの前に pnpm verify を通す (R-21)。人間の許可は要らない */
+/** G-11: push とデプロイの前に pnpm verify を通す。人間の許可は要らない */
 export async function checkG11(
   call: ToolCallLike,
   ctx: GuardContext,
@@ -314,7 +314,7 @@ export async function checkG11(
     );
   }
   const rollbackOnly = deploys.every((s) => /^wrangler\s+rollback/.test(deployWords(s)));
-  if (rollbackOnly && ctx.dp02) return ALLOW; // DP-02 の場合だけ verify なし
+  if (rollbackOnly && ctx.dp02) return ALLOW; // 戻すときだけ verify なし
   if (!ctx.runVerify) {
     return deny("verify を実行できないため拒否します (G-11)");
   }

@@ -1,6 +1,6 @@
-// 中継エージェントの芯 (6.13, RL-01, RL-02)。
+// 中継エージェントの芯。
 // Hub からのフレームを受け、stream ごとに sshd への TCP 接続へつなぐ。
-// 接続先は注入された factory が決める (cli.ts が 127.0.0.1:22 に固定する。KEY-03)。
+// 接続先は注入された factory が決める (cli.ts が 127.0.0.1:22 に固定する)。
 import {
   RELAY_FRAME_CLOSE,
   RELAY_FRAME_DATA,
@@ -71,7 +71,7 @@ export class RelayAgent {
   }
 }
 
-/** 再接続の間隔 (RL-01): 1秒から最大30秒まで指数に延ばす */
+/** 再接続の間隔: 1秒から最大30秒まで指数に延ばす */
 export function nextBackoffMs(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt));
 }

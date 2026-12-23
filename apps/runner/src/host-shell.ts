@@ -49,7 +49,7 @@ async function onSelf(caps: Caps, host: string): Promise<boolean> {
   return isSelfHost(host, self);
 }
 
-/** 自ホストへは中継と証明書を経ず、ローカルで実行する (FIX-32 (5)) */
+/** 自ホストへは中継と証明書を経ず、ローカルで実行する */
 export async function runShellOnHost(
   caps: Caps,
   host: string,

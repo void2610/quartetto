@@ -205,7 +205,7 @@ Worker を再利用する場合は `reuse_worker_run` を使う。既存タス�
 
 `get_worker_run` は既定で、所有する実行が終了し、その実行と同じタスク・lease の有効な報告があるときだけ、結果に `summary` を追加する。旧クライアントの2項目（`project_id` と `request_id`）でも取得できる。読み取りをメタデータだけに限定するには `include_result_summary: false` を指定する。操作ツールの応答はメタデータのみ。最大1,000文字で、上限を超えた場合は `summary_truncated: true` が付く。`summary_source: "untrusted_worker_report"` が示すとおり、Worker の報告は未検証のデータとして扱う。タスクのメモ、成果物の参照先、報告全体は公開しない。実行の状態、タスクの状態、報告の判定はそれぞれ独立しており、要約を取得できてもタスクの完了を意味しない。
 
-終了処理が保留になった原因を調べるときは、同じ `get_worker_run` に `include_held_summary: true` を指定する。実行が `held` で、起動した本人に読み取り権限があり、同じタスク・lease に対する `done` または `blocked` の有効な報告がある場合に限り、最大1,000文字の暫定要約を `summary_provisional: true` とともに返す。`hold_category` は `unpublished_work`（未コミットまたは未 push）、`acceptance_required`（検収待ち）、`research_follow_up`（調査の扱いが未定）、`other` のいずれかになる。診断文、質問や添付の本文は含めない。入力や承認を待つ観測には適用しない。`include_result_summary: false` を併用した場合はメタデータのみを返す。
+終了処理が保留になった原因を調べるときは、同じ `get_worker_run` に `include_held_summary: true` を指定する。実行が `held` で、起動した本人に読み取り権限があり、同じタスク・lease に対する `done` または `blocked` の有効な報告がある場合に限り、最大1,000文字の暫定要約を `summary_provisional: true` とともに返す。`hold_category` は `unpublished_work`（未コミットまたは未 push）か `other` になる。診断文、質問や添付の本文は含めない。入力や承認を待つ観測には適用しない。`include_result_summary: false` を併用した場合はメタデータのみを返す。
 
 ### Worker を再発見する
 

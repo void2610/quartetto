@@ -74,12 +74,12 @@ export function localPaths(lease: LeaseWithContext) {
   const leaseId = lease.lease.id;
   return {
     repo,
-    /** R-38: Worker は人間が普段使うこのフォルダでそのまま作業する */
+    /** Worker は人間が普段使うこのフォルダでそのまま作業する */
     repoDir,
     label: `${HOST_JOB_PREFIX}${leaseId}`,
     stateDir: "$HOME/.local/share/quartetto",
     log: `$HOME/.local/share/quartetto/spawn-${leaseId}.log`,
-    /** FIX-30: lease ごとの settings (リポジトリの外に置く) */
+    /** lease ごとの settings (リポジトリの外に置く) */
     settings: `$HOME/.local/share/quartetto/settings-${leaseId}.json`,
   };
 }

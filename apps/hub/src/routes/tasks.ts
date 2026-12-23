@@ -1,4 +1,4 @@
-// tasks (6.4, 6.8)。Hub は状態ラベルや中身を検証せず、形式だけを見る (H-09, T-01〜T-03)
+// tasks。Hub は状態ラベルや中身を検証せず、形式だけを見る
 import { generateId, taskCreateSchema, taskPatchSchema } from "@quartetto/core";
 import { Hono } from "hono";
 import { addEvent, now, pageParams, pageResult, parseJson, stringifyJson } from "../db/helpers.js";
@@ -130,7 +130,7 @@ export function taskRoutes(): Hono<{ Bindings: Env }> {
     return c.json(pageResult(results.map(taskOut), limit, offset));
   });
 
-  // GET はタスクと、その lease・artifact・直近のイベントを返す (6.8)
+  // GET はタスクと、その lease・artifact・直近のイベントを返す
   app.get("/tasks/:id", async (c) => {
     const db = c.env.DB;
     const task = await getTask(db, c.req.param("id"));

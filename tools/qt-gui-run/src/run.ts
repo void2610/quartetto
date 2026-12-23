@@ -1,4 +1,4 @@
-// Mac の GUI セッションでコマンドを動かす共通の仕組み (FIX-27, 9.3, RL-08)。
+// Mac の GUI セッションでコマンドを動かす共通の仕組み。
 // SSH のセッションではログインキーチェーンが使えず、xcodebuild の署名と
 // claude CLI の認証が失敗する。launchctl bootstrap gui/<uid> で一度だけ動く
 // LaunchAgent として動かすと通る (2026-11-28 の実測)。

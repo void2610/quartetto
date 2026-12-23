@@ -30,7 +30,7 @@ export function settingsActions(db: D1Database, notifyInbox?: () => Promise<void
     return { ok: true };
   };
 
-  // FIX-66: プロジェクトの並びをまとめて保存する。渡された順に 10, 20, 30… と振り直す。
+  // プロジェクトの並びをまとめて保存する。渡された順に 10, 20, 30… と振り直す。
   // 渡されなかったプロジェクトは触らない
   const reorderProjects = async (ids: string[]): Promise<{ ok: boolean }> => {
     if (!Array.isArray(ids) || ids.length === 0 || ids.some((x) => typeof x !== "string")) {

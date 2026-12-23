@@ -4,7 +4,7 @@ import type { Caps } from "./caps.js";
 import { hubGet, hubPut } from "./hub-client.js";
 import { linkReportedVideos, reportKeyOf } from "./report-videos.js";
 
-/** PR-01: EX-05 で確かめた報告の PR を Hub の artifact に結びつける。
+/** 検証で確かめた報告の PR を Hub の artifact に結びつける。
  *  webhook の artifact が先にあれば task_id と lease_id を足す */
 export async function linkReportedPr(
   caps: Caps,

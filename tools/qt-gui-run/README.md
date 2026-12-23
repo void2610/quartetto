@@ -1,6 +1,6 @@
 # qt-gui-run
 
-Mac の GUI セッションでコマンドを1回だけ動かす補助スクリプト (FIX-27)。
+Mac の GUI セッションでコマンドを1回だけ動かす補助スクリプト。
 SSH のセッションではログインキーチェーンが使えず、xcodebuild の署名
 (「User interaction is not allowed」) と claude CLI の認証が失敗する。
 `launchctl bootstrap gui/<uid>` で一度だけ動く LaunchAgent として

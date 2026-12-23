@@ -88,8 +88,8 @@ export async function startLeasedWorker(
       ...(prepared.notes.length ? { prepare: prepared.notes } : {}),
     };
   }
-  // FIX-22 (9.1): 作業ブランチは 起動時に指定して QT-BRANCH で渡す。省略時は task ごとの既定名
-  // FIX-26 (PJ-05): branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
+  // 作業ブランチは起動時に指定して QT-BRANCH で渡す。省略時は task ごとの既定名
+  // branch_policy が direct のプロジェクトでは QT-BRANCH は base で QT-PR は none
   // branch_policy の無いプロジェクトは補わずに止める。取った lease は返してから誤りにする
   let dispatch: Awaited<ReturnType<typeof dispatchBrief>>;
   try {
@@ -126,7 +126,7 @@ export async function startLeasedWorker(
           }
         : {}),
     });
-    // EX-05 の照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
+    // 照合用に QT-BRANCH と QT-PR を lease の external_ref へ控える
     // 準備の段が控えた値 (退かした変更のパッチなど) も残し、閉じるときの片付けが読めるようにする
     const refWithBranch = {
       ...(ctx.lease.external_ref ?? {}),
@@ -139,7 +139,7 @@ export async function startLeasedWorker(
   } catch (err) {
     // 起動命令を渡した後の通信断では、既存プロセスの照合まで作業場所と lease を残す。
     if (mayBeRunning) throw err;
-    // FIX-64: 起動に失敗した lease を残すと返す手段が無くエージェントを塞ぐので、アダプターが戻した後に返却する
+    // 起動に失敗した lease を残すと返す手段が無くエージェントを塞ぐので、アダプターが戻した後に返却する
     const message = err instanceof Error ? err.message : String(err);
     const cleanup = await runCleanup(LIFECYCLE_STEPS, caps, ctx, "start_failed", { hubUrl });
     const released = await owner.release("start_failed", message);

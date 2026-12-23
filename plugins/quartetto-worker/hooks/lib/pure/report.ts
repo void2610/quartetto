@@ -1,5 +1,5 @@
-// qt-report の型と検証関数 (8.1)。外部依存なし (MR-02)。
-// zod 版は schemas.ts の qtReportSchema にあり、同じ形を保つ (5.2)。
+// qt-report の型と検証関数。外部依存なし。
+// zod 版は schemas.ts の qtReportSchema にあり、同じ形を保つ。
 
 export const QT_REPORT_STATUSES = ["done", "blocked", "needs_input"] as const;
 export type QtReportStatus = (typeof QT_REPORT_STATUSES)[number];
@@ -188,7 +188,7 @@ export function parseLineReport(text: string): Record<string, unknown> | null {
 export function extractQtReportRaw(text: string): string | null {
   const match = text.match(/```qt-report\s*\n([\s\S]*?)\n```/);
   if (match?.[1]) return match[1];
-  // FIX-44: 画面から読むと囲みが崩れ、「qt-report」の行の後にキーの間へ空行の入った JSON が続く形になる
+  // 画面から読むと囲みが崩れ、「qt-report」の行の後にキーの間へ空行の入った JSON が続く形になる
   const lines = text.split("\n");
   const marker = lines.findIndex((line) => line.trim() === "qt-report");
   if (marker < 0) return null;

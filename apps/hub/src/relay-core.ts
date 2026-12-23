@@ -1,4 +1,4 @@
-// SSH 中継の状態機械 (6.13, RL-01〜RL-06)。Durable Object から切り離した純粋な部分。
+// SSH 中継の状態機械。Durable Object から切り離した純粋な部分。
 // エージェントへの送信と全体イベントの記録は注入された関数で行う (relay.ts が実物を渡す)。
 import {
   RELAY_FRAME_CLOSE,
@@ -9,10 +9,10 @@ import {
 } from "@quartetto/core/pure/relay";
 import { ApiError } from "./errors.js";
 
-export const RELAY_MAX_STREAMS = 16; // 1台あたり同時 16 stream (RL-06)
-export const RELAY_DOWN_BUFFER_LIMIT = 4 * 1024 * 1024; // down の未受信バッファ上限 4MiB (RL-04)
-export const RELAY_IDLE_TIMEOUT_MS = 10 * 60_000; // 無通信10分で閉じる (RL-06)
-export const RELAY_CLOSED_DROP_MS = 60_000; // 閉じてから60秒で破棄する (RL-06)
+export const RELAY_MAX_STREAMS = 16; // 1台あたり同時 16 stream
+export const RELAY_DOWN_BUFFER_LIMIT = 4 * 1024 * 1024; // down の未受信バッファ上限 4MiB
+export const RELAY_IDLE_TIMEOUT_MS = 10 * 60_000; // 無通信10分で閉じる
+export const RELAY_CLOSED_DROP_MS = 60_000; // 閉じてから60秒で破棄する
 // つながっている間、D1 の接続の時刻を新しくし直す間隔。無通信の期限 (10分) より短くする。
 // エージェントの ping は休止中の DO を起こさないので、通信が無くても時刻が古くならないよう
 // alarm で確かめる
@@ -139,7 +139,7 @@ export class RelayCore {
     }
   }
 
-  /** POST /relay/:host/open (RL-04) */
+  /** POST /relay/:host/open */
   async openStream(): Promise<{ stream: string }> {
     if (!this.agentConnected) {
       throw new ApiError("agent_offline", `relay agent for ${this.deps.host} is not connected`);
@@ -177,7 +177,7 @@ export class RelayCore {
   }
 
   /**
-   * POST /relay/:host/:stream/up?seq=n (RL-03)。
+   * POST /relay/:host/:stream/up?seq=n。
    * Hub は順番どおりにエージェントへ渡す。渡し済みの seq の再送は冪等に受ける。
    */
   up(streamId: string, seq: number, data: Uint8Array): { duplicate: boolean } {
@@ -209,7 +209,7 @@ export class RelayCore {
     stream.bytesDown += data.length;
     stream.lastActivityAt = this.nowFn();
     this.wakeDown(stream);
-    // 未受信が上限を超えたら stream を閉じる (RL-04)
+    // 未受信が上限を超えたら stream を閉じる
     if (stream.downTotal - stream.downBase > RELAY_DOWN_BUFFER_LIMIT) {
       void this.closeStream(streamId, "down_buffer_overflow").catch(() => undefined);
     }
@@ -222,7 +222,7 @@ export class RelayCore {
     await this.markClosed(stream, "agent");
   }
 
-  /** POST /relay/:host/:stream/close (RL-06)。閉じた stream への再送は冪等に受ける */
+  /** POST /relay/:host/:stream/close。閉じた stream への再送は冪等に受ける */
   async closeStream(
     streamId: string,
     reason = "client",
@@ -276,7 +276,7 @@ export class RelayCore {
   }
 
   /**
-   * 無通信10分の stream を閉じ、閉じてから60秒過ぎた stream を破棄する (RL-06)。
+   * 無通信10分の stream を閉じ、閉じてから60秒過ぎた stream を破棄する。
    * DO の alarm から、期限の時刻に呼ばれる。
    */
   async sweep(nowMs: number): Promise<{ closedIdle: string[]; dropped: string[] }> {

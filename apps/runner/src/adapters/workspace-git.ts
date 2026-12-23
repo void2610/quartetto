@@ -23,14 +23,14 @@ export function baseShell(policyBase: string): string {
   return `base="${policyBase}"`;
 }
 
-/** remote (origin) が無いリポジトリ (git と Diversion のローカル管理など) では pull しない (FIX-36) */
+/** remote (origin) が無いリポジトリ (git と Diversion のローカル管理など) では pull しない */
 export function pullShell(git: string): string {
   // 親だけを進めると submodule が古い版のまま「未コミットの変更」に見え、閉じるときに止まる
   return `if [ -n "$(${git} remote)" ]; then ${git} pull --ff-only && { ${git} submodule update --init --recursive || true; }; fi`;
 }
 
 /**
- * R-38: 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない (QT_DIRTY を出して止める)。
+ * 普段のフォルダなので、人間や前の Worker の書きかけを切り替えで巻き込まない (QT_DIRTY を出して止める)。
  * ただし作業ブランチ (base 以外) のままの書きかけは、止めた Worker の続きとしてそのまま引き継ぐ ($resume=1)
  */
 export function dirtyCheckShell(git: string, branch: string): string[] {
@@ -50,7 +50,7 @@ export function branchSwitchShell(git: string, branch: string, makeBranch: boole
       ? [
           `${git} switch "$base"`,
           pullShell(git),
-          // FIX-67: origin に同じ名前のブランチ (開いている PR の続き) があれば、その続きから始める
+          // origin に同じ名前のブランチ (開いている PR の続き) があれば、その続きから始める
           `if [ -n "$(${git} remote)" ] && ${git} ls-remote --exit-code --heads origin "${branch}" >/dev/null 2>&1; then`,
           `  ${git} fetch origin "${branch}"`,
           `  if ${git} show-ref --verify --quiet "refs/heads/${branch}"; then ${git} switch "${branch}" && ${git} merge --ff-only "origin/${branch}"; else ${git} switch -c "${branch}" --track "origin/${branch}"; fi`,
@@ -66,7 +66,7 @@ export function branchSwitchShell(git: string, branch: string, makeBranch: boole
 
 /** 閉じるとき、作業ブランチを作った普段のフォルダを base に戻し、push 済みの作業ブランチを消す */
 export function restoreBaseShell(lease: LeaseWithContext, git: string): string[] {
-  // FIX-26: QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
+  // QT-PR が none では作業ブランチを作っていない (branch_created: false) ので base のまま
   const workBranch = lease.lease.external_ref?.branch;
   if (
     typeof workBranch !== "string" ||
@@ -78,14 +78,14 @@ export function restoreBaseShell(lease: LeaseWithContext, git: string): string[]
   return [
     baseShell(requireBranchPolicy(lease.project.config, lease.project.id).base),
     `${git} switch "$base" || { echo "作業フォルダを $base に戻せませんでした" >&2; exit 5; }`,
-    // FIX-64: 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
+    // 作業ブランチの版のサブモジュールが残ると、次の起動が「未コミットの変更」で止まる
     `${git} submodule update --init --recursive || true`,
-    // FIX-30 (3): push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
+    // push 済みの作業ブランチは git branch -d で消す。-d が統合不足で断る場合は残る (それが -d の役目)
     `if [ "${workBranch}" != "$base" ]; then ${git} branch -d "${workBranch}" || true; fi`,
   ];
 }
 
-/** 未 push の変更があれば、閉じずに作業フォルダをそのまま残す理由を返す (9.3) */
+/** 未 push の変更があれば、閉じずに作業フォルダをそのまま残す理由を返す */
 export async function unpushedWorkRefusal(
   caps: Caps,
   lease: LeaseWithContext,
@@ -96,7 +96,7 @@ export async function unpushedWorkRefusal(
     lease,
     [
       `dirty=$(${git} status --porcelain 2>/dev/null | wc -l | tr -d " ")`,
-      // remote が無いリポジトリはローカル管理なので、未 push のコミットとして数えない (FIX-36)
+      // remote が無いリポジトリはローカル管理なので、未 push のコミットとして数えない
       `if [ -n "$(${git} remote)" ]; then unpushed=$(${git} rev-list --count HEAD --not --remotes 2>/dev/null || echo 0); else unpushed=0; fi`,
       `echo "dirty=$dirty unpushed=$unpushed"`,
     ].join("\n"),

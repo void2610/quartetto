@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { copiesProfileEntry, resolveBrowser, resolveHeadless } from "../src/driver.js";
 
-describe("resolveHeadless (FIX-31: QT_MUSE_HEADFUL による切り替え)", () => {
+describe("resolveHeadless (QT_MUSE_HEADFUL による切り替え)", () => {
   it("環境変数が無ければ headless", () => {
     expect(resolveHeadless({})).toBe(true);
   });

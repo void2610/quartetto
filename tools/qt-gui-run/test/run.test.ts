@@ -58,7 +58,7 @@ function fakeDeps(opts: { exitAfterPolls?: number; exitCode?: number } = {}): {
 const PLIST_PATH = "/Users/test/.local/share/qt-gui-run/io.quartetto.test/job.plist";
 const AGENT_PLIST_PATH = "/Users/test/Library/LaunchAgents/io.quartetto.test.plist";
 
-describe("qt-gui-run (FIX-27)", () => {
+describe("qt-gui-run", () => {
   it("常駐ジョブだけは異常終了したときに再起動できる", () => {
     const plist = buildPlist({
       label: "io.quartetto.test",

@@ -4,7 +4,7 @@ Hub は GitHub の webhook で PR の artifact（kind: pr）の状態を決め�
 
 ## いまの状態
 
-- Cron は10分おき（`apps/hub/wrangler.toml`）。`handleScheduled` が、失敗した配信の再送（`redeliverFailedDeliveries`、GH-06）と、状態の突き合わせ（`reconcilePrs`）を行う。
+- Cron は10分おき（`apps/hub/wrangler.toml`）。`handleScheduled` が、失敗した配信の再送（`redeliverFailedDeliveries`）と、状態の突き合わせ（`reconcilePrs`）を行う。
 - `reconcilePrs` は、merged・closed でない PR の artifact を、`data.synced_at`（最後に確かめた時刻。無ければ最古）の古い順に `RECONCILE_BATCH`（5）件だけ取り直す。
 - data に repo・number の無い PRは、ref の `owner/repo#番号` から読んで突き合わせ、data に書き足す（`prKeyOf`）。
 - 読み取りは `artifacts_kind_state` の範囲で開いている PR だけを読む（Console の PR 一覧と同じ書き方）。全件は読まない。
@@ -20,10 +20,10 @@ Hub は GitHub の webhook で PR の artifact（kind: pr）の状態を決め�
 
 ## 確かめ
 
-- `apps/hub/test/github.test.ts` の「GH-07」: 食い違いだけが直り、合っている PR は動かず、件数が絞られ、次の回は続きから確かめる。
+- `apps/hub/test/github.test.ts` の「PR の状態の突き合わせ」: 食い違いだけが直り、合っている PR は動かず、件数が絞られ、次の回は続きから確かめる。
 - `apps/hub/test/read-cost.test.ts`: 突き合わせの SELECT が `artifacts_kind_state` を使い、読み取り行数が小さい。
 
-## タスクと lease への自動の結びつけ (PR-01)
+## タスクと lease への自動の結びつけ
 
 PR の artifact を作るとき、と PR の head のブランチが変わったときに、Hub が自動でタスクと lease を結ぶ。
 
@@ -39,7 +39,7 @@ Hub が関連付けた `task_id` は `data.auto_linked_task` に残す。後か�
 
 ## 登録の無いリポジトリの PR
 
-Hub は projects に status: active で登録されたリポジトリの webhook だけを扱う (GH-02)。ただし共通のパッケージ (shared-palette など) のように登録の無いリポジトリでも、タスクに結んだ PR (artifact がすでにあるもの) は、pull_request と pull_request_review の知らせで状態を追う。そうした PR の artifact を新しく作ることはせず、project_id も付けない。
+Hub は projects に status: active で登録されたリポジトリの webhook だけを扱う。ただし共通のパッケージ (shared-palette など) のように登録の無いリポジトリでも、タスクに結んだ PR (artifact がすでにあるもの) は、pull_request と pull_request_review の知らせで状態を追う。そうした PR の artifact を新しく作ることはせず、project_id も付けない。
 
 ## 結果の確認
 

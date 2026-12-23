@@ -174,7 +174,7 @@ const working = async (task: string, lease: string) => {
   expect(res.status).toBe(201);
 };
 
-describe("health と認証 (H-03)", () => {
+describe("health と認証", () => {
   it("health は認証なしで 200", async () => {
     const res = await req("/v1/health", {}, false);
     expect(res.status).toBe(200);
@@ -195,7 +195,7 @@ describe("health と認証 (H-03)", () => {
   });
 });
 
-describe("Task の作成 (6.4, T-01)", () => {
+describe("Task の作成", () => {
   it("プロジェクトなしでも作れ、作ったときは未着手。状態を直接決めて作ることはできない", async () => {
     await makeProject("demo");
     taskId = await workerTask("テストタスク");
@@ -208,7 +208,7 @@ describe("Task の作成 (6.4, T-01)", () => {
   });
 });
 
-describe("判断待ちの要約 (CN-21, FIX-50)", () => {
+describe("判断待ちの要約", () => {
   it("開いた PR のあるタスクは、PR の扱い (pr_action) を決めないと取り消せない", async () => {
     const id = await makeTask({ title: "PR の残る取り消し" });
     await put("/v1/artifacts", { kind: "pr", ref: "sample-team/x#1", task_id: id, state: "open" });
@@ -453,7 +453,7 @@ describe("撮り直した画像の成果物", () => {
   });
 });
 
-describe("Lease の取得 (6.5, 6.6)", () => {
+describe("Lease の取得", () => {
   it("同じ lease のタスクを付け替えると前の経過を引き継がず、両方のタスクの状態を更新する", async () => {
     await makeAgent("transfer", { capabilities: ["coding"] });
     const first = await workerTask("元の依頼");
@@ -528,7 +528,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     const rel = await post(`/v1/leases/${lease.id}/release`, { reason: "done" });
     expect(rel.status).toBe(200);
     expect((rel.body as { status: string }).status).toBe("released");
-    // すでに返していれば何もせず 200 (L-04)
+    // すでに返していれば何もせず 200
     const rel2 = await post(`/v1/leases/${lease.id}/release`, { reason: "done" });
     expect(rel2.status).toBe(200);
     // 返した lease への PATCH は 409 lease_released
@@ -596,7 +596,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await post(`/v1/leases/${lease.id}/release`, { reason: "done" });
   });
 
-  it("requires を満たさなければ 409 requirements_unmet (L-03)", async () => {
+  it("requires を満たさなければ 409 requirements_unmet", async () => {
     const res = await makeLease({
       project_id: "demo",
       agent_id: "ex-a",
@@ -657,7 +657,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     ).toMatchObject({ error: { code: "pool_paused" } });
     await put(`/v1/pools/${id}`, { paused_until: null, capacity: null });
   });
-  it("pool の上限と停止 (C-02)", async () => {
+  it("pool の上限と停止", async () => {
     const pool = await put("/v1/pools/pool-x", {
       capacity: 1,
       paused_until: null,
@@ -773,7 +773,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     });
   });
 
-  it("one_lease_per_project で project_busy (C-02, R-24)", async () => {
+  it("one_lease_per_project で project_busy", async () => {
     await makeAgent("ex-solo", { config: { one_lease_per_project: true } });
     const first = await makeLease({ project_id: "demo", agent_id: "ex-solo" });
     expect(first.status).toBe(201);
@@ -783,7 +783,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     await post(`/v1/leases/${(first.body as { id: string }).id}/release`, { reason: "done" });
   });
 
-  it("エージェントを省くと候補順に取得し、全滅なら no_agent_available (L-02, C-03)", async () => {
+  it("エージェントを省くと候補順に取得し、全滅なら no_agent_available", async () => {
     const res = await makeLease({ project_id: "demo", requires: ["coding"] });
     expect(res.status).toBe(201);
     await post(`/v1/leases/${(res.body as { id: string }).id}/release`, { reason: "done" });
@@ -792,7 +792,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
     expect((none.body as { error: { code: string } }).error.code).toBe("no_agent_available");
   });
 
-  it("project の default_requires が使われる (D-09)", async () => {
+  it("project の default_requires が使われる", async () => {
     await makeProject("pc", { config: { default_requires: ["unity"] } });
     await makeAgent("ex-unity", { capabilities: ["unity:6000.3"] });
     const res = await makeLease({ project_id: "pc", agent_id: "ex-unity" });
@@ -804,7 +804,7 @@ describe("Lease の取得 (6.5, 6.6)", () => {
   });
 });
 
-describe("候補選び (6.7)", () => {
+describe("候補選び", () => {
   it("available と reason と使用数が付き、空き順で返る", async () => {
     await makeAgent("ex-off", { enabled: false, capabilities: ["coding"] });
     await makeAgent("ex-a", { capabilities: ["coding"] });
@@ -828,7 +828,7 @@ describe("候補選び (6.7)", () => {
   });
 });
 
-describe("候補の並び (M-03: 今すぐ取れる → エージェントの順 → 台の順 → id)", () => {
+describe("候補の並び (今すぐ取れる → エージェントの順 → 台の順 → id)", () => {
   it("上限に達した候補だけを後ろへ回す", async () => {
     // エージェントの優先の順で並ぶ
     await makeAgent("ord-z", { capabilities: ["ord"], sort_order: 30 });
@@ -854,7 +854,7 @@ describe("候補の並び (M-03: 今すぐ取れる → エージェントの順
   });
 });
 
-describe("Artifact と PR (6.8)", () => {
+describe("Artifact と PR", () => {
   it("上書きで state が変われば artifact イベントが付き、prs に出る", async () => {
     const first = await put("/v1/artifacts", {
       kind: "pr",
@@ -931,7 +931,7 @@ describe("Artifact の data の上書き", () => {
   });
 });
 
-describe("冪等キー (H-06)", () => {
+describe("冪等キー", () => {
   it("別の経路に同じキーを付けても先の応答を返さない", async () => {
     const headers = { "Idempotency-Key": "different-actions" };
     const event = await post("/v1/events", { type: "note.added" }, headers);
@@ -955,7 +955,7 @@ describe("冪等キー (H-06)", () => {
   });
 });
 
-describe("検証エラー (6.8)", () => {
+describe("検証エラー", () => {
   it("不正な入力は 400 validation_failed", async () => {
     const res = await post("/v1/tasks", { project_id: "demo" });
     expect(res.status).toBe(400);
@@ -967,7 +967,7 @@ describe("検証エラー (6.8)", () => {
   });
 });
 
-describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
+describe("SSH 証明書", () => {
   function b64(bytes: Uint8Array): string {
     let bin = "";
     for (const b of bytes) bin += String.fromCharCode(b);
@@ -1064,7 +1064,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     return { serialHex, keyId: keyId.text, extText: ext.text };
   }
 
-  it("証明書の細部が FIX-14 に合う (シリアルは乱数、Key ID に発行時刻、拡張は permit-pty だけ)", async () => {
+  it("証明書の細部が決まりに合う (シリアルは乱数、Key ID に発行時刻、拡張は permit-pty だけ)", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
     await makeHost("mac-b", { ssh_user: "user" });
@@ -1136,7 +1136,7 @@ describe("SSH 証明書 (FIX-03, 6.8, H-08)", () => {
     expect(res.status).toBe(503);
   });
 
-  it("発行は1分に5回まで (H-08)", async () => {
+  it("発行は1分に5回まで", async () => {
     const ca = await makeEd25519();
     (env as unknown as Record<string, unknown>).SSH_CA_PRIVATE_KEY = ca.seedB64;
     const user = await makeEd25519();

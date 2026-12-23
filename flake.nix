@@ -1,7 +1,7 @@
-# quartetto の配布用 flake (RL-10)。
+# quartetto の配布用 flake。
 # nix-darwin や NixOS の設定から中継と Worker の CLI を直接参照できるようにする。
 {
-  description = "quartetto — 中継エージェントの配布 (RL-10)";
+  description = "quartetto — 中継エージェントの配布";
 
   inputs = {
     # nix-config 側の nixpkgs (nixpkgs-unstable) に合わせる
@@ -66,7 +66,7 @@
           };
         in
         rec {
-          # relay-agent を esbuild で1ファイルにまとめ、Node.js 24 で包んだ実行ファイル (RL-10)
+          # relay-agent を esbuild で1ファイルにまとめ、Node.js 24 で包んだ実行ファイル
           relay-agent = pkgs.stdenv.mkDerivation {
             pname = "quartetto-relay-agent";
             version = "0.1.0";
@@ -103,10 +103,10 @@
               runHook postInstall
             '';
 
-            meta.description = "quartetto の SSH 中継エージェント (6.13)";
+            meta.description = "quartetto の SSH 中継エージェント";
           };
 
-          # qt-gui-run を esbuild で1ファイルにまとめ、Node.js 24 で包んだ実行ファイル (FIX-27)。
+          # qt-gui-run を esbuild で1ファイルにまとめ、Node.js 24 で包んだ実行ファイル。
           # GUI セッションで1回だけコマンドを動かす補助スクリプトで、依存はない
           qt-gui-run = pkgs.stdenv.mkDerivation {
             pname = "quartetto-qt-gui-run";
@@ -137,10 +137,10 @@
               runHook postInstall
             '';
 
-            meta.description = "Mac の GUI セッションでコマンドを1回だけ動かす (FIX-27)";
+            meta.description = "Mac の GUI セッションでコマンドを1回だけ動かす";
           };
 
-          qt-relay = nodeTool "qt-relay" "tools/qt-relay/src/cli.ts" "SSH 中継のクライアント (6.13)。ssh の ProxyCommand として使う";
+          qt-relay = nodeTool "qt-relay" "tools/qt-relay/src/cli.ts" "SSH 中継のクライアント。ssh の ProxyCommand として使う";
           qt-connection = nodeTool "qt-connection" "tools/connection/src/cli.ts" "接続先と鍵の管理";
           qt-runner = nodeTool "qt-runner" "apps/runner/runner/main.ts" "Worker の起動と監視";
           qt-monitor = nodeTool "qt-monitor" "apps/runner/monitor/main.ts" "AI 利用量の定期計測";

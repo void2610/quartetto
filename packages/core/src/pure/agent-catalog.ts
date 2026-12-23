@@ -45,7 +45,6 @@ const headless = {
 
 export const API_AUTH_ENVS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
 export type ConfigKey = "string" | "string|null" | "string?" | readonly string[];
-type RequiredKeys = Record<string, Exclude<ConfigKey, "string?">>;
 interface Definition {
   label: string;
   logo?: "claude" | "muse" | "antigravity" | "codex";
@@ -54,7 +53,6 @@ interface Definition {
   tone?: "violet" | "blue";
   video?: boolean;
   config: Record<string, ConfigKey>;
-  legacy: RequiredKeys;
   agentKindLabel?: string;
   usage?: { poolId: string; measureEveryMs: number; measuredBy: string };
   profile?: WorkerProfile;
@@ -63,14 +61,7 @@ interface Definition {
 }
 
 const cli = { cli_path: "string", model: "string|null" } as const;
-const host = { ssh_host: "string", repo_root: "string" } as const;
-const platformHost = (platform: readonly string[]) => ({
-  ssh_host: host.ssh_host,
-  platform,
-  repo_root: host.repo_root,
-});
-const api = { api_key_file: "string", ...cli } as const;
-const commandLine = { config: cli, legacy: { ...host, ...cli }, profile: headless };
+const commandLine = { config: cli, profile: headless };
 
 export const AGENT_CATALOG = {
   claude: {
@@ -81,7 +72,6 @@ export const AGENT_CATALOG = {
     runner: "claude-cli",
     byHost: { relay: "claude-local", container: "claude-cloud" },
     config: {},
-    legacy: platformHost(["darwin", "linux"]),
     usage: {
       measuredBy: "claude-local",
       poolId: "claude-subscription",
@@ -97,12 +87,6 @@ export const AGENT_CATALOG = {
     executable: "claude",
     runner: "claude-api",
     config: { cli_path: "string" },
-    legacy: {
-      ...platformHost(["darwin"]),
-      cli_path: cli.cli_path,
-      api_key_file: api.api_key_file,
-      model: cli.model,
-    },
     profile: {
       ...headless,
       hostFolder: true,
@@ -120,7 +104,6 @@ export const AGENT_CATALOG = {
     // Muse は計測のたびにブラウザを開くため間隔を空ける。
     usage: { measuredBy: "muse", poolId: "muse-subscription", measureEveryMs: 15 * 60_000 },
     config: { control_host: "string" },
-    legacy: { ...host, mac_access: "string|null" },
     profile: {
       session: "browser",
       thread: { urlKey: "task_url", ownerKey: "muse_control_host", validUrl: isMuseThread },
@@ -243,26 +226,20 @@ const variants = {
   "claude-local": {
     agent: "claude",
     label: "Claude（ローカル）",
-    legacy: claude.legacy,
     profile: claude.profile,
   },
   "claude-cli": {
     agent: "claude",
     label: "Claude（CLI）",
-    legacy: claude.legacy,
     profile: { ...headless, model: "work_kind", hostFolder: true, workerPlugin: true },
   },
   "claude-cloud": {
     agent: "claude",
     label: "Claude（クラウド）",
-    legacy: { environment_id: "string" },
     // 過去の履歴の読み取り用。現在の操作対象には出さない。
     profile: { ...claudeSession, interrupt: false, reuse: false, publish: false },
   },
-} as const satisfies Record<
-  string,
-  { agent: AgentKind; label: string; legacy: RequiredKeys; profile: WorkerProfile }
->;
+} as const satisfies Record<string, { agent: AgentKind; label: string; profile: WorkerProfile }>;
 
 function variantOf(kind: string) {
   return Object.hasOwn(variants, kind) ? variants[kind as keyof typeof variants] : undefined;
@@ -278,6 +255,3 @@ export type ThreadKind = {
 export const WORKER_PROFILES = Object.fromEntries(
   Object.entries(adapters).map(([k, v]) => [k, v.profile]),
 ) as Readonly<Record<WorkerKind, WorkerProfile>>;
-export const LEGACY_CONFIG = Object.fromEntries<RequiredKeys>(
-  Object.entries(adapters).map(([k, v]) => [k, v.legacy]),
-);

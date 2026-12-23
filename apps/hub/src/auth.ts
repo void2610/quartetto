@@ -1,4 +1,4 @@
-// Bearer トークン認証 (H-03)。比較は定数時間 (両者の SHA-256 を比較)。
+// Bearer トークン認証。比較は定数時間 (両者の SHA-256 を比較)。
 import type { ConnectionKey } from "./connection-keys.js";
 import { addEvent, parseJson } from "./db/helpers.js";
 import { ApiError } from "./errors.js";
@@ -80,7 +80,7 @@ export async function authenticate(
   return principal;
 }
 
-/** relay トークンでの認証を記録する間隔。毎回書くと起床ループのたびに全体イベントが増えるため */
+/** relay トークンでの認証を記録する間隔。毎回書くと、Runner の問い合わせのたびに全体のイベントが増えるため */
 export const RELAY_AUTH_RECORD_INTERVAL_MS = 60 * 60_000;
 
 /** isolate ごとの控えで D1 への問い合わせを省き、isolate をまたぐ重複は D1 の直近の記録で防ぐ */

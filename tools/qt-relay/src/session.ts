@@ -1,18 +1,18 @@
-// qt-relay の中継セッション (6.13, RL-03)。
+// qt-relay の中継セッション。
 // ssh の ProxyCommand として動き、標準入出力を Hub の中継エンドポイントへつなぐ。
 // 標準出力は SSH のバイト列そのものなので、余計な文字は一切出さない。
-export const UP_CHUNK_BYTES = 64 * 1024; // up は最大 64KiB ずつ (RL-03)
-export const DOWN_REOPEN_MS = 55_000; // down は55秒ごとに張り直す (RL-03)
+export const UP_CHUNK_BYTES = 64 * 1024; // up は最大 64KiB ずつ
+export const DOWN_REOPEN_MS = 55_000; // down は55秒ごとに張り直す
 
 type FetchFn = typeof fetch;
 
-/** 同時に飛ばす up の POST の上限 (FIX-20)。Hub は seq の到着順を問わず保持して順に流す (RL-03) */
+/** 同時に飛ばす up の POST の上限。Hub は seq の到着順を問わず保持して順に流す */
 export const UP_MAX_IN_FLIGHT = 8;
 /** 受け付け済み (送信中＋待ち) の上限。これを超えたら send が待つ (背圧) */
 export const UP_MAX_BUFFERED = 16;
 
 /**
- * up の送信 (FIX-20)。seq は0からの連番で割り、POST は最大 UP_MAX_IN_FLIGHT 件まで
+ * up の送信。seq は0からの連番で割り、POST は最大 UP_MAX_IN_FLIGHT 件まで
  * 並行に飛ばす。1件ずつ往復を待つとプロキシ越しの遅延で詰まるため。
  * send は受け付け (背圧の範囲内) で戻り、flush が全件の完了を待つ
  */
@@ -105,7 +105,7 @@ export class DownTracker {
   }
 }
 
-/** /close の送信につけるタイムアウト (FIX-29)。終了処理がここで詰まらないようにする */
+/** /close の送信につけるタイムアウト。終了処理がここで詰まらないようにする */
 export const CLOSE_TIMEOUT_MS = 3000;
 
 export interface RelaySessionDeps {
@@ -117,7 +117,7 @@ export interface RelaySessionDeps {
   output: { write: (chunk: Uint8Array) => void };
   now?: () => number;
   reopenMs?: number;
-  /** FIX-29: シグナルや EPIPE で終わるときに abort される。abort されたら /close を送って終わる */
+  /** シグナルや EPIPE で終わるときに abort される。abort されたら /close を送って終わる */
   signal?: AbortSignal;
   /** /close のタイムアウト (ミリ秒)。既定は CLOSE_TIMEOUT_MS */
   closeTimeoutMs?: number;
@@ -129,7 +129,7 @@ export interface RelaySessionResult {
   stream: string;
   bytesUp: number;
   bytesDown: number;
-  /** シグナルや EPIPE で終わったとき true (FIX-29) */
+  /** シグナルや EPIPE で終わったとき true */
   terminated: boolean;
 }
 
@@ -314,8 +314,8 @@ async function runRelaySessionHttp(deps: RelaySessionDeps): Promise<RelaySession
   const closeTimeoutMs = deps.closeTimeoutMs ?? CLOSE_TIMEOUT_MS;
   let closing = false;
 
-  // FIX-29: ssh はセッション終了時に ProxyCommand をシグナルで終わらせるため、
-  // 標準入力の EOF だけに頼ると /close が送られずストリームが残る (RL-06 の上限に当たる)。
+  // ssh はセッション終了時に ProxyCommand をシグナルで終わらせるため、
+  // 標準入力の EOF だけに頼ると /close が送られずストリームが残る (同時数の上限に当たる)。
   // シグナル (signal) と標準出力の EPIPE (write の失敗) を「終了」として扱い、
   // どちらでも /close を送ってから終わる。
   let terminated = false;
@@ -364,7 +364,7 @@ async function runRelaySessionHttp(deps: RelaySessionDeps): Promise<RelaySession
         }
       } catch (err) {
         if (closing || terminated) return;
-        if (ac.signal.aborted) continue; // 55秒の張り直し (RL-03)
+        if (ac.signal.aborted) continue; // 55秒の張り直し
         throw err;
       } finally {
         clearTimeout(timer);
@@ -392,7 +392,7 @@ async function runRelaySessionHttp(deps: RelaySessionDeps): Promise<RelaySession
     }
   });
 
-  // /close は一度だけ、短いタイムアウトつきで送る (FIX-29)。失敗しても終了は止めない
+  // /close は一度だけ、短いタイムアウトつきで送る。失敗しても終了は止めない
   let closeSent = false;
   const sendClose = async (): Promise<void> => {
     if (closeSent) return;
@@ -429,14 +429,14 @@ async function runRelaySessionHttp(deps: RelaySessionDeps): Promise<RelaySession
   })();
   await Promise.race([pump, terminatedPromise]);
 
-  // 終わり方を問わず /close を送る (RL-03, FIX-29)
+  // 終わり方を問わず /close を送る
   closing = true;
   await sendClose();
   if (terminated) {
     // 終了時は down の残りを待ちすぎない
     await Promise.race([downDone, sleep(closeTimeoutMs)]);
   } else {
-    // 通常時は今の接続が残りを受け切って終わるのを待つ (RL-03)
+    // 通常時は今の接続が残りを受け切って終わるのを待つ
     await downDone;
   }
   if (!terminated) {

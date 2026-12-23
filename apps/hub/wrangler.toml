@@ -9,8 +9,8 @@ database_name = "quartetto"
 database_id = "local"
 migrations_dir = "migrations"
 
-# SSH 中継の RelayHub (6.13, H-10)。Mac ごとに1インスタンス
-# ConsoleInbox (CN-12)。Console の伝言の待ち受けを解く1インスタンス
+# SSH 中継の RelayHub。Mac ごとに1インスタンス
+# ConsoleInbox。開いている Console に、画面に出すものの変化を知らせる1インスタンス
 [durable_objects]
 bindings = [
   { name = "RELAY_HUB", class_name = "RelayHub" },

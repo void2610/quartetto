@@ -1,4 +1,4 @@
-// Hub が export する ConsoleApi (CN-03)。サービスバインディングの RPC だけで呼ばれ、
+// Hub が export する ConsoleApi。サービスバインディングの RPC だけで呼ばれ、
 // 外には公開されない。本体は console-service.ts。
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { ConsoleArtifactQuery } from "@quartetto/core/pure/console";
@@ -127,7 +127,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole, 
   async snapshot() {
     return this.service().snapshot();
   }
-  /** FIX-58: プロジェクトの目印と表示名だけを変える */
+  /** プロジェクトの目印と表示名だけを変える */
   async updateProjectLabel(
     id: string,
     input: { emoji: string | null; display_name: string | null },
@@ -135,7 +135,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole, 
     return this.service().updateProjectLabel(id, input);
   }
 
-  /** FIX-66: プロジェクトの並びをまとめて保存する */
+  /** プロジェクトの並びをまとめて保存する */
   async reorderProjects(ids: string[]) {
     return this.service().reorderProjects(ids);
   }
@@ -204,7 +204,7 @@ export class ConsoleApi extends WorkerEntrypoint<Env> implements RunnerConsole, 
     return { status: res.status, headers, body };
   }
 
-  /** CN-25: 返事・伝言・様子の変化を待つ (最大25秒) */
+  /** 画面に出すものの変化を待つ (最大25秒) */
   async waitForChange(timeoutMs: number) {
     return this.service().waitForChange(timeoutMs);
   }

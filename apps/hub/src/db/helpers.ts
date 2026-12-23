@@ -1,4 +1,4 @@
-// DB 共通の小さなヘルパー。時刻は ISO 8601 UTC (H-04)、JSON 列は TEXT に文字列化する。
+// DB 共通の小さなヘルパー。時刻は ISO 8601 UTC、JSON 列は TEXT に文字列化する。
 export function now(): string {
   return new Date().toISOString();
 }
@@ -31,7 +31,7 @@ export async function addEvent(
   return row?.seq ?? 0;
 }
 
-/** 一覧の ?limit= (既定50、最大500) と ?cursor= (オフセット) を読む (6.8) */
+/** 一覧の ?limit= (既定50、最大500) と ?cursor= (オフセット) を読む */
 export function pageParams(url: URL): { limit: number; offset: number } {
   const limitRaw = Number(url.searchParams.get("limit") ?? "50");
   const limit = Number.isFinite(limitRaw) ? Math.min(500, Math.max(1, Math.floor(limitRaw))) : 50;

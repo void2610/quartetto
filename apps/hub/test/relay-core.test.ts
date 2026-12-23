@@ -42,7 +42,7 @@ function setup(nowStart = 1_000_000) {
   };
 }
 
-describe("RelayCore (6.13)", () => {
+describe("RelayCore", () => {
   it("エージェント未接続では open が 503 agent_offline", async () => {
     const { core } = setup();
     await expect(core.openStream()).rejects.toMatchObject({ code: "agent_offline", status: 503 });
@@ -59,7 +59,7 @@ describe("RelayCore (6.13)", () => {
     expect(events).toEqual([{ type: "relay.open", payload: { host: "mac-b", stream } }]);
   });
 
-  it("同時 stream は16まで (RL-06)", async () => {
+  it("同時 stream は16まで", async () => {
     const { core } = setup();
     core.setAgentConnected(true);
     for (let i = 0; i < 16; i++) await core.openStream();
@@ -155,7 +155,7 @@ describe("RelayCore (6.13)", () => {
     await expect(core.closeStream("0".repeat(32))).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it("down の未受信が 4MiB を超えたら stream を閉じる (RL-04)", async () => {
+  it("down の未受信が 4MiB を超えたら stream を閉じる", async () => {
     const { core, events } = setup();
     core.setAgentConnected(true);
     const { stream } = await core.openStream();
@@ -166,7 +166,7 @@ describe("RelayCore (6.13)", () => {
     expect(core.readDown(stream, 0).closed).toBe(true);
   });
 
-  it("無通信10分で sweep が閉じる (RL-06)", async () => {
+  it("無通信10分で sweep が閉じる", async () => {
     const start = 1_000_000;
     const { core, setNow, events } = setup(start);
     core.setAgentConnected(true);

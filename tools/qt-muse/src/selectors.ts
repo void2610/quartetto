@@ -1,4 +1,4 @@
-// MU-06: 要素の指定はボタンの役割や表示文字列でまとめ、ここに集約する。
+// 要素の指定はボタンの役割や表示文字列でまとめ、ここに集約する。
 // 2026-11-28 に muse.ai の実画面 (日本語 UI) で確認した値。
 export const MUSE_BASE_URL = "https://muse.ai";
 
@@ -19,13 +19,13 @@ export const SELECTORS = {
   mediaBubbleCss: '[data-pel-click="chat_media_click"]',
   /** 画像の拡大表示。元の大きさの画像はこの中にある */
   mediaLightboxCss: '[role="dialog"][data-hatch-media-lightbox="true"]',
-  /** 人間の発言バブルの class の目印 (FIX-24 の役割判定) */
+  /** 人間の発言バブルの class の目印 (役割の判定に使う) */
   userBubbleMarker: "bg-chat-user-bubble",
   /** Muse の本文 (markdown) の目印。これを持つバブルが Muse の発言で、持たない
-   *  エージェント側のバブルはツール等のカードとして扱う (FIX-24 差し戻し対応。
-   *  カードのバブルも --hatch-agent-bubble-bg を含むため class では分けられない) */
+   *  エージェント側のバブルはツール等のカードとして扱う
+   *  (カードのバブルも --hatch-agent-bubble-bg を含むため class では分けられない) */
   proseSelector: ".prose",
-  /** 会話一覧の各行 (FIX-21 の list 用。行はリンクではなく role=button の div) */
+  /** 会話一覧の各行 (list 用。行はリンクではなく role=button の div) */
   threadRowCss: '[data-testid="hatch-thread-row"]',
   /** 開いているスレッドの行 (一覧で aria-current="page" が付く) */
   currentThreadRowCss: '[data-testid="hatch-thread-row"][aria-current="page"]',
@@ -60,7 +60,7 @@ export const SELECTORS = {
   approvalSiteExactNames: ["このサイトで常に許可"],
   /** 許可のカードで断るボタンの候補。許可する と対で出る (2026-11-30 実測) */
   denyNameParts: ["許可しない", "承認しない", "拒否する"],
-  /** MU-20: 右のパネル。2026-11-29 に実画面で確認した値 */
+  /** 右のパネル。2026-11-29 に実画面で確認した値 */
   statusPanelCss: '[data-testid="hatch-status-panel-sliding-surface"]',
   /** 活動の一覧の項目は時刻 (tabular-nums) を持つボタン */
   activityItemCss: "button:has(.tabular-nums)",

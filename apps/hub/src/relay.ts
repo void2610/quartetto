@@ -1,6 +1,6 @@
-// RelayHub: Mac ごとに1インスタンスの Durable Object (6.13, H-10)。
+// RelayHub: Mac ごとに1インスタンスの Durable Object。
 // 状態機械は relay-core.ts の RelayCore に閉じ、ここは WebSocket と HTTP の薄いアダプタ。
-// 中継は暗号化された SSH の中身を読まない (H-10)。
+// 中継は暗号化された SSH の中身を読まない。
 // 注: DurableObject 基底クラスは継承せず、(ctx, env) で構築される素のクラスにする。
 // 基底クラスの import (cloudflare:workers) は Node 上の vitest で解決できないため。
 import { decodeRelayFrame } from "@quartetto/core/pure/relay";
@@ -120,7 +120,7 @@ export class RelayHub {
       if (parts[2] === "agent" && request.method === "GET") {
         return await this.acceptAgent(request, core);
       }
-      // GET /relay/:host/status: エージェントの接続の有無 (CN-23)。
+      // GET /relay/:host/status: エージェントの接続の有無。
       // 入口 (routes/relay.ts) は DO を呼ばず D1 を読む。ここに来ても同じ D1 の値を返す
       if (parts[2] === "status" && request.method === "GET") {
         return Response.json({
@@ -185,7 +185,7 @@ export class RelayHub {
       return new Response(null, { status: 401 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-    // 既存のエージェント接続は置き換える (RL-04: WebSocket は1本)
+    // 既存のエージェント接続は置き換える (WebSocket は1本)
     const old = this.ctx.getWebSockets()[0];
     if (old && old !== server) {
       try {
@@ -254,7 +254,7 @@ export class RelayHub {
   }
 
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
-    if (typeof message === "string") return; // フレームはバイナリだけ (RL-01)
+    if (typeof message === "string") return; // フレームはバイナリだけ
     const frame = decodeRelayFrame(new Uint8Array(message));
     if (!frame) return;
     if (ws !== this.agentSocket && ws !== this.ctx.getWebSockets()[0]) return;

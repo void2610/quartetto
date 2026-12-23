@@ -1,4 +1,4 @@
-// GitHub App の JWT (RS256) と API 呼び出し (GH-06, PJ-01)。
+// GitHub App の JWT (RS256) と API 呼び出し。
 // 秘密鍵は GitHub が渡す PKCS#1 の PEM。WebCrypto の importKey は PKCS#8 しか
 // 受け付けないため、PKCS#8 に包み直してから読み込む。
 import type { Env } from "./env.js";
@@ -187,7 +187,7 @@ export async function fetchSuiteCheckRuns(
   }
 }
 
-/** PJ-01: リポジトリに App がインストールされているか。未設定なら "not_configured" */
+/** リポジトリに App がインストールされているか。未設定なら "not_configured" */
 export async function checkAppInstallation(
   env: Env,
   fetchFn: FetchFn,
@@ -213,7 +213,7 @@ interface HookDelivery {
   redelivery?: boolean;
 }
 
-/** GH-06: 失敗した配信を再送する。すでに処理した配信 (guid が表にある) は再送しない */
+/** 失敗した配信を再送する。すでに処理した配信 (guid が表にある) は再送しない */
 export async function redeliverFailedDeliveries(
   env: Env,
   fetchFn: FetchFn,

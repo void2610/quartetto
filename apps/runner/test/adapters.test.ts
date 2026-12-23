@@ -83,7 +83,7 @@ it("Claude の旧セッションは起動せず Runner 専用の CLI で実行�
   expect(createAdapter(caps, "claude-cli")).not.toBeNull();
 });
 
-describe("EX-05 検証", () => {
+describe("検証", () => {
   it("parsePrRef", () => {
     expect(parsePrRef("sample-team/demo#7")).toEqual({
       owner: "sample-team",
@@ -117,7 +117,7 @@ describe("EX-05 検証", () => {
     expect(status.state).toBe("needs_input");
   });
 
-  it("FIX-22: 報告のブランチが QT-BRANCH と一致すれば finished、違えば needs_input", async () => {
+  it("報告のブランチが QT-BRANCH と一致すれば finished、違えば needs_input", async () => {
     const branchCtx: LeaseWithContext = {
       ...ctx,
       lease: {
@@ -139,7 +139,7 @@ describe("EX-05 検証", () => {
     }
   });
 
-  it("途中でブランチを指示し直し brief_branch を更新すれば、新しいブランチの報告が通る (qt_exec_set_branch)", async () => {
+  it("途中でブランチを指示し直し brief_branch を更新すれば、新しいブランチの報告が通る", async () => {
     const withBranch = (brief_branch: string): LeaseWithContext => ({
       ...ctx,
       lease: { ...ctx.lease, external_ref: { session_id: "sess-1", brief_branch } },
@@ -194,7 +194,7 @@ describe("EX-05 検証", () => {
     }
   });
 
-  it("FIX-26 (EX-05): QT-PR: none では報告のコミットが base に実在すれば finished", async () => {
+  it("QT-PR: none では報告のコミットが base に実在すれば finished", async () => {
     const noneCtx: LeaseWithContext = {
       ...ctx,
       lease: {
@@ -237,7 +237,7 @@ describe("EX-05 検証", () => {
     const missing = noneReport.replace("bbbb2222", "cccc3333");
     const ng = await verifyFinished(fakeCaps(git).processRun, noneCtx, missing);
     expect(ng.state).toBe("needs_input");
-    if (ng.state === "needs_input") expect(ng.questions.join(" ")).toContain("EX-05");
+    if (ng.state === "needs_input") expect(ng.questions.join(" ")).toContain("見つかりません");
     // 種類 url で書かれたコミットの URL も、base に無ければ needs_input
     const asUrl = (sha: string) =>
       noneReport.replace(
@@ -250,9 +250,9 @@ describe("EX-05 検証", () => {
     const urlMissing = await verifyFinished(fakeCaps(git).processRun, noneCtx, asUrl("cccc3333"));
     expect(urlMissing.state).toBe("needs_input");
     if (urlMissing.state === "needs_input") {
-      expect(urlMissing.questions.join(" ")).toContain("EX-05");
+      expect(urlMissing.questions.join(" ")).toContain("見つかりません");
     }
-    // QT-PR: none で PR が報告されたら needs_input (EX-02)
+    // QT-PR: none で PR が報告されたら needs_input
     const withPr = noneReport.replace('"pr":null', '"pr":"sample-team/demo#7"');
     expect((await verifyFinished(fakeCaps(git).processRun, noneCtx, withPr)).state).toBe(
       "needs_input",
@@ -303,7 +303,7 @@ describe("EX-05 検証", () => {
     expect(listed).toEqual(["work/tsk_0123456789abcdef"]);
   });
 
-  it("EX-05: コミットの URL が指すリポジトリで確かめる (プロジェクトは作業ブランチ、別は既定のブランチ)", async () => {
+  it("コミットの URL が指すリポジトリで確かめる (プロジェクトは作業ブランチ、別は既定のブランチ)", async () => {
     const branchCtx: LeaseWithContext = {
       ...ctx,
       lease: {
@@ -393,7 +393,7 @@ describe("EX-05 検証", () => {
     expect(otherMissing.state).toBe("needs_input");
     if (otherMissing.state === "needs_input") {
       expect(otherMissing.questions.join(" ")).toContain("sample-team/nix-config の main");
-      expect(otherMissing.questions.join(" ")).toContain("EX-05");
+      expect(otherMissing.questions.join(" ")).toContain("見つかりません");
     }
   });
 });

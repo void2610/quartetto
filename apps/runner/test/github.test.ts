@@ -20,7 +20,7 @@ function ghRun(routes: Record<string, RunResult>): { run: ProcessRun; calls: str
   return { run, calls };
 }
 
-describe("createGithubReader (FIX-32 (4))", () => {
+describe("createGithubReader", () => {
   it("gh api で REST の形を読む", async () => {
     const { run, calls } = ghRun({
       "repos/sample-team/demo/pulls/7": result(0, JSON.stringify({ head: { ref: "work/x" } })),
@@ -92,7 +92,7 @@ describe("createGithubReader (FIX-32 (4))", () => {
   });
 });
 
-describe("verifyFinished を gh で (FIX-32 (4), EX-05)", () => {
+describe("verifyFinished を gh で", () => {
   const ctx: LeaseWithContext = {
     lease: {
       id: "lse_0123456789abcdef",

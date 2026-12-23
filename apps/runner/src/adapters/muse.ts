@@ -1,7 +1,7 @@
-// muse アダプター (9.4)。qt-muse は 操作ホストにあり、自ホストとしてローカルで実行する (MU-01, FIX-32 (5))。
-// 別の Mac を指すときの経路は RL-07 が ~/.ssh/quartetto/config に書いた Host (中継経由) に任せる。
+// muse アダプター。qt-muse は 操作ホストにあり、自ホストとしてローカルで実行する。
+// 別の Mac を指すときの経路は ~/.ssh/quartetto/config に書いた Host (中継経由) に任せる。
 // ssh の引数に鍵や ProxyCommand は足さない (config が持つ)。
-// MU-04 の状態変換と、done のときの EX-05 検証を行う。
+// 状態変換と、done のときの報告の検証を行う。
 // 実物の $.process.run は引数ベクタを1つの配列で受け、{ exitCode, stdout, stderr } を返す。
 import {
   MuseNotSent,
@@ -52,7 +52,7 @@ interface QtMuseOutput {
   report?: Record<string, unknown> | null;
   diagnostics?: string;
   error?: string;
-  /** MU-20: 右のパネルのアバターの下の表示 (このスレッドの状態) */
+  /** 右のパネルのアバターの下の表示 (このスレッドの状態) */
   panel_status?: string | null;
   /** 活動項目の候補はあるが、この lease のものと確定できないときだけ unknown */
   panel_state?: "unknown";
@@ -71,7 +71,7 @@ interface QtMuseOutput {
   /** archive の結果。archived が false なら reason に理由 (not_in_list / main_chat) */
   archived?: boolean;
   reason?: string;
-  /** WK-10 改: このスレッドのものと確定できた項目だけの最後の経過 */
+  /** このスレッドのものと確定できた項目だけの最後の経過 */
   panel_active_lines?: string[];
   /** このスレッドのものと確定できた項目のうち、済みの印が付いていないものの数 */
   thread_open_items?: number | null;
@@ -88,7 +88,7 @@ export function diagnosticsNote(out: QtMuseOutput): string {
 /** 停滞の検知と note に入れる、パネルの経過の行の数 */
 const ACTIVE_LINES_IN_CONTENT = 3;
 
-/** WK-10 改: 停滞の検知に使う、そのスレッド自身の中身 (最後の発言、アバターの下の表示、このスレッドのものと確定できた経過)。
+/** 停滞の検知に使う、そのスレッド自身の中身 (最後の発言、アバターの下の表示、このスレッドのものと確定できた経過)。
  *  Muse は1つの応答のあいだ会話に何も出さずに作業するため、表示や経過の手順が進めば動いているとみなす */
 /** 報告なしの done と読んだときの手がかり。作業中を取り違えたときに、どの信号が外れたかを Hub の記録から見分ける */
 export function museDoneSignals(out: QtMuseOutput): string {
@@ -150,7 +150,7 @@ export function museWatchSignals(out: QtMuseOutput): {
   };
 }
 
-/** Muse 側の応答エラーを示す文面。起床ループはこの文面を見て mod が自分で続きを頼む */
+/** Muse 側の応答エラーを示す文面 */
 export const MUSE_ERROR_MESSAGE = "Muse 側の応答がエラーで途切れました";
 
 /** tools/qt-muse/src/lock.ts のプロファイルのロックを待つ上限 (lock.ts の既定と同じ値) */
@@ -221,7 +221,7 @@ export function musePanelIdentityTokens(lease: LeaseWithContext): string[] {
   return [...tokens];
 }
 
-/** MU-16: Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
+/** Muse は自分の安全確認で git・pnpm を止め、定期報告を自作するため、決まった前置きを付ける */
 export function museBriefSection(
   repo: string | null,
   macAccess: string | null = null,
@@ -258,7 +258,7 @@ export function museBriefSection(
   ].join("\n");
 }
 
-/** 指示書の「# 報告」の節 (MU-09) の前に MU-16 の節を入れる。見つからなければ末尾に足す */
+/** 指示書の「# 報告」の節の前に、Muse に守らせる決まりの節を入れる。見つからなければ末尾に足す */
 export function withMuseSection(
   brief: string,
   repo: string | null,
@@ -479,7 +479,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
         options?.hubUrl,
       );
       await options?.beforeLaunch?.(owner);
-      // MU-03 の submit は --goal-file が正。ファイルが要らない --goal で指示書を渡す
+      // submit は --goal-file が正。ファイルが要らない --goal で指示書を渡す
       const out = await qtMuse(lease, ["submit", "--goal", goal]);
       if (!out.task_url)
         throw new Error(`qt-muse submit が task_url を返しませんでした: ${out.error ?? ""}`);
@@ -541,7 +541,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       }
       switch (out.state) {
         case "running": {
-          // WK-10 改: 停滞の検知はそのスレッドの中身 (最後の発言と確定できた経過) が変わったかで数える。
+          // 停滞の検知はそのスレッドの中身 (最後の発言と確定できた経過) が変わったかで数える。
           // panel_status はアバターの下のこのスレッドの表示だが、中身の代わりにはしない
           const content = museThreadContent(out);
           return content
@@ -576,7 +576,7 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
             questions: [`${MUSE_ERROR_MESSAGE}: ${out.muse_error ?? "回答中に問題が発生しました"}`],
           };
         case "needs_input": {
-          // FIX-51 の返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる。
+          // 返事待ちは指示の直後にたいてい出るので起こさず、動かないままなら停滞の見張りに任せる。
           // 照合できた項目の経過は捨てない: 長いコマンドの実行中はこの形で来ることがあり、
           // 経過を捨てると見張りが実行中と読めずに急かす (2026-12-12)
           const content = museThreadContent(out);

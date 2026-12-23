@@ -1,4 +1,4 @@
-// Cloudflare Access の JWT 検証 (CN-02)。
+// Cloudflare Access の JWT 検証。
 // Cf-Access-Jwt-Assertion をチームの公開鍵 (<team domain>/cdn-cgi/access/certs) で検証し、
 // 合わなければ呼び出し側が 403 を返す。鍵の取得先と検証は差し替え可能にしてテストする。
 

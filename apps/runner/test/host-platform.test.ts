@@ -48,13 +48,13 @@ it("repoDirName と branchSlug と localPaths", () => {
   expect(repoDirName("sample-team/quartetto")).toBe("quartetto");
   expect(branchSlug(ctx)).toBe("fix-the-thing");
   const paths = localPaths(ctx);
-  // R-38: worktree を作らず、普段のフォルダで作業する
+  // worktree を作らず、普段のフォルダで作業する
   expect(paths.repoDir).toBe("$HOME/Documents/GitHub/demo");
   expect(Object.keys(paths)).not.toContain("worktree");
   expect(paths.label).toBe("io.quartetto.host-lse_0123456789abcdef");
 });
 
-it("未 push の変更があれば、閉じない理由を件数つきで返す (9.3)", async () => {
+it("未 push の変更があれば、閉じない理由を件数つきで返す", async () => {
   const { caps } = fakeCaps("dirty=2 unpushed=1");
   expect(await unpushedWorkRefusal(caps, ctx)).toContain(
     "未コミットの変更 2 件、未 push のコミット 1 件",

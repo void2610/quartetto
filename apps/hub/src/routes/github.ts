@@ -1,4 +1,4 @@
-// GitHub webhook の受信と PR の状態決定 (10節 GH-01〜GH-05, GH-08, H-09)。
+// GitHub webhook の受信と PR の状態決定。
 // HUB_TOKEN の認証は通さず、X-Hub-Signature-256 で検証する (app.ts で前に登録)。
 import { generateId } from "@quartetto/core";
 import { Hono } from "hono";
@@ -74,7 +74,7 @@ const SECRET_PATTERNS = [
   "xoxp-",
 ];
 
-/** GH-05: 本文は先頭500文字だけ。秘密らしい行は落とし、長いときは末尾に省略記号を付ける */
+/** 本文は先頭500文字だけ。秘密らしい行は落とし、長いときは末尾に省略記号を付ける */
 export function summarizeBody(body: string | null | undefined): string {
   if (!body) return "";
   const kept = body
@@ -286,7 +286,7 @@ async function upsertVerifySuite(
     .run();
 }
 
-/** GH-04: イベントから PR の次の state を決める。merged / closed は synchronize 以外で動かない */
+/** イベントから PR の次の state を決める。merged / closed は synchronize 以外で動かない */
 export function nextPrState(current: PrStateName | null, ev: PrEventInput): PrStateName {
   const base: PrStateName = current ?? "open";
   if (current === "merged" || current === "closed") {
@@ -344,7 +344,7 @@ function hexToBytes(hex: string): Uint8Array | null {
   return bytes;
 }
 
-/** H-09: 定数時間の比較 */
+/** 定数時間の比較 */
 export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   let diff = a.length ^ b.length;
   const length = Math.max(a.length, b.length);
@@ -546,7 +546,7 @@ function asLogin(value: unknown): string {
 }
 
 /**
- * GH-08 の照合キー。renamed と transferred では projects の repo が変更前の名前のままなので、
+ * 照合キー。renamed と transferred では projects の repo が変更前の名前のままなので、
  * changes.repository.name.from と changes.owner.from から変更前の full_name も候補に入れる。
  */
 export function repoCandidates(payload: Obj): string[] {
@@ -609,14 +609,14 @@ const HEAD_MOVING_ACTIONS = new Set(["opened", "reopened", "synchronize"]);
 export function githubRoutes(): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
   app.all("/github/webhook", async (c) => {
-    // GH-01: POST 以外は 405
+    // POST 以外は 405
     if (c.req.method !== "POST") {
       return c.json(
         { error: { code: "method_not_allowed", message: "POST only", details: {} } },
         405,
       );
     }
-    // GH-01: 形式の検査
+    // 形式の検査
     const contentType = c.req.header("Content-Type") ?? "";
     if (!contentType.includes("application/json")) {
       return c.json(
@@ -637,7 +637,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
         413,
       );
     }
-    // H-09: 署名が合わなければ 401 で、何も書かない
+    // 署名が合わなければ 401 で、何も書かない
     const secret = c.env.GITHUB_WEBHOOK_SECRET;
     if (
       !secret ||
@@ -660,7 +660,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
     const event = c.req.header("X-GitHub-Event") ?? "";
     if (!HANDLED_EVENTS.has(event)) return c.json({ ok: true, ignored: "event_type" }, 200);
 
-    // GH-03: 配信 ID を記録の前に登録し、同じ配信を2度処理しない
+    // 配信 ID を記録の前に登録し、同じ配信を2度処理しない
     const deliveryId = c.req.header("X-GitHub-Delivery");
     if (deliveryId) {
       const registered = await c.env.DB.prepare(
@@ -671,8 +671,8 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
       if ((registered.meta.changes ?? 0) === 0) return c.json({ ok: true, duplicate: true }, 202);
     }
 
-    // 処理に失敗した配信は登録を取り消し、GH-06 の再送で拾えるようにする (FIX-22 差し戻し)。
-    // 登録自体は GH-03 のとおり処理の前に行い、並行する重複配信は引き続き捨てる
+    // 処理に失敗した配信は登録を取り消し、再送で拾えるようにする。
+    // 登録自体は処理の前に行い、並行する重複配信は引き続き捨てる
     try {
       const action = asString(payload.action);
       const filter = ACTION_FILTERS[event];
@@ -688,8 +688,8 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
       const repository = asObj(payload.repository);
       const repoFullName = asString(repository.full_name);
 
-      // GH-08: GitHub 側の変化はイベントとして書くだけで、projects は変えない。
-      // 書くのは projects に登録されたリポジトリ (status は問わない) だけ (FIX-22 差し戻し)
+      // GitHub 側の変化はイベントとして書くだけで、projects は変えない。
+      // 書くのは projects に登録されたリポジトリ (status は問わない) だけ
       if (event === "repository") {
         const matched = await findProjectByAnyName(db, repoCandidates(payload));
         if (!matched) return c.json({ ok: true, ignored: "repo_not_registered" }, 202);
@@ -733,7 +733,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
         return c.json({ ok: true, recorded }, 202);
       }
 
-      // GH-02: projects に status=active で登録されたリポジトリだけ扱う
+      // projects に status=active で登録されたリポジトリだけ扱う
       const project = repoFullName ? await findProjectByRepo(db, repoFullName) : null;
       const active = project?.status === "active" ? project : null;
       const isPrEvent = event === "pull_request" || event === "pull_request_review";
@@ -769,7 +769,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
       }
 
       if (event === "pull_request_review_comment" || event === "issue_comment") {
-        // GH-04: state は変えず、GH-05: 本文は保存しない。何も書かない
+        // state は変えず、本文は保存しない。何も書かない
         return c.json({ ok: true }, 202);
       }
 
@@ -855,7 +855,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
             );
           }
         }
-        // GH-02: head の SHA が属するオープン PR に結びつける
+        // head の SHA が属するオープン PR に結びつける
         const refs = new Set<string>();
         if (event === "check_suite") {
           const suite = asObj(payload.check_suite);
@@ -968,7 +968,7 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
 export const RECONCILE_BATCH = 5;
 
 /**
- * GH-07: merged・closed でない PR を、最後に確かめた時刻の古い順に数件だけ GitHub から取り直し、
+ * merged・closed でない PR を、最後に確かめた時刻の古い順に数件だけ GitHub から取り直し、
  * 食い違えば書き直す (取りこぼした webhook の穴埋め)。合っている PR は synced_at だけを更新する
  */
 /** data に repo・number が無い PR (利用者が ref だけで足したもの) は、ref の「owner/repo#番号」から読む */
@@ -1086,7 +1086,7 @@ export async function reconcilePrs(
   return { checked, corrected };
 }
 
-/** GH-06 / GH-07: Cron Trigger のハンドラー */
+/** Cron Trigger のハンドラー */
 export async function handleScheduled(
   _event: unknown,
   env: Env,

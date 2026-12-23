@@ -4,12 +4,12 @@ import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { MUSE_TOOL_OUT_REL, buildMuseTool } from "./build-muse-tool.js";
 
-// mods/* のソースを生成物へコピーする (MR-01, MR-02)。
+// mods/* のソースを生成物へコピーする。
 // - mods/worker    -> plugins/quartetto-worker/
-// 置き場所は plugins/ にそろえる (FIX-02。.claude/skills/ はクラウドで読まれない: V-01)
-// バンドルはしない (V-12)。mod のソースと @quartetto/core の src/pure/ を
+// 置き場所は plugins/ にそろえる (.claude/skills/ はクラウドで読まれない)
+// バンドルはしない。mod のソースと @quartetto/core の src/pure/ を
 // plugin フォルダへコピーし、import を相対パスへ書き換えるだけにする。
-// 生成物の形 (5.2):
+// 生成物の形:
 //   .claude-plugin/plugin.json
 //   hooks/hooks.json        {"modules": ["./register.ts"]}
 //   hooks/register.ts       mods/<name>/src/register.ts のコピー
@@ -33,7 +33,7 @@ const TARGETS: ModTarget[] = [
   },
 ];
 
-// import の書き換え (MR-02: plugin フォルダ内の相対パスだけが許可される)。
+// import の書き換え (plugin フォルダ内の相対パスだけが許可される)。
 // - "@quartetto/core/pure/<name>" -> そのファイルから見た lib/pure/<name>.ts への相対パス
 // - "@quartetto/core"             -> lib/pure/index.ts への相対パス
 // それ以外の外部 import は mod では使えないため、そのまま残して検証で落とす。

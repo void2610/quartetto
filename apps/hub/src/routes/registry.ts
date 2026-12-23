@@ -88,7 +88,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
       throw new ApiError("validation_failed", "invalid project id");
     const input = projectPutSchema.parse(await c.req.json());
     const db = c.env.DB;
-    // PJ-01: repo の形式と重複を確かめる
+    // repo の形式と重複を確かめる
     if (input.repo !== null && !REPO_RE.test(input.repo)) {
       throw new ApiError("validation_failed", "repo must be in owner/name form");
     }
@@ -119,7 +119,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     return c.json(projectOut(row as ProjectRow));
   });
 
-  // PJ-01 / PJ-03: プロジェクトの新規登録。App のインストール確認を通す
+  // プロジェクトの新規登録。App のインストール確認を通す
   app.post("/projects", async (c) => {
     const id = await registerProject(c.env, projectCreateSchema.parse(await c.req.json()));
     const row = await c.env.DB.prepare("SELECT * FROM projects WHERE id = ?")
@@ -128,7 +128,7 @@ export function registryRoutes(): Hono<{ Bindings: Env }> {
     return c.json(projectOut(row as ProjectRow), 201);
   });
 
-  // PJ-02: プロジェクトのアーカイブ。すでに archived なら 409 project_archived (C-02)
+  // プロジェクトのアーカイブ。すでに archived なら 409 project_archived
   app.post("/projects/:id/archive", async (c) => {
     const db = c.env.DB;
     const row = await db

@@ -15,7 +15,7 @@ export interface PublishedArtifact {
   title?: string;
 }
 
-/** EX-04: status が返す共通状態 */
+/** status が返す共通状態 */
 export type ExecStatus =
   | {
       state: "working";
@@ -70,7 +70,7 @@ export const EXEC_STATES: readonly ExecState[] = [
   "failed",
 ];
 
-/** ブランチの運用 (R-35, PJ-04)。projects.config.branch_policy に入る */
+/** ブランチの運用。projects.config.branch_policy に入る */
 export interface BranchPolicy {
   mode: "pr" | "direct";
   /** 既定のブランチ */
@@ -79,7 +79,7 @@ export interface BranchPolicy {
   worker_push?: "base" | "task";
 }
 
-/** project.config から branch_policy を取り出す。形が合わなければ null (PJ-04) */
+/** project.config から branch_policy を取り出す。形が合わなければ null */
 export function branchPolicyOf(config: unknown): BranchPolicy | null {
   if (typeof config !== "object" || config === null) return null;
   const bp = (config as Record<string, unknown>).branch_policy;
@@ -93,14 +93,14 @@ export function branchPolicyOf(config: unknown): BranchPolicy | null {
 }
 
 /**
- * project.config の branch_policy を必ず取り出す。無い・形が違うときは補わずに投げる (PJ-04)。
+ * project.config の branch_policy を必ず取り出す。無い・形が違うときは補わずに投げる。
  * 読む側 (アダプター・mod) はこれを使い、PR か直接かを推し量らない
  */
 export function requireBranchPolicy(config: unknown, projectId: string): BranchPolicy {
   const policy = branchPolicyOf(config);
   if (!policy) {
     throw new Error(
-      `プロジェクト ${projectId} の config.branch_policy が無いか形が違う。qt_project_put で {mode: "pr" | "direct", base} を登録する (PJ-04)`,
+      `プロジェクト ${projectId} の config.branch_policy が無いか形が違う。Console のプロジェクトの「ブランチ運用」で登録する`,
     );
   }
   return policy;
@@ -182,25 +182,25 @@ export function profileOf(ctx: LeaseWithContext) {
  * Worker の設定の鍵を持つ行。Muse のつながり (ssh_host・repo_root) は操作するブラウザの台
  * (control_host のホスト) の行、台の決まらない Muse の mac_access はエージェントの行が持つ
  * (台が決まれば、その台の access_policy を読む)。エージェントの無い古い lease はエージェントの行。
- * tool は、その行を登録し直す道具の名前 (断るときの文言に使う)
+ * api は、その行を登録する Hub の API (断るときの文言に使う)
  */
 function configOwnerOf(
   ctx: LeaseWithContext,
   key: string,
-): { label: string; config: Record<string, unknown>; tool: string } {
+): { label: string; config: Record<string, unknown>; api: string } {
   const { agent } = ctx;
   if (!agent)
-    return { label: `agent ${ctx.worker.id}`, config: ctx.worker.config, tool: "qt_agent_put" };
+    return { label: `agent ${ctx.worker.id}`, config: ctx.worker.config, api: "/v1/agents" };
   if (PROVIDER_KEYS.has(key) || (key === "model" && ctx.provider)) {
     if (!ctx.provider)
-      return { label: `agent ${agent.id} の提供先`, config: {}, tool: "qt_provider_put" };
-    return { label: `provider ${ctx.provider.id}`, config: ctx.provider, tool: "qt_provider_put" };
+      return { label: `agent ${agent.id} の提供先`, config: {}, api: "/v1/providers" };
+    return { label: `provider ${ctx.provider.id}`, config: ctx.provider, api: "/v1/providers" };
   }
   if (isAgentConfigKey(agent.kind, key) || key === "mac_access")
-    return { label: `agent ${agent.id}`, config: agent.config ?? {}, tool: "qt_agent_put" };
+    return { label: `agent ${agent.id}`, config: agent.config ?? {}, api: "/v1/agents" };
   const host = profileOf(ctx)?.session === "browser" ? ctx.controlHost : ctx.host;
-  if (!host) return { label: `agent ${agent.id} のホスト`, config: {}, tool: "qt_host_put" };
-  return { label: `host ${host.id}`, config: host.config ?? {}, tool: "qt_host_put" };
+  if (!host) return { label: `agent ${agent.id} のホスト`, config: {}, api: "/v1/hosts" };
+  return { label: `host ${host.id}`, config: host.config ?? {}, api: "/v1/hosts" };
 }
 
 /** Worker が動く台のつながりの設定 (platform などを読む) */
@@ -225,12 +225,12 @@ export function leaseConfigString(ctx: LeaseWithContext, key: string): string {
   const owner = configOwnerOf(ctx, key);
   const value = owner.config[key];
   if (typeof value !== "string" || !value) {
-    throw new Error(`${owner.label} の config.${key} がありません。${owner.tool} で登録する`);
+    throw new Error(`${owner.label} の config.${key} がありません。Hub の ${owner.api} で登録する`);
   }
   return value;
 }
 
-/** Worker の作業の種類。種類ごとに Worker のモデルを選ぶ (agd_eac3a0beb9444473) */
+/** Worker の作業の種類。種類ごとに Worker のモデルを選ぶ */
 export type WorkKind = "code" | "research" | "docs";
 
 export const WORK_KINDS: readonly WorkKind[] = ["code", "research", "docs"];
@@ -259,7 +259,7 @@ export interface StartOptions {
   model?: string;
 }
 
-/** EX-03: すべてのエージェントが実装する操作 */
+/** すべてのエージェントが実装する操作 */
 export interface AgentAdapter {
   kind: WorkerKind;
   start(
@@ -292,8 +292,7 @@ export interface AgentAdapter {
   close(lease: LeaseWithContext): Promise<void>;
 }
 
-/** 作業ブランチ名の既定 (QT-BRANCH が無い古い指示書向けの fallback)。
- *  FIX-22 / R-33: 命名規則は廃止され、ブランチは QT-BRANCH で指定する */
+/** 作業ブランチ名の既定。指示書に QT-BRANCH が無いときだけ使う */
 export function qtBranchName(taskId: string, slug: string): string {
   return `qt/${taskId}-${slug}`;
 }

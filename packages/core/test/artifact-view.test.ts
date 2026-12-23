@@ -15,7 +15,7 @@ describe("成果物のまとまり", () => {
     expect(artifactGroupOf("file")).toBe("report");
     expect(artifactGroupOf("pr")).toBe("pr");
     expect(artifactGroupOf("commit")).toBe("commit");
-    for (const kind of ["verify_check", "organizer_run", "dreaming_proposal"]) {
+    for (const kind of ["verify_check", "worker_text"]) {
       expect(artifactGroupOf(kind)).toBeNull();
       expect(HUMAN_ARTIFACT_KINDS).not.toContain(kind);
     }

@@ -1,5 +1,5 @@
-// OpenSSH の鍵と証明書 (6.13, H-08)。WebCrypto の Ed25519 だけで組み立てる。
-// 形式は OpenSSH PROTOCOL.certkeys / PROTOCOL.key に従う (V-21 で実地検証済み)。
+// OpenSSH の鍵と証明書。WebCrypto の Ed25519 だけで組み立てる。
+// 形式は OpenSSH PROTOCOL.certkeys / PROTOCOL.key に従う。
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -135,7 +135,7 @@ export function parseOpenSshPrivateKey(pem: string): { seed: Uint8Array; publicR
 }
 
 /**
- * SSH_CA_PRIVATE_KEY の中身を読む。ssh-keygen が作る OpenSSH 形式が正規 (12.1)。
+ * SSH_CA_PRIVATE_KEY の中身を読む。ssh-keygen が作る OpenSSH 形式が正規。
  * それ以外に、種 (32バイト) の base64 も受け付ける (試験と開発用)。
  */
 export async function loadCaKey(
@@ -164,7 +164,7 @@ export interface UserCertParams {
   principals: string[];
   validAfter: number; // unix 秒
   validBefore: number; // unix 秒
-  /** 8バイト。省略時は発行ごとに乱数 (FIX-14) */
+  /** 8バイト。省略時は発行ごとに乱数 */
   serial?: Uint8Array;
 }
 
@@ -172,7 +172,7 @@ export interface UserCertParams {
 export async function signUserCert(params: UserCertParams): Promise<string> {
   const nonce = crypto.getRandomValues(new Uint8Array(32));
   const principalsBuf = concatBytes(...params.principals.map((p) => sshString(enc.encode(p))));
-  // 拡張は permit-pty だけ (FIX-14)。X11・agent・ポート転送は付けない
+  // 拡張は permit-pty だけ。X11・agent・ポート転送は付けない
   const extensionsBuf = concatBytes(
     sshString(enc.encode("permit-pty")),
     sshString(new Uint8Array(0)),

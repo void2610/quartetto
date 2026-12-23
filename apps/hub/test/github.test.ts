@@ -1,4 +1,4 @@
-// FIX-22: GitHub webhook (10節) と PJ-01〜PJ-03、GH-06 のテスト
+// GitHub webhook と、プロジェクトのアーカイブ・再送のテスト
 import { createHmac, generateKeyPairSync } from "node:crypto";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -121,7 +121,7 @@ afterAll(async () => {
   await mf.dispose();
 });
 
-describe("署名と形式 (H-09, GH-01)", () => {
+describe("署名と形式", () => {
   it("署名が正しければ 202 で処理する", async () => {
     const res = await webhook("pull_request", prPayload());
     expect(res.status).toBe(202);
@@ -169,7 +169,7 @@ describe("署名と形式 (H-09, GH-01)", () => {
   });
 });
 
-describe("同じ配信の2回目 (GH-03)", () => {
+describe("同じ配信の2回目", () => {
   it("2回目は duplicate で、状態は変わらない", async () => {
     const payload = prPayload({
       action: "closed",
@@ -195,7 +195,7 @@ describe("同じ配信の2回目 (GH-03)", () => {
   });
 });
 
-describe("登録ゲート (GH-02)", () => {
+describe("登録ゲート", () => {
   it("未登録のリポジトリは 202 で捨て、記録しない", async () => {
     const payload = prPayload();
     (payload.repository as { full_name: string }).full_name = "someone/unknown";
@@ -232,7 +232,7 @@ describe("登録ゲート (GH-02)", () => {
   });
 });
 
-describe("GH-04 の state 遷移", () => {
+describe("state 遷移", () => {
   it("純粋関数の遷移表", () => {
     expect(nextPrState(null, { kind: "pull_request", action: "opened" })).toBe("open");
     expect(
@@ -374,7 +374,7 @@ describe("ciFromSuites", () => {
   });
 });
 
-describe("GH-05 の要約", () => {
+describe("要約", () => {
   it("summarizeBody は500文字に切り、秘密の行を落とす", () => {
     const body = `通常の行\nトークン ghp_1234567890 を含む行\n${"あ".repeat(600)}`;
     const summary = summarizeBody(body);
@@ -399,7 +399,7 @@ describe("GH-05 の要約", () => {
   });
 });
 
-describe("GH-08 の repo_changed", () => {
+describe("repo_changed", () => {
   async function repoChangedEvents(): Promise<{ payload: Record<string, unknown> }[]> {
     const events = await req("/v1/events?limit=500");
     const items = (events.body as { items: { type: string; payload: Record<string, unknown> }[] })
@@ -489,8 +489,8 @@ describe("GH-08 の repo_changed", () => {
   });
 });
 
-describe("PJ-01〜PJ-03 と project_archived", () => {
-  it("PJ-01: App が入っていなければ 422 app_not_installed", async () => {
+describe("プロジェクトのアーカイブと project_archived", () => {
+  it("App が入っていなければ 422 app_not_installed", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("not found", { status: 404 })),
@@ -504,7 +504,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     vi.unstubAllGlobals();
   });
 
-  it("PJ-01: App が入っていれば 201、重複 repo は 409 で既存 id を返す", async () => {
+  it("App が入っていれば 201、重複 repo は 409 で既存 id を返す", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("{}", { status: 200 })),
@@ -526,7 +526,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     vi.unstubAllGlobals();
   });
 
-  it("PJ-01: repo の形式が違えば 400", async () => {
+  it("repo の形式が違えば 400", async () => {
     const res = await req("/v1/projects", {
       method: "POST",
       body: JSON.stringify({ name: "Bad", repo: "no-slash", config: PROJECT_CONFIG }),
@@ -534,7 +534,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
     expect(res.status).toBe(400);
   });
 
-  it("PJ-02: archive は 200、2回目は 409 project_archived、archived には lease を出さない", async () => {
+  it("archive は 200、2回目は 409 project_archived、archived には lease を出さない", async () => {
     const first = await req("/v1/projects/demo/archive", { method: "POST", body: "{}" });
     expect(first.status).toBe(200);
     expect((first.body as { status: string }).status).toBe("archived");
@@ -577,7 +577,7 @@ describe("PJ-01〜PJ-03 と project_archived", () => {
   });
 });
 
-describe("GH-06 の再送と App JWT", () => {
+describe("再送と App JWT", () => {
   it("createAppJwt は RS256 で iss と寿命を持つ (PKCS#1 を包む)", async () => {
     const jwt = await createAppJwt("123456", PKCS1_PEM, 1_700_000_000);
     const [header, payload] = jwt.split(".");
@@ -633,7 +633,7 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
   }
 
   it("webhook が作る PR artifact に project_id が入り、GET /v1/prs で返る", async () => {
-    // demo は PJ-02 のテストで archived になっているため、この検証専用の project を使う
+    // demo はアーカイブのテストで archived になっているため、この検証専用の project を使う
     await req("/v1/projects/link", {
       method: "PUT",
       body: JSON.stringify(projectBody("Link", "sample-team/link")),
@@ -689,7 +689,7 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
   });
 });
 
-describe("GH-07 PR の状態の突き合わせ", () => {
+describe("PR の状態の突き合わせ", () => {
   const ts = "2026-12-04T00:00:00.000Z";
   async function seed(number: number, state: string, extra: Record<string, unknown> = {}) {
     const data = {

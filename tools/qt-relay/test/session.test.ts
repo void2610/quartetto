@@ -112,7 +112,7 @@ async function* inputOf(chunks: Uint8Array[]): AsyncIterable<Uint8Array> {
   for (const chunk of chunks) yield chunk;
 }
 
-describe("UpSender (RL-03)", () => {
+describe("UpSender", () => {
   it("64KiB ごとに割り、seq を連番で送る", async () => {
     const posts: { seq: number; size: number }[] = [];
     const sender = new UpSender(async (seq, data) => {
@@ -128,7 +128,7 @@ describe("UpSender (RL-03)", () => {
     expect(sender.nextSeq).toBe(3);
   });
 
-  it("POST を並行に飛ばす (FIX-20)。往復の遅延があっても詰まらない", async () => {
+  it("POST を並行に飛ばす。往復の遅延があっても詰まらない", async () => {
     let concurrent = 0;
     let maxConcurrent = 0;
     const sender = new UpSender(async () => {
@@ -154,7 +154,7 @@ describe("UpSender (RL-03)", () => {
   });
 });
 
-describe("DownTracker (RL-03)", () => {
+describe("DownTracker", () => {
   it("受信済みバイト数を数え、55秒で張り直しと判定する", () => {
     const tracker = new DownTracker(1000);
     tracker.note(5);
@@ -167,7 +167,7 @@ describe("DownTracker (RL-03)", () => {
   });
 });
 
-describe("runRelaySession (RL-03)", () => {
+describe("runRelaySession", () => {
   it("open → up (連番) → down → close の流れで双方向に流す", async () => {
     const relay = new FakeRelay();
     const written: Uint8Array[] = [];
@@ -237,7 +237,7 @@ describe("runRelaySession (RL-03)", () => {
   };
   const tick = (ms = 50): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-  it("FIX-29: シグナルで終わったときに /close が送られる", async () => {
+  it("シグナルで終わったときに /close が送られる", async () => {
     const relay = new FakeRelay();
     const controller = new AbortController();
     const session = runRelaySession({
@@ -258,7 +258,7 @@ describe("runRelaySession (RL-03)", () => {
     expect(result.terminated).toBe(true);
   });
 
-  it("FIX-29: 標準出力への書き込みが失敗 (EPIPE) したら /close が送られる", async () => {
+  it("標準出力への書き込みが失敗 (EPIPE) したら /close が送られる", async () => {
     const relay = new FakeRelay();
     const session = runRelaySession({
       webSocket: null,
@@ -281,7 +281,7 @@ describe("runRelaySession (RL-03)", () => {
     expect(result.terminated).toBe(true);
   });
 
-  it("FIX-29: /close の応答が返らなくてもタイムアウトで終わる", async () => {
+  it("/close の応答が返らなくてもタイムアウトで終わる", async () => {
     const relay = new FakeRelay();
     relay.hangClose = true;
     const started = Date.now();
@@ -302,7 +302,7 @@ describe("runRelaySession (RL-03)", () => {
   });
 });
 
-describe("wireTermination (FIX-29)", () => {
+describe("wireTermination", () => {
   it("SIGTERM / SIGHUP / SIGINT で abort する", () => {
     for (const sig of ["SIGTERM", "SIGHUP", "SIGINT"]) {
       const proc = new EventEmitter();
@@ -342,7 +342,7 @@ describe("cli の引数と環境変数", () => {
     expect(() => resolveConfig({ QT_HUB_URL: "https://h" })).toThrow(/QT_HUB_TOKEN/);
   });
 
-  it("QT_HUB_TOKEN_FILE があれば、そのファイルのトークンを環境変数より優先する (FIX-32)", () => {
+  it("QT_HUB_TOKEN_FILE があれば、そのファイルのトークンを環境変数より優先する", () => {
     const reads: string[] = [];
     const readFile = (path: string) => {
       reads.push(path);

@@ -12,7 +12,7 @@ export interface GuardContext {
   runVerify?: (
     rev?: string,
   ) => Promise<{ ok: boolean; stage: string; tail: string; refusal?: string }>;
-  /** DP-02 の場合だけ true。wrangler rollback を verify なしで許可する */
+  /** 障害で前の版へ戻す場合だけ true。wrangler rollback を verify なしで許可する */
   dp02?: boolean;
   /** PR 作成時に対象のプロジェクトが特定できない場合も、Hub への照会失敗とは区別する。 */
   projectPolicies?: Record<string, "pr" | "direct"> | null;

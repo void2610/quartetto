@@ -26,7 +26,7 @@ export function resourceQueries(
   leasesFor: ReturnType<typeof taskQueries>["leasesFor"],
 ) {
   const projects = async (): Promise<ConsoleProjectItem[]> => {
-    // FIX-66: 並びは sort_order の順 (同点は id 順)。移行前の行は NULL なので末尾に寄せる
+    // 並びは sort_order の順 (同点は id 順)。移行前の行は NULL なので末尾に寄せる
     const { results } = await db
       .prepare(
         "SELECT * FROM projects WHERE status = 'active' ORDER BY sort_order IS NULL, sort_order, id",
@@ -53,7 +53,7 @@ export function resourceQueries(
   };
 
   const pools = async (): Promise<ConsolePoolItem[]> => {
-    // FIX-60: 使用数は pool ごとに数えず、GROUP BY の1回でまとめて数える
+    // 使用数は pool ごとに数えず、GROUP BY の1回でまとめて数える
     const [{ results }, { results: counts }] = await Promise.all([
       db.prepare("SELECT * FROM pool_state ORDER BY id").all<{
         id: string;

@@ -1,4 +1,4 @@
-// leases と候補 (6.5, 6.6, 6.7, 6.8)。資源の制約は lease の取得でだけ強制する (C-04)。
+// leases と候補。資源の制約は lease の取得でだけ強制する。
 // 配り先はエージェントと台の 2 つから計算し、Claude API は提供先 (providers) ごとに開く。
 import {
   agentFitsHost,
@@ -460,7 +460,7 @@ async function assertHostFits(
 }
 
 /**
- * projects.config.default_requires (PJ-04)。requires を渡さない lease はこれを使う。
+ * projects.config.default_requires。requires を渡さない lease はこれを使う。
  * 値が無いプロジェクトは補わずに誤りにする (config の登録で必須)
  */
 export function projectDefaultRequires(projectId: string, configText: string): string[] {
@@ -468,7 +468,7 @@ export function projectDefaultRequires(projectId: string, configText: string): s
   if (!Array.isArray(value) || !value.every((v) => typeof v === "string")) {
     throw new ApiError(
       "validation_failed",
-      `project ${projectId} has no config.default_requires; register it with qt_project_put`,
+      `project ${projectId} has no config.default_requires; register it in the Console project settings`,
       { missing: ["config.default_requires"], project_id: projectId },
     );
   }
@@ -483,7 +483,7 @@ function assertManualLease(lease: LeaseRow) {
 export function leaseRoutes() {
   const app = new Hono<{ Bindings: Env; Variables: HubVariables }>();
 
-  // 候補 (6.7)
+  // 候補
   app.get("/candidates", async (c) => {
     const url = new URL(c.req.url);
     const projectId = url.searchParams.get("project_id") ?? "";
@@ -522,7 +522,7 @@ export function leaseRoutes() {
     });
   });
 
-  // lease の取得 (L-01, L-02, L-03)
+  // lease の取得
   app.post("/leases", async (c) => {
     const input = leaseCreateSchema.strict().parse(await c.req.json());
     const db = c.env.DB;
@@ -531,7 +531,7 @@ export function leaseRoutes() {
       .bind(input.project_id)
       .first<{ config: string; status?: string }>();
     if (!project) throw notFound("project");
-    // PJ-02 / C-02: archived のプロジェクトには新しい lease を発行しない
+    // archived のプロジェクトには新しい lease を発行しない
     if (project.status === "archived") {
       throw new ApiError("project_archived", "project is archived");
     }
@@ -559,7 +559,7 @@ export function leaseRoutes() {
       };
       const ok = await tryAcquire(db, leaseId, placement, input.project_id, input.task_id ?? null);
       if (!ok) throw await diagnoseFailure(db, placement, input.project_id);
-      // L-06: 取得のたびにイベントを記録する
+      // 取得のたびにイベントを記録する
       await addEvent(db, { taskId: input.task_id ?? null, leaseId }, "lease.acquired", {
         agent_id: candidate.agent_id,
         provider_id: candidate.provider_id,
@@ -719,7 +719,7 @@ export function leaseRoutes() {
     return c.json(leaseOut(lease));
   });
 
-  // external_ref は浅いマージ。返した lease は 409 (6.8)
+  // external_ref は浅いマージ。返した lease は 409
   app.patch("/leases/:id", async (c) => {
     const db = c.env.DB;
     const lease = await getLease(db, c.req.param("id"));
@@ -826,7 +826,7 @@ export function leaseRoutes() {
     return c.json(leaseOut(updated));
   });
 
-  // lease の返却 (L-04)。すでに返していれば何もせず 200
+  // lease の返却。すでに返していれば何もせず 200
   app.post("/leases/:id/release", async (c) => {
     const db = c.env.DB;
     const lease = await getLease(db, c.req.param("id"));

@@ -27,7 +27,7 @@ async function rejection(promise: Promise<unknown>): Promise<ApiError> {
   throw new Error("拒否されませんでした");
 }
 
-describe("authenticate (H-03, FIX-32)", () => {
+describe("authenticate", () => {
   const secrets = { HUB_TOKEN, RELAY_AGENT_TOKENS };
 
   it("HUB_TOKEN は hub_token として通る", async () => {
@@ -86,7 +86,7 @@ describe("authenticate (H-03, FIX-32)", () => {
   });
 });
 
-describe("createRelayAuthRecorder (FIX-32)", () => {
+describe("createRelayAuthRecorder", () => {
   function memoryStore() {
     const events: { type: string; payload: Record<string, unknown>; at: string }[] = [];
     let queries = 0;
@@ -154,7 +154,7 @@ describe("createRelayAuthRecorder (FIX-32)", () => {
   });
 });
 
-describe("Hub の認証ミドルウェア (H-03, FIX-32)", () => {
+describe("Hub の認証ミドルウェア", () => {
   let mf: Miniflare;
   let env: Env;
   const app = createApp();

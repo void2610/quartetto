@@ -7,8 +7,8 @@ import { decodedLaunch, startFixtureWorker } from "./worker-start-fixture.js";
 
 const HUB = "https://hub.example";
 const LEASE = "lse_bbbbbbbbbbbbbbbb";
-const PREV = "lse_9804759355534fb4";
-const TASK = "tsk_2dda2fe4a9904da4";
+const PREV = "lse_aaaaaaaaaaaaaaaa";
+const TASK = "tsk_aaaaaaaaaaaaaaaa";
 const WORKDIR = "/Users/user/Documents/GitHub/demo";
 const PATCH = `/Users/user/.local/share/quartetto/salvage/${PREV}-20261205112000.patch`;
 
@@ -187,7 +187,7 @@ describe("leftover-work の段", () => {
   });
 
   it("前の Worker の作業ブランチのままの書きかけは写さず、アダプターの続きの再開に任せる", async () => {
-    const branch = "work/tsk_2dda2fe4a9904da4";
+    const branch = "work/tsk_aaaaaaaaaaaaaaaa";
     const { caps, scripts } = fakeCaps({
       branch,
       leases: [prevLease({ external_ref: { workdir: WORKDIR, brief_branch: branch } })],

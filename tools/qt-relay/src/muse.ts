@@ -10,7 +10,7 @@ const BAKED_HUB_URL = "__QUARTETTO_HUB_URL__";
 /** 証明書 (1時間) の残りがこれを切ったら取り直す */
 export const CERT_RENEW_MARGIN_MS = 10 * 60_000;
 
-/** 親の接続を残す時間。中継が無通信の stream を閉じる 10 分 (RL-06) より先に、親が自分で抜けるようにする */
+/** 親の接続を残す時間。中継が無通信の stream を閉じる 10 分 より先に、親が自分で抜けるようにする */
 export const MUSE_CONTROL_PERSIST = "5m";
 
 /** 親の接続を張る間のロック。これより古いロックは、落ちた呼び出しの残りとして外す */

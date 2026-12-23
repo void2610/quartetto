@@ -102,7 +102,7 @@ const fakeDriver: DriverLike = {
   files: async (verb, path, from, out) => ({ verb, path, from: from ?? null, out: out ?? null }),
 };
 
-describe("qt-muse CLI (MU-03, MU-05)", () => {
+describe("qt-muse CLI", () => {
   it("引数を解釈する。不正なら UsageError (終了コード2)", () => {
     expect(parseArgs(["status", "--task", "https://muse.ai/t"])).toEqual({
       command: "status",
@@ -139,7 +139,7 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     expect(out.task_url).toContain("goal=3");
   });
 
-  it("history は {messages: [{role, text}]} を返し、--last で末尾だけ取る (MU-03, FIX-24)", async () => {
+  it("history は {messages: [{role, text}]} を返し、--last で末尾だけ取る", async () => {
     const all = await runCommand(fakeDriver, parseArgs(["history", "--task", "u"]));
     expect(all).toEqual({
       messages: [
@@ -257,7 +257,7 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
     expect(seen).toEqual(["tsk_0123456789abcdef", "work/tsk_0123456789abcdef"]);
   });
 
-  it("list は --limit を解釈し、既定は20、出力は tasks の形 (FIX-21)", async () => {
+  it("list は --limit を解釈し、既定は20、出力は tasks の形", async () => {
     const five = (await runCommand(fakeDriver, parseArgs(["list", "--limit", "5"]))) as {
       tasks: { task_url: string; title: string; updated_at: string | null }[];
     };
@@ -329,7 +329,7 @@ describe("qt-muse CLI (MU-03, MU-05)", () => {
   });
 });
 
-describe("panel (MU-20)", () => {
+describe("panel", () => {
   it("--task が無ければ muse.ai の既定の画面、--limit で件数を絞る", async () => {
     const out = (await runCommand(fakeDriver, parseArgs(["panel", "--limit", "2"]))) as {
       status: string;
@@ -346,7 +346,7 @@ describe("panel (MU-20)", () => {
   });
 });
 
-describe("状態の整形 (MU-04)", () => {
+describe("状態の整形", () => {
   it("本物の承認カードがあれば needs_approval、停止ボタンがあれば running", () => {
     expect(
       toMuseStatus({

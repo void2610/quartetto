@@ -1,5 +1,5 @@
-// Console (15節) の型と検証。外部依存なし (MR-02: mod へコピーされる)。
-// RPC の入出力の型は Hub と Console がここで共有する (CN-09)。
+// Console の型と検証。外部依存なし (mod へコピーされる)。
+// RPC の入出力の型は Hub と Console がここで共有する。
 export * from "./console-types.js";
 export * from "./console-tasks.js";
 export * from "./console-events.js";

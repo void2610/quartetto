@@ -51,7 +51,7 @@ esac
     expect(held).toMatchObject({
       status: "held",
       lease_id,
-      reason: expect.stringMatching(/main.*EX-05/),
+      reason: expect.stringMatching(/main.*見つかりません/),
     });
 
     await start.control("set_branch", branch);

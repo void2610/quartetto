@@ -1,4 +1,4 @@
-/** 要求ラベル r を能力ラベル c が満たすのは c === r または c が r + ":" で始まるとき (M-01) */
+/** 要求ラベル r を能力ラベル c が満たすのは c === r または c が r + ":" で始まるとき */
 export function satisfies(capability: string, requirement: string): boolean {
   return capability === requirement || capability.startsWith(`${requirement}:`);
 }
