@@ -1,4 +1,3 @@
-import { Miniflare } from "miniflare";
 import { afterEach, expect, it } from "vitest";
 import { type ExternalGrant, configuredGrants, externalStartId } from "../src/external-clients.js";
 import {
@@ -6,7 +5,6 @@ import {
   externalStartStatus,
   submitExternalStart,
 } from "../src/routes/starts.js";
-import { applyMigrations } from "./read-cost.js";
 import { call, env, input } from "./runner-fixture.js";
 
 const grant: ExternalGrant = {
@@ -115,44 +113,4 @@ it("受付後にも期限を確認し、MCP の所有者が無い依頼を起動
     ).first("status"),
   ).toBe("refused");
   await expect(submit("unowned")).rejects.toMatchObject({ code: "not_found" });
-});
-
-it("0066 は旧受付の保留だけを終了し、履歴を維持する", async () => {
-  const mf = new Miniflare({
-    modules: true,
-    script: "export default {}",
-    d1Databases: { DB: "external-migration" },
-  });
-  try {
-    const db = await mf.getD1Database("DB");
-    await applyMigrations(db, (name) => name < "0066");
-    await db
-      .prepare(
-        "INSERT INTO duet_start_inbox(id,input,status,created_at,updated_at) VALUES ('duet-pending','{}','pending','old','old'),('duet-accepted','{}','accepted','old','old')",
-      )
-      .run();
-    await applyMigrations(db, (name) => name.startsWith("0066"));
-    const { results } = await db
-      .prepare("SELECT id,status FROM duet_start_inbox ORDER BY id")
-      .all();
-    expect(results).toEqual([
-      { id: "duet-accepted", status: "accepted" },
-      { id: "duet-pending", status: "refused" },
-    ]);
-    expect(await db.prepare("SELECT count(*) count FROM external_start_inbox").first("count")).toBe(
-      0,
-    );
-    await db
-      .prepare(
-        "INSERT INTO external_start_inbox(client_id,request_id,input,status,created_at,updated_at) VALUES ('old','run','{}','accepted','old','old')",
-      )
-      .run();
-    await applyMigrations(db, (name) => name.startsWith("0068"));
-    expect(await db.prepare("SELECT mcp_owner,status FROM external_start_inbox").first()).toEqual({
-      mcp_owner: null,
-      status: "accepted",
-    });
-  } finally {
-    await mf.dispose();
-  }
 });

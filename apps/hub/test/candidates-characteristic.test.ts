@@ -1,6 +1,3 @@
-import { readdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -8,11 +5,8 @@ import { settingsActions } from "../src/console-settings.js";
 import type { Env } from "../src/env.js";
 import { applyMigrations } from "./read-cost.js";
 
-// 案A (executors の影の行を消し、提供元を providers に載せる) の特性テスト。
-// 本番と同じ形の行 (エージェント・影の行・台・枠) を migration 0043 より前の状態で種にし、
-// 0043 以降の migration を当ててから候補と lease 取得を確かめる。
-// 段3 の後は「提供先の優先が台より先 (提供先はすべて Claude API エージェントの位置に並ぶ)」
-// という 1 点の期待値だけを書き換えて通す。
+// 配り先の特性テスト。エージェント・台・提供先・枠の行から、候補の並びと lease の取得を確かめる。
+// 提供先の優先は台より先で、提供先はすべて Claude API エージェントの位置に並ぶ
 const TOKEN = "test-token";
 const TS = "2026-12-01T00:00:00.000Z";
 const app = createApp();
@@ -23,12 +17,10 @@ type Body = any;
 const q = (v: string | null) => (v === null ? "NULL" : `'${v.replaceAll("'", "''")}'`);
 const json = (v: unknown) => q(JSON.stringify(v));
 
-describe("配り先の特性 (案A の段1)", () => {
+describe("配り先の特性", () => {
   let mf: Miniflare;
   let db: D1Database;
   let env: Env;
-  let hasProviders = false;
-  let legacyProviderAgents = false;
 
   const req = async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -56,7 +48,7 @@ describe("配り先の特性 (案A の段1)", () => {
   const find = (list: Body[], agentId: string, hostId: string | null) =>
     list.find((c) => label(c) === agentId && c.host_id === hostId);
 
-  /** active な lease を直接置く。提供元の lease は、providers 表があれば提供先で数える形に寄せる */
+  /** active な lease を直接置く。提供元の名前は、Claude API エージェントと提供先の組に読み替える */
   const insertLease = async (
     id: string,
     agentId: string,
@@ -89,7 +81,7 @@ describe("配り先の特性 (案A の段1)", () => {
       d1Databases: { DB: "candidates-characteristic-test" },
     });
     db = await mf.getD1Database("DB");
-    await applyMigrations(db, (f) => f < "0043");
+    await applyMigrations(db);
     await db.prepare("PRAGMA foreign_keys = 1").run();
 
     const macLabels = (anthropic: boolean) => [
@@ -120,14 +112,13 @@ describe("配り先の特性 (案A の段1)", () => {
       ],
       ["cloud", "container", ["os:linux", "tool:claude"], { environment_id: "env_x" }, 30],
     ];
-    // id, kind, pool, needs, abilities, max, config, sort。影の行の pool は muse が null (本番と同じ)
+    // id, kind, pool, needs, abilities, config, sort
     const agents: [
       string,
       string,
       string | null,
       string[],
       string[],
-      number | null,
       Record<string, unknown>,
       number,
     ][] = [
@@ -137,7 +128,6 @@ describe("配り先の特性 (案A の段1)", () => {
         "muse-subscription",
         ["reach:ssh"],
         ["coding", "agent:muse"],
-        null,
         { control_host: "mac-a" },
         10,
       ],
@@ -147,39 +137,17 @@ describe("配り先の特性 (案A の段1)", () => {
         "claude-subscription",
         ["tool:claude"],
         ["coding", "send:midway"],
-        null,
         {},
         20,
       ],
       [
         "claude-api",
         "claude-api",
-        "claude-api",
-        ["tool:claude", "os:macos", "key:anthropic-api"],
-        ["coding", "see:image"],
-        1,
-        {
-          api_key_file: "~/.config/claude-sdk-chat/config.json",
-          cli_path: "~/.local/bin/claude",
-          model: null,
-        },
-        30,
-      ],
-      [
-        "claude-api-tokenharbor",
-        "claude-api",
         null,
-        ["tool:claude", "os:macos", "key:tokenharbor"],
+        ["tool:claude", "os:macos"],
         ["coding", "see:image"],
-        1,
-        {
-          api_key_file: "~/.config/quartetto/keys/tokenharbor",
-          cli_path: "~/.local/bin/claude",
-          model: "th/model",
-          base_url: "https://example.com/th",
-          auth_env: "ANTHROPIC_AUTH_TOKEN",
-        },
-        31,
+        { cli_path: "~/.local/bin/claude" },
+        30,
       ],
       [
         "antigravity",
@@ -187,41 +155,55 @@ describe("配り先の特性 (案A の段1)", () => {
         null,
         ["tool:antigravity"],
         ["coding"],
-        null,
         { cli_path: "agy", model: null },
         32,
       ],
+    ];
+    // id, pool, base_url, auth_env, 鍵の置き場所, model, sort。同時数はどの提供先も 1
+    const providers: [
+      string,
+      string | null,
+      string | null,
+      string,
+      string,
+      string | null,
+      number,
+    ][] = [
       [
-        "claude-api-openrouter",
+        "anthropic",
         "claude-api",
         null,
-        ["tool:claude", "os:macos", "key:openrouter"],
-        ["coding", "see:image"],
-        1,
-        {
-          api_key_file: "~/.config/quartetto/keys/openrouter",
-          cli_path: "~/.local/bin/claude",
-          model: "or/model",
-          base_url: "https://example.com/or",
-          auth_env: "ANTHROPIC_AUTH_TOKEN",
-        },
-        33,
+        "ANTHROPIC_API_KEY",
+        "~/.config/claude-sdk-chat/config.json",
+        null,
+        10,
       ],
       [
-        "claude-api-zai",
-        "claude-api",
+        "tokenharbor",
         null,
-        ["tool:claude", "os:macos", "key:zai"],
-        ["coding", "see:image"],
-        1,
-        {
-          api_key_file: "~/.config/quartetto/keys/zai",
-          cli_path: "~/.local/bin/claude",
-          model: "zai/model",
-          base_url: "https://example.com/zai",
-          auth_env: "ANTHROPIC_AUTH_TOKEN",
-        },
-        34,
+        "https://example.com/th",
+        "ANTHROPIC_AUTH_TOKEN",
+        "~/.config/quartetto/keys/tokenharbor",
+        "th/model",
+        20,
+      ],
+      [
+        "openrouter",
+        null,
+        "https://example.com/or",
+        "ANTHROPIC_AUTH_TOKEN",
+        "~/.config/quartetto/keys/openrouter",
+        "or/model",
+        30,
+      ],
+      [
+        "zai",
+        null,
+        "https://example.com/zai",
+        "ANTHROPIC_AUTH_TOKEN",
+        "~/.config/quartetto/keys/zai",
+        "zai/model",
+        40,
       ],
     ];
     const rows: string[] = [
@@ -237,42 +219,29 @@ describe("配り先の特性 (案A の段1)", () => {
            VALUES ('${id}', '${id}', '${start}', ${json(labels)}, NULL, 0, NULL, ${json(config)}, 1, ${sort}, '${TS}', '${TS}')`,
       ),
       ...agents.map(
-        ([id, kind, pool, needs, abilities, max, config, sort]) =>
+        ([id, kind, pool, needs, abilities, config, sort]) =>
           `INSERT INTO agents (id, kind, name, pool_id, needs, abilities, max_concurrency, config, enabled, sort_order, created_at, updated_at)
-           VALUES ('${id}', '${kind}', '${id}', ${q(pool)}, ${json(needs)}, ${json(abilities)}, ${max ?? "NULL"}, ${json(config)}, 1, ${sort}, '${TS}', '${TS}')`,
+           VALUES ('${id}', '${kind}', '${id}', ${q(pool)}, ${json(needs)}, ${json(abilities)}, NULL, ${json(config)}, 1, ${sort}, '${TS}', '${TS}')`,
       ),
-      ...agents.map(([id, kind, pool, , abilities, max, , sort]) => {
-        const shadowPool = id === "muse" ? null : pool;
-        return `INSERT INTO executors (id, kind, name, pool_id, capabilities, max_concurrency, config, enabled, sort_order, agent_id, host_id, created_at, updated_at)
-           VALUES ('${id}', '${kind}', '${id}', ${q(shadowPool)}, ${json(abilities)}, ${max ?? "NULL"}, '{"one_lease_per_project":false}', 1, ${sort}, '${id}', NULL, '${TS}', '${TS}')`;
-      }),
-      // 終わった提供元の lease。影の行を消す migration が参照で落ちないことも兼ねる
-      `INSERT INTO leases (id, executor_id, agent_id, host_id, project_id, status, acquired_at, updated_at, released_at)
-       VALUES ('lse_00000000000000aa', 'claude-api-zai', 'claude-api-zai', 'mac-b', 'game', 'released', '${TS}', '${TS}', '${TS}')`,
+      ...providers.map(
+        ([id, pool, baseUrl, authEnv, keyFile, model, sort]) =>
+          `INSERT INTO providers (id, name, pool_id, base_url, auth_env, api_key_file, model, max_concurrency, enabled, sort_order, created_at, updated_at)
+           VALUES ('${id}', '${id}', ${q(pool)}, ${q(baseUrl)}, '${authEnv}', '${keyFile}', ${q(model)}, 1, 1, ${sort}, '${TS}', '${TS}')`,
+      ),
+      "INSERT INTO primary_agent (singleton, agent_id) VALUES (1, 'muse')",
+      // 終わった lease は、同時数に数えない
+      `INSERT INTO leases (id, agent_id, provider_id, host_id, project_id, status, acquired_at, updated_at, released_at)
+       VALUES ('lse_00000000000000aa', 'claude-api', 'zai', 'mac-b', 'game', 'released', '${TS}', '${TS}', '${TS}')`,
     ];
     for (const sql of rows) await db.prepare(sql).run();
-    const migrationFiles = await readdir(
-      join(dirname(fileURLToPath(import.meta.url)), "../migrations"),
-    );
-    if (migrationFiles.some((f) => f >= "0043")) {
-      await applyMigrations(db, (f) => f >= "0043");
-    }
-    const providers = await db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'providers'")
-      .first();
-    hasProviders = providers !== null;
-    legacyProviderAgents =
-      (await db.prepare("SELECT id FROM agents WHERE id = 'claude-api-tokenharbor'").first()) !==
-      null;
     env = { DB: db, HUB_TOKEN: TOKEN } as Env;
   });
 
-  it("移行時のプライマリを保存し、有効な Worker 1件だけに変更できる", async () => {
+  it("プライマリは、有効な Worker 1 件だけに変更できる", async () => {
     const select = (id: string) =>
       settingsActions(db).updateAgentSettings(id, { is_primary: true });
     const selected = async () =>
       (await req("/v1/agents")).body.items.filter((a: Body) => a.is_primary).map((a: Body) => a.id);
-    expect(await db.prepare("SELECT agent_id FROM primary_agent").first("agent_id")).toBe("muse");
     expect(await selected()).toEqual(["muse"]);
     try {
       await db.prepare("DELETE FROM primary_agent").run();

@@ -1,6 +1,3 @@
-import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -10,6 +7,7 @@ import { ApiError } from "../src/errors.js";
 import { RelayCore } from "../src/relay-core.js";
 import { writeRelayAgentStatus } from "../src/relay-status.js";
 import { wrapD1Database } from "./d1-limit.js";
+import { applyMigrations } from "./read-cost.js";
 
 const HUB_TOKEN = "hub-token";
 const AGENT_TOKEN = "agent-token-mac-b";
@@ -103,28 +101,7 @@ beforeAll(async () => {
     d1Databases: { DB: "quartetto-relay-test" },
   });
   const db = wrapD1Database(await mf.getD1Database("DB"));
-  const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
-  const sql = [
-    await readFile(join(migrationsDir, "0001_init.sql"), "utf8"),
-    await readFile(join(migrationsDir, "0002_github_webhook.sql"), "utf8"),
-    await readFile(join(migrationsDir, "0014_muse_keys.sql"), "utf8"),
-    await readFile(join(migrationsDir, "0041_relay_agent_status.sql"), "utf8"),
-    await readFile(join(migrationsDir, "0053_organizer_tokens.sql"), "utf8"),
-  ].join("\n");
-  const statements: string[] = [];
-  let current = "";
-  let inTrigger = false;
-  for (const line of sql.split("\n")) {
-    current += `${line}\n`;
-    if (/CREATE TRIGGER/i.test(line)) inTrigger = true;
-    if (line.trimEnd().endsWith(";")) {
-      if (inTrigger && !/^\s*END;/.test(line)) continue;
-      inTrigger = false;
-      statements.push(current.trim().replace(/;$/, ""));
-      current = "";
-    }
-  }
-  await db.batch(statements.filter((s) => s.length > 0).map((s) => db.prepare(s)));
+  await applyMigrations(db);
   env = {
     DB: db,
     HUB_TOKEN,
@@ -157,7 +134,7 @@ async function call(
   return { status: res.status, text, body };
 }
 
-describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
+describe("SSH 中継の入口", () => {
   it("エージェント接続口はその Mac のトークンだけを受ける (HUB_TOKEN では開かない)", async () => {
     expect((await call("/v1/relay/mac-b/agent")).status).toBe(401);
     expect((await call("/v1/relay/mac-b/agent", {}, "wrong-token")).status).toBe(401);
@@ -167,7 +144,7 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
     expect(ok.text).toBe("agent-connected");
   });
 
-  it("中継への接続は HUB_TOKEN か relay トークンが要る (FIX-32)", async () => {
+  it("中継への接続は HUB_TOKEN か relay トークンが要る", async () => {
     expect((await call("/v1/relay/mac-b/open", { method: "POST" })).status).toBe(401);
     expect((await call("/v1/relay/mac-b/open", { method: "POST" }, "wrong-token")).status).toBe(
       401,
@@ -216,7 +193,7 @@ describe("SSH 中継の入口 (6.13, RL-04, RL-05)", () => {
     expect(events.results.map((r) => r.type)).toEqual(["relay.open", "relay.close"]);
   });
 
-  it("GET /v1/relay/:host/status は D1 の接続の有無を返し、RelayHub を呼ばない (CN-23)", async () => {
+  it("GET /v1/relay/:host/status は D1 の接続の有無を返し、RelayHub を呼ばない", async () => {
     const connectedRes = await call("/v1/relay/mac-b/status", {}, HUB_TOKEN);
     expect(connectedRes.status).toBe(200);
     expect(connectedRes.body).toEqual({ agent_connected: true });
