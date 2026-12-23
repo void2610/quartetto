@@ -530,7 +530,8 @@ function ProjectSheet({
         <section className="save-bar" aria-label="保存していない変更">
           <span>
             保存していない変更：{changed.join("・")}
-            {overwritten.length ? (
+            {/* 保存中に届く新しい値は、この画面の変更そのもの */}
+            {overwritten.length && !busy ? (
               <span className="save-note">
                 {overwritten.join("・")}
                 は、別の画面で変更されています。保存すると、この画面の内容で上書きします

@@ -591,6 +591,9 @@ fieldset.seg {
   .wide-only {
     display: none;
   }
+  .form-actions > .btn-secondary {
+    height: 44px;
+  }
   .app-shell:has(.save-bar) .ctx-toast {
     bottom: 186px;
   }
