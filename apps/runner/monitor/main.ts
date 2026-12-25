@@ -27,7 +27,7 @@ async function run(once: boolean) {
   let lost = false;
   const renew = async () => {
     while (!signal.aborted) {
-      await sleep(30000);
+      await sleep(60000);
       if (signal.aborted) return;
       try {
         await monitor.renew();

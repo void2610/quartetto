@@ -60,6 +60,7 @@ else {
     while (!stop.signal.aborted) {
       const beganAt = performance.now();
       let successful = false;
+      let empty = false;
       try {
         const mode = heartbeat ? heartbeat.mode() : "enabled";
         if (mode && mode !== previous && mode !== "enabled")
@@ -70,7 +71,8 @@ else {
           );
         previous = mode;
         // A failed health check still allows observing owned work, not new claims.
-        if (!heartbeat || heartbeat.canObserve()) await poll(stop.signal, heartbeat?.canClaim);
+        if (!heartbeat || heartbeat.canObserve())
+          empty = await poll(stop.signal, heartbeat?.canClaim);
         successful = !heartbeat?.failed();
         if (successful && !connected && !stop.signal.aborted) {
           signalReady(process.env, "runner", true);
@@ -80,7 +82,7 @@ else {
       } catch (err) {
         disconnected(err);
       }
-      const delay = runnerPollDelayMs(performance.now() - beganAt, previous, successful);
+      const delay = runnerPollDelayMs(performance.now() - beganAt, previous, successful, empty);
       await sleep(delay, undefined, { signal: stop.signal }).catch((error) => {
         if (!stop.signal.aborted) throw error;
       });

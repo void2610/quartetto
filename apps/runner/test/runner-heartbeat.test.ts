@@ -44,8 +44,8 @@ it("Worker の照会が Runner の有効期限より長く止まっても検査�
   const renewed: number[] = [];
   const health = startManagedHeartbeat(
     async () => {
-      // Match managedRunner's existing 60-second publication cadence.
-      if (!renewed.length || time.now() - renewedAt >= 60_000) {
+      // Match managedRunner's 120-second publication cadence.
+      if (!renewed.length || time.now() - renewedAt >= 120_000) {
         renewedAt = time.now();
         renewed.push(renewedAt);
       }
@@ -59,13 +59,13 @@ it("Worker の照会が Runner の有効期限より長く止まっても検査�
   );
   try {
     await health.started;
-    for (let n = 0; n < 40; n++) {
+    for (let n = 0; n < 60; n++) {
       await time.step();
       expect(time.now() - renewedAt).toBeLessThan(RUNNER_HEALTH_TTL_MS);
       expect(health.canClaim()).toBe(true);
     }
     expect(time.now()).toBeGreaterThan(RUNNER_HEALTH_TTL_MS);
-    expect(renewed).toEqual([0, 60_000, 120_000, 180_000]);
+    expect(renewed).toEqual([0, 120_000, 240_000]);
     expect(observing).toBe(true);
   } finally {
     stop.abort();

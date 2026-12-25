@@ -514,9 +514,8 @@ export function createMuseAdapter(caps: Caps, now: () => number = Date.now): Age
       if (out.state === "busy") {
         return {
           state: "working",
-          note: out.observation_timed_out
-            ? "qt-muse の照会が時間切れで、今回は状態を読めませんでした"
-            : "qt-muse のプロファイルが使用中で、今回は状態を読めませんでした",
+          // 読めなかった周期の文で作業の1行を上書きすると、読めた周期と往復して書き込みが増える
+          note: undefined,
           observation_blocker:
             out.busy_reason === "profile_lock"
               ? "muse_profile_lock"

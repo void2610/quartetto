@@ -99,7 +99,7 @@ export function managedRunner(
       );
       previous = summary;
     }
-    nextCheck = Date.now() + 60_000;
+    nextCheck = Date.now() + 120_000;
     return "enabled";
   };
 }

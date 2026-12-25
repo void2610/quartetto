@@ -61,13 +61,14 @@ export function createRunner(caps: Caps, hubUrl: string, host: string, restartRu
   /** 停止を試みて、停止ボタンが無かった lease */
   const absentStops = new Set<string>();
   const queue: { cursor?: string } = {};
+  const observationReports = new Map<string, { at: number; signature: string }>();
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
-    if (signal?.aborted) return;
+    if (signal?.aborted) return false;
     const beganAt = performance.now();
     const timing = { museReads: 0, museStatus: 0 };
     const outbox = openOutbox(hubUrl, host);
     try {
-      await runPass(
+      return await runPass(
         caps,
         hubUrl,
         host,
@@ -79,6 +80,7 @@ export function createRunner(caps: Caps, hubUrl: string, host: string, restartRu
         absentStops,
         queue,
         { restarts, startedAt },
+        observationReports,
         signal,
       );
     } finally {
@@ -101,6 +103,7 @@ async function runPass(
   absentStops: Set<string>,
   queue: { cursor?: string },
   restart: { restarts: ReturnType<typeof createRestarts>; startedAt: string },
+  observationReports: Map<string, { at: number; signature: string }>,
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
@@ -136,6 +139,27 @@ async function runPass(
           ref.cancel_click_acknowledged === row.external_ref?.cancel_click_acknowledged))
     )
       return {};
+    // 変化の無い観測報告は60秒に1回まで。終了・停止・指示の報告は間引かない
+    const observationSignature =
+      status === "running" &&
+      details.progress_observation !== undefined &&
+      result === undefined &&
+      (reason ?? null) === row.reason &&
+      activity?.activity_text === row.activity_text &&
+      activity?.last_activity_at === row.last_activity_at
+        ? JSON.stringify([
+            activity?.activity_text,
+            activity?.last_activity_at,
+            details.progress_observation,
+            ref?.pid,
+            thread ? threadUrl(thread, ref ?? {}) : null,
+            ref?.cancel_requested,
+          ])
+        : null;
+    if (observationSignature) {
+      const last = observationReports.get(row.lease_id);
+      if (last?.signature === observationSignature && Date.now() - last.at < 60_000) return {};
+    }
     const terminal = status === "finished" || status === "failed";
     if (terminal) outbox.save(row, { status, details });
     const updated = (await hubPost(caps.fetch, hubUrl, `${path}/${row.request_id}/report`, {
@@ -146,6 +170,8 @@ async function runPass(
       reason,
     })) as Obj;
     if (terminal) outbox.acknowledge(row.lease_id);
+    if (observationSignature)
+      observationReports.set(row.lease_id, { at: Date.now(), signature: observationSignature });
     return updated;
   }
   async function context(row: Start) {
@@ -718,4 +744,5 @@ async function runPass(
     typeof queue_cursor_next === "string"
   )
     queue.cursor = queue_cursor_next;
+  return owned.length === 0 && queued.length === 0 && !order;
 }

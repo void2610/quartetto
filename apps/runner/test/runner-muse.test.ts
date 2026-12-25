@@ -106,7 +106,7 @@ it("照会の時間切れを停止・アイドルの証拠に数えない", asyn
   const status = await createMuseAdapter(caps).status(ctx);
   expect(status).toMatchObject({
     state: "working",
-    note: expect.stringContaining("時間切れ"),
+    note: undefined,
     busy: null,
     stop_visible: null,
     thread_open_items: null,
