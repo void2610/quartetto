@@ -481,7 +481,9 @@ async function upsertPrArtifact(
       existing.state !== state ||
       taskId !== existing.task_id ||
       leaseId !== existing.lease_id ||
-      stripTimes(merged) !== stripTimes(prev)
+      stripTimes(merged) !== stripTimes(prev) ||
+      // CI の結果が同じでも、観測時刻が無い状態からは必ず書く
+      (!prev.ci_observed_at && merged.ci_observed_at)
     )
       await db
         .prepare(

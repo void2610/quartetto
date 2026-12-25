@@ -122,7 +122,7 @@ Access の設定があれば `./quartetto deploy console --dry-run` は Hub の�
 
 役割を省略すると接続設定の鍵に応じて Relay・Runner・Monitor が選ばれる。Relay の鍵と運用リポジトリがそろっている場合も Runner の設定を確認する。利用量を収集する端末を 1 台に絞る場合は、ほかの端末では上の例のように役割を指定する。登録と実行許可を確認したら [MCP の依頼例](../clients.md) を試す。
 
-- 利用量の収集が必要なら、監視を担当する端末で `./quartetto start monitor` を実行する。Hub は 90 秒間の担当権を発行し、Monitor が定期的に更新する。
+- 利用量の収集が必要なら、監視を担当する端末で `./quartetto start monitor` を実行する。Hub は 180 秒間の担当権を発行し、Monitor が定期的に更新する。
 - 実行中の作業がないことを確認して `./quartetto stop relay runner` を実行すると、この接続の Relay と Runner を停止し、自動起動を解除する。Hub の登録や鍵は残る。別の接続設定のジョブと Nix のジョブは操作しない。
 - Mac のログは `connection.json` と同じディレクトリの `logs/` にある。Linux では `journalctl --user -u 'io.quartetto.*'` で確認できる。
 

@@ -385,6 +385,48 @@ describe("state 遷移", () => {
     ).items.filter((e) => e.type === "pr.ci" && e.payload.ref === ref);
     expect(ciEvents.map((e) => e.payload)).toEqual([{ ref, ci: "passed", state: "open" }]);
   });
+
+  it("CI の観測時刻は結果が変わったときだけ新しくなる", async () => {
+    const ref = "sample-team/demo#23";
+    const repository = { id: 42, full_name: "sample-team/demo" };
+    const sha = "a".repeat(40);
+    const opened = prPayload();
+    Object.assign(opened.pull_request as Record<string, unknown>, {
+      number: 23,
+      head: { ref: "work/ci-observed", sha },
+    });
+    await webhook("pull_request", opened);
+    const suite = (conclusion: string) => ({
+      action: "completed",
+      repository,
+      check_suite: { conclusion, head_sha: sha, pull_requests: [{ number: 23 }] },
+    });
+    const zero = Date.now() + 1000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(zero);
+      await webhook("check_suite", suite("success"));
+      expect(await prData(ref)).toMatchObject({
+        ci: "passed",
+        ci_observed_at: new Date(zero).toISOString(),
+      });
+      // 同じ結果の再実行では書かず、観測時刻はその結果を最初に見た時刻のまま
+      vi.setSystemTime(zero + 60_000);
+      await webhook("check_suite", suite("success"));
+      expect(await prData(ref)).toMatchObject({
+        ci: "passed",
+        ci_observed_at: new Date(zero).toISOString(),
+      });
+      vi.setSystemTime(zero + 120_000);
+      await webhook("check_suite", suite("failure"));
+      expect(await prData(ref)).toMatchObject({
+        ci: "failed",
+        ci_observed_at: new Date(zero + 120_000).toISOString(),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("ciFromSuites", () => {

@@ -257,7 +257,7 @@ export async function confirmRunner(env: Env, key: ConnectionKey, input: unknown
     : Number.POSITIVE_INFINITY;
   if (
     ageMs >= 0 &&
-    ageMs < 100_000 &&
+    ageMs < 90_000 &&
     current.health &&
     stripMachine(parseJson(current.health, {})) === stripMachine(health)
   )

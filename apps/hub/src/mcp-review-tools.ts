@@ -31,7 +31,7 @@ const definitions = {
   },
   get_pr_check_status: {
     description:
-      "Read review state and the exact observed PR head's stored verify CI status. No GitHub request is made.",
+      "Read review state and the exact observed PR head's stored verify CI status. pr_ci.checked_at is when the current result for that head was first observed. No GitHub request is made.",
     inputSchema: schema(
       {
         project_id: projectId,
