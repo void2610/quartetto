@@ -26,8 +26,6 @@ export type PrStateName = (typeof PR_STATES)[number];
 const HANDLED_EVENTS = new Set([
   "pull_request",
   "pull_request_review",
-  "pull_request_review_comment",
-  "issue_comment",
   "check_suite",
   "check_run",
   "status",
@@ -46,8 +44,6 @@ const ACTION_FILTERS: Record<string, Set<string>> = {
     "closed",
   ]),
   pull_request_review: new Set(["submitted", "dismissed"]),
-  pull_request_review_comment: new Set(["created", "edited", "deleted"]),
-  issue_comment: new Set(["created", "edited", "deleted"]),
   check_suite: new Set(["completed"]),
   check_run: new Set(["created", "requested", "rerequested", "in_progress", "completed"]),
   repository: new Set([
@@ -477,12 +473,22 @@ async function upsertPrArtifact(
         }
       }
     }
-    await db
-      .prepare(
-        "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
-      )
-      .bind(state, stringifyJson(merged), taskId, leaseId, ts, existing.id)
-      .run();
+    const stripTimes = (value: Partial<PrData>) => {
+      const { ci_observed_at: _observed, synced_at: _synced, ...rest } = value;
+      return stringifyJson(rest);
+    };
+    if (
+      existing.state !== state ||
+      taskId !== existing.task_id ||
+      leaseId !== existing.lease_id ||
+      stripTimes(merged) !== stripTimes(prev)
+    )
+      await db
+        .prepare(
+          "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
+        )
+        .bind(state, stringifyJson(merged), taskId, leaseId, ts, existing.id)
+        .run();
     existing.task_id = taskId;
     existing.lease_id = leaseId;
     // レビューの無いリポジトリではマージ可の合図は CI の通過だけで、状態 (open) は変わらないので別に出す
@@ -659,6 +665,20 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
     }
     const event = c.req.header("X-GitHub-Event") ?? "";
     if (!HANDLED_EVENTS.has(event)) return c.json({ ok: true, ignored: "event_type" }, 200);
+    // 何も書かない配信は、重複防止の登録もせずに返す
+    const action = asString(payload.action);
+    const filter = ACTION_FILTERS[event];
+    if (event === "status") {
+      if (!["success", "failure", "error"].includes(asString(payload.state)))
+        return c.json({ ok: true, ignored: "status_state" }, 202);
+    } else if (filter && !filter.has(action)) {
+      return c.json({ ok: true, ignored: "action" }, 202);
+    }
+    if (event === "check_run") {
+      const run = asObj(payload.check_run);
+      if (!isVerifyBranch(asString(asObj(run.check_suite).head_branch)) || !asString(run.head_sha))
+        return c.json({ ok: true, ignored: "not_verify" }, 202);
+    }
 
     // 配信 ID を記録の前に登録し、同じ配信を2度処理しない
     const deliveryId = c.req.header("X-GitHub-Delivery");
@@ -674,16 +694,6 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
     // 処理に失敗した配信は登録を取り消し、再送で拾えるようにする。
     // 登録自体は処理の前に行い、並行する重複配信は引き続き捨てる
     try {
-      const action = asString(payload.action);
-      const filter = ACTION_FILTERS[event];
-      if (event === "status") {
-        if (!["success", "failure", "error"].includes(asString(payload.state))) {
-          return c.json({ ok: true, ignored: "status_state" }, 202);
-        }
-      } else if (filter && !filter.has(action)) {
-        return c.json({ ok: true, ignored: "action" }, 202);
-      }
-
       const db = c.env.DB;
       const repository = asObj(payload.repository);
       const repoFullName = asString(repository.full_name);
@@ -765,11 +775,6 @@ export function githubRoutes(): Hono<{ Bindings: Env }> {
           data.ci = (await repoHasCi(db, repoFullName)) ? "pending" : null;
         }
         await upsertPrArtifact(c.env, ref, next, data);
-        return c.json({ ok: true }, 202);
-      }
-
-      if (event === "pull_request_review_comment" || event === "issue_comment") {
-        // state は変えず、本文は保存しない。何も書かない
         return c.json({ ok: true }, 202);
       }
 
@@ -1002,6 +1007,8 @@ export async function reconcilePrs(
       return { ...r, prev: { ...prev, ...prKeyOf(r.ref, prev) } };
     })
     .filter((r) => r.prev.repo && typeof r.prev.number === "number")
+    // 直近30分に確かめた PR は、synced_at の書き直しだけになるので候補から外す
+    .filter((r) => !r.prev.synced_at || Date.parse(r.prev.synced_at) < Date.now() - 30 * 60_000)
     .sort((a, b) => (a.prev.synced_at ?? "").localeCompare(b.prev.synced_at ?? ""))
     .slice(0, batch);
   const byRepo = new Map<string, typeof rows>();

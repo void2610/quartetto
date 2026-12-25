@@ -105,6 +105,18 @@ it("接続した端末の鍵は承認後に有効にし、フォルダが開け�
     200,
   );
   expect((await readyRunners(env)).hosts).toEqual(["desk", "laptop"]);
+  // machine の数値だけが変わる報告は、checked_at が新しい間は書かない
+  const before = await env.DB.prepare(
+    "SELECT checked_at,health FROM runner_nodes WHERE host_id='laptop'",
+  ).first<{ checked_at: string; health: string }>();
+  machine.load = 9.9;
+  expect((await call("connections/runner", key, { version: plan.version, health })).status).toBe(
+    200,
+  );
+  const after = await env.DB.prepare(
+    "SELECT checked_at,health FROM runner_nodes WHERE host_id='laptop'",
+  ).first<{ checked_at: string; health: string }>();
+  expect(after).toEqual(before);
   expect(runnerHostFor(await readyRunners(env), { host_id: null, kind: "muse" })).toBe("desk");
   expect((await readyRunners(env, "unknown")).hosts).toEqual(["desk"]);
   await env.DB.prepare(

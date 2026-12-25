@@ -2,7 +2,7 @@ import type { Env } from "./env.js";
 import { configuredWebhookOrigins } from "./mcp-event-transport.js";
 
 const stallMs = 10 * 60_000;
-const sampleGapMs = 45_000;
+const sampleGapMs = 75_000;
 
 /** Runs in the same batch as the owning Runner's version/lease-checked report. */
 export function mcpTaskProgress(

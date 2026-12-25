@@ -24,7 +24,7 @@ const platformSchema = z
       .max(31),
   })
   .strict();
-const TTL_SECONDS = 90;
+const TTL_SECONDS = 180;
 
 export function monitorRoutes() {
   const app = new Hono<{ Bindings: Env }>();
@@ -54,11 +54,19 @@ export function monitorRoutes() {
   app.post("/monitor/renew", async (c) => {
     const { owner } = ownerSchema.parse(await c.req.json());
     const result = await c.env.DB.prepare(
-      "UPDATE usage_monitor SET expires_at=unixepoch()+? WHERE owner=? AND expires_at>unixepoch()",
+      "UPDATE usage_monitor SET expires_at=unixepoch()+? WHERE owner=? AND expires_at>unixepoch() AND expires_at<=unixepoch()+?",
     )
-      .bind(TTL_SECONDS, owner)
+      .bind(TTL_SECONDS, owner, TTL_SECONDS / 2)
       .run();
-    if (!result.meta.changes) throw new ApiError("stale_base", "利用量の計測権が失効しました");
+    if (!result.meta.changes) {
+      // 期限に余裕があるだけなら書かずに済ませる
+      const alive = await c.env.DB.prepare(
+        "SELECT 1 AS one FROM usage_monitor WHERE owner=? AND expires_at>unixepoch()",
+      )
+        .bind(owner)
+        .first();
+      if (!alive) throw new ApiError("stale_base", "利用量の計測権が失効しました");
+    }
     return c.json({ ok: true });
   });
   app.post("/monitor/platform", async (c) => {

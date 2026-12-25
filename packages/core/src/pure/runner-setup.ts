@@ -1,6 +1,6 @@
 import type { MachineReport } from "./machine.js";
 
-export const RUNNER_HEALTH_TTL_MS = 150_000;
+export const RUNNER_HEALTH_TTL_MS = 270_000;
 export const WORKSPACE_CHECKS = [
   "ok",
   "missing",

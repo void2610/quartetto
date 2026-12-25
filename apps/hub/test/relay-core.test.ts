@@ -11,7 +11,6 @@ interface SentFrame {
 
 function setup(nowStart = 1_000_000) {
   const sent: SentFrame[] = [];
-  const events: { type: string; payload: Record<string, unknown> }[] = [];
   let nowMs = nowStart;
   let sendOk = true;
   const core = new RelayCore({
@@ -25,14 +24,10 @@ function setup(nowStart = 1_000_000) {
       }
       return true;
     },
-    recordEvent: (type, payload) => {
-      events.push({ type, payload });
-    },
   });
   return {
     core,
     sent,
-    events,
     setNow: (ms: number) => {
       nowMs = ms;
     },
@@ -48,15 +43,14 @@ describe("RelayCore", () => {
     await expect(core.openStream()).rejects.toMatchObject({ code: "agent_offline", status: 503 });
   });
 
-  it("open は OPEN フレームを送り、relay.open を記録する", async () => {
-    const { core, sent, events } = setup();
+  it("open は OPEN フレームを送る", async () => {
+    const { core, sent } = setup();
     core.setAgentConnected(true);
     const { stream } = await core.openStream();
     expect(stream).toMatch(/^[0-9a-f]{32}$/);
     expect(sent).toHaveLength(1);
     expect(sent[0]?.type).toBe(1);
     expect(sent[0]?.streamId).toBe(stream);
-    expect(events).toEqual([{ type: "relay.open", payload: { host: "mac-b", stream } }]);
   });
 
   it("同時 stream は16まで", async () => {
@@ -114,8 +108,8 @@ describe("RelayCore", () => {
     expect(rest.chunks.map((c) => new TextDecoder().decode(c)).join("")).toBe("world");
   });
 
-  it("close は CLOSE フレームと relay.close (転送量つき) を記録し、冪等", async () => {
-    const { core, sent, events } = setup();
+  it("close は CLOSE フレームを送り転送量を返し、冪等", async () => {
+    const { core, sent } = setup();
     core.setAgentConnected(true);
     const { stream } = await core.openStream();
     core.up(stream, 0, new Uint8Array([1, 2, 3]));
@@ -123,29 +117,19 @@ describe("RelayCore", () => {
     const counts = await core.closeStream(stream);
     expect(counts).toEqual({ bytes_up: 3, bytes_down: 2 });
     expect(sent.some((f) => f.type === 3 && f.streamId === stream)).toBe(true);
-    const closeEvents = events.filter((e) => e.type === "relay.close");
-    expect(closeEvents).toHaveLength(1);
-    expect(closeEvents[0]?.payload).toMatchObject({
-      host: "mac-b",
-      stream,
-      bytes_up: 3,
-      bytes_down: 2,
-    });
-    // 再送してもイベントは増えない
-    await core.closeStream(stream);
-    expect(events.filter((e) => e.type === "relay.close")).toHaveLength(1);
+    // 再送しても転送量は変わらない
+    expect(await core.closeStream(stream)).toEqual(counts);
     // down は残りを読んでから閉じる
     const tail = core.readDown(stream, 0);
     expect(tail.closed).toBe(true);
   });
 
-  it("エージェントからの CLOSE は down を閉じ、relay.close を記録する", async () => {
-    const { core, events } = setup();
+  it("エージェントからの CLOSE は down を閉じる", async () => {
+    const { core } = setup();
     core.setAgentConnected(true);
     const { stream } = await core.openStream();
     await core.agentClose(stream);
     expect(core.readDown(stream, 0).closed).toBe(true);
-    expect(events.filter((e) => e.type === "relay.close")).toHaveLength(1);
   });
 
   it("無い stream は not_found", async () => {
@@ -156,28 +140,26 @@ describe("RelayCore", () => {
   });
 
   it("down の未受信が 4MiB を超えたら stream を閉じる", async () => {
-    const { core, events } = setup();
+    const { core } = setup();
     core.setAgentConnected(true);
     const { stream } = await core.openStream();
     core.agentData(stream, new Uint8Array(RELAY_DOWN_BUFFER_LIMIT + 1));
-    // closeStream は非同期に走るため、イベント記録まで少し待つ
     await new Promise((r) => setTimeout(r, 0));
-    expect(events.some((e) => e.type === "relay.close")).toBe(true);
     expect(core.readDown(stream, 0).closed).toBe(true);
   });
 
   it("無通信10分で sweep が閉じる", async () => {
     const start = 1_000_000;
-    const { core, setNow, events } = setup(start);
+    const { core, setNow } = setup(start);
     core.setAgentConnected(true);
     const { stream } = await core.openStream();
     setNow(start + 9 * 60_000);
     await core.sweep(start + 9 * 60_000);
-    expect(events.some((e) => e.type === "relay.close")).toBe(false);
+    expect(core.readDown(stream, 0).closed).toBe(false);
     setNow(start + 10 * 60_000 + 1);
     const result = await core.sweep(start + 10 * 60_000 + 1);
     expect(result.closedIdle).toEqual([stream]);
-    expect(events.some((e) => e.type === "relay.close")).toBe(true);
+    expect(core.readDown(stream, 0).closed).toBe(true);
   });
 });
 
@@ -196,7 +178,7 @@ describe("nextRelayAlarmAt (次の alarm の時刻)", () => {
   });
 
   it("閉じて60秒の片付けが最も早ければ、その期限を返す", () => {
-    // 片付けは t0+60秒、もう1本の無通信は t0+10分、D1 の更新は t0+5分
+    // 片付けは t0+60秒、もう1本の無通信は t0+10分、D1 の更新は t0+8分
     expect(
       nextRelayAlarmAt({
         streams: [
@@ -209,20 +191,20 @@ describe("nextRelayAlarmAt (次の alarm の時刻)", () => {
     ).toBe(t0 + 60_000);
   });
 
-  it("D1 の更新5分が最も早ければ、その期限を返す", () => {
-    // D1 の更新は t0+5分、無通信の期限は t0+10分
+  it("D1 の更新8分が最も早ければ、その期限を返す", () => {
+    // D1 の更新は t0+8分、無通信の期限は t0+10分
     expect(
       nextRelayAlarmAt({
         streams: [{ lastActivityAt: t0, closedAt: null }],
         agentConnected: true,
         lastStatusWriteAt: t0,
       }),
-    ).toBe(t0 + 5 * 60_000);
+    ).toBe(t0 + 8 * 60_000);
   });
 
   it("セッションが無く台だけがつながっていれば、D1 の更新の時刻を返す", () => {
     expect(nextRelayAlarmAt({ streams: [], agentConnected: true, lastStatusWriteAt: t0 })).toBe(
-      t0 + 5 * 60_000,
+      t0 + 8 * 60_000,
     );
   });
 
@@ -268,7 +250,7 @@ describe("nextRelayAlarmAt (次の alarm の時刻)", () => {
     // 期限の alarm は start+67秒で、それより早い
     setNow(start + 7_000);
     await core.closeStream(stream);
-    const next = core.nextAlarmAt(start); // D1 の更新は start+5分で、片付けが先
+    const next = core.nextAlarmAt(start); // D1 の更新は start+8分で、片付けが先
     expect(next).toBe(start + 67_000);
     expect(next).toBeLessThan(start + 90_000);
     const result = await core.sweep(next ?? 0);

@@ -1,7 +1,6 @@
 import { Miniflare } from "miniflare";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { addEvent } from "../src/db/helpers.js";
 import type { Env } from "../src/env.js";
 import { ApiError } from "../src/errors.js";
 import { RelayCore } from "../src/relay-core.js";
@@ -25,9 +24,6 @@ class FakeRelayHub {
     this.core = new RelayCore({
       host,
       sendToAgent: () => this.agentConnectedFlag,
-      recordEvent: async (type, payload) => {
-        await addEvent(db, {}, type, payload);
-      },
     });
   }
 
@@ -160,7 +156,7 @@ describe("SSH 中継の入口", () => {
     expect((res.body as { error: { code: string } }).error.code).toBe("agent_offline");
   });
 
-  it("open → up → down → close が通り、relay.open / relay.close が記録される", async () => {
+  it("open → up → down → close が通り、events には書かない", async () => {
     const hub = hubFor("mac-b");
     expect(hub.core.isAgentConnected()).toBe(true); // 前のテストで接続済み
 
@@ -190,7 +186,7 @@ describe("SSH 中継の入口", () => {
     const events = await env.DB.prepare(
       "SELECT type FROM events WHERE type IN ('relay.open', 'relay.close') ORDER BY seq",
     ).all<{ type: string }>();
-    expect(events.results.map((r) => r.type)).toEqual(["relay.open", "relay.close"]);
+    expect(events.results).toEqual([]);
   });
 
   it("GET /v1/relay/:host/status は D1 の接続の有無を返し、RelayHub を呼ばない", async () => {

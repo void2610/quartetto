@@ -16,7 +16,7 @@ export const RELAY_CLOSED_DROP_MS = 60_000; // 閉じてから60秒で破棄す�
 // つながっている間、D1 の接続の時刻を新しくし直す間隔。無通信の期限 (10分) より短くする。
 // エージェントの ping は休止中の DO を起こさないので、通信が無くても時刻が古くならないよう
 // alarm で確かめる
-export const RELAY_STATUS_HEARTBEAT_MS = 5 * 60_000;
+export const RELAY_STATUS_HEARTBEAT_MS = 8 * 60_000;
 export const RELAY_PENDING_UP_LIMIT = 512; // 順番待ちの up チャンクの上限
 
 /** 次の alarm の時刻を決めるための、セッション1本分の時刻 */
@@ -37,7 +37,7 @@ export interface RelayAlarmState {
 
 /**
  * 次に alarm を張る時刻。期限は、開いているセッションの無通信10分、閉じたセッションの
- * 片付け60秒、つながっている台の D1 の時刻の更新5分のうち最も早いもの。
+ * 片付け60秒、つながっている台の D1 の時刻の更新8分のうち最も早いもの。
  * 何もつながっていずセッションも無ければ null (alarm を張らない)。
  * 期限がすでに過ぎていればその時刻をそのまま返す (すぐ alarm が起きる)。
  */
@@ -57,8 +57,6 @@ export function nextRelayAlarmAt(state: RelayAlarmState): number | null {
 export interface RelayCoreDeps {
   /** エージェントの WebSocket へフレームを送る。送れたら true */
   sendToAgent: (frame: Uint8Array) => boolean;
-  /** 全体イベントの記録 (relay.open / relay.close) */
-  recordEvent: (type: string, payload: Record<string, unknown>) => Promise<void> | void;
   /** この RelayHub が担当するホスト名 (ssh_host) */
   host: string;
   /** セッションが閉じたときの知らせ。片付けの期限に alarm を張り直すために使う */
@@ -80,7 +78,6 @@ interface StreamState {
   lastActivityAt: number;
   closed: boolean;
   closedAt: number | null;
-  closeEventRecorded: boolean;
   downWaiters: Set<() => void>;
 }
 
@@ -163,7 +160,6 @@ export class RelayCore {
       lastActivityAt: this.nowFn(),
       closed: false,
       closedAt: null,
-      closeEventRecorded: false,
       downWaiters: new Set(),
     };
     this.streams.set(id, stream);
@@ -172,7 +168,6 @@ export class RelayCore {
       this.agentConnected = false;
       throw new ApiError("agent_offline", `relay agent for ${this.deps.host} went away`);
     }
-    await this.deps.recordEvent("relay.open", { host: this.deps.host, stream: id });
     return { stream: id };
   }
 
@@ -211,7 +206,7 @@ export class RelayCore {
     this.wakeDown(stream);
     // 未受信が上限を超えたら stream を閉じる
     if (stream.downTotal - stream.downBase > RELAY_DOWN_BUFFER_LIMIT) {
-      void this.closeStream(streamId, "down_buffer_overflow").catch(() => undefined);
+      void this.closeStream(streamId).catch(() => undefined);
     }
   }
 
@@ -219,18 +214,15 @@ export class RelayCore {
   async agentClose(streamId: string): Promise<void> {
     const stream = this.streams.get(streamId);
     if (!stream) return;
-    await this.markClosed(stream, "agent");
+    await this.markClosed(stream);
   }
 
   /** POST /relay/:host/:stream/close。閉じた stream への再送は冪等に受ける */
-  async closeStream(
-    streamId: string,
-    reason = "client",
-  ): Promise<{ bytes_up: number; bytes_down: number }> {
+  async closeStream(streamId: string): Promise<{ bytes_up: number; bytes_down: number }> {
     const stream = this.requireStream(streamId);
     if (!stream.closed) {
       this.deps.sendToAgent(encodeRelayFrame(RELAY_FRAME_CLOSE, streamId));
-      await this.markClosed(stream, reason);
+      await this.markClosed(stream);
     }
     return { bytes_up: stream.bytesUp, bytes_down: stream.bytesDown };
   }
@@ -285,7 +277,7 @@ export class RelayCore {
     for (const stream of [...this.streams.values()]) {
       if (!stream.closed && nowMs - stream.lastActivityAt >= RELAY_IDLE_TIMEOUT_MS) {
         this.deps.sendToAgent(encodeRelayFrame(RELAY_FRAME_CLOSE, stream.id));
-        await this.markClosed(stream, "idle_timeout");
+        await this.markClosed(stream);
         closedIdle.push(stream.id);
       }
       if (
@@ -323,22 +315,12 @@ export class RelayCore {
     }
   }
 
-  private async markClosed(stream: StreamState, reason: string): Promise<void> {
+  private async markClosed(stream: StreamState): Promise<void> {
     if (stream.closed) return;
     stream.closed = true;
     stream.closedAt = this.nowFn();
     this.wakeDown(stream);
     this.deps.onStreamClosed?.();
-    if (!stream.closeEventRecorded) {
-      stream.closeEventRecorded = true;
-      await this.deps.recordEvent("relay.close", {
-        host: this.deps.host,
-        stream: stream.id,
-        bytes_up: stream.bytesUp,
-        bytes_down: stream.bytesDown,
-        reason,
-      });
-    }
   }
 
   private wakeDown(stream: StreamState): void {

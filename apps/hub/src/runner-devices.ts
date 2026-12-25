@@ -242,6 +242,26 @@ export async function confirmRunner(env: Env, key: ConnectionKey, input: unknown
     )
   )
     throw new ApiError("stale_base", "作業フォルダの設定が変わりました");
+  const current = await env.DB.prepare(`SELECT checked_at,health FROM runner_nodes
+    WHERE host_id=? AND key_id=? AND revision=? AND enabled=1 AND EXISTS(SELECT 1 FROM connection_keys WHERE id=? AND revoked_at IS NULL)`)
+    .bind(key.device, key.id, plan.revision, key.id)
+    .first<{ checked_at: string | null; health: string | null }>();
+  if (!current) throw new ApiError("stale_base", "端末の設定が変わりました");
+  // machine の数値だけが変わる報告は、鮮度の期限に余裕がある間は書かない
+  const stripMachine = (value: unknown) => {
+    const { machine: _machine, ...rest } = value as Record<string, unknown>;
+    return JSON.stringify(rest);
+  };
+  const ageMs = current.checked_at
+    ? Date.now() - Date.parse(current.checked_at)
+    : Number.POSITIVE_INFINITY;
+  if (
+    ageMs >= 0 &&
+    ageMs < 100_000 &&
+    current.health &&
+    stripMachine(parseJson(current.health, {})) === stripMachine(health)
+  )
+    return { ok: true };
   const update = await env.DB.prepare(`UPDATE runner_nodes SET checked_at=?,health=?
     WHERE host_id=? AND key_id=? AND revision=? AND enabled=1 AND EXISTS(SELECT 1 FROM connection_keys WHERE id=? AND revoked_at IS NULL)`)
     .bind(now(), JSON.stringify(health), key.device, key.id, plan.revision, key.id)

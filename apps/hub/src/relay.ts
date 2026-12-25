@@ -4,7 +4,6 @@
 // 注: DurableObject 基底クラスは継承せず、(ctx, env) で構築される素のクラスにする。
 // 基底クラスの import (cloudflare:workers) は Node 上の vitest で解決できないため。
 import { decodeRelayFrame } from "@quartetto/core/pure/relay";
-import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
 import { type ClientSocketLike, bridgeClientSocket } from "./relay-client-socket.js";
@@ -46,9 +45,6 @@ export class RelayHub {
       this.core = new RelayCore({
         host,
         sendToAgent: (frame) => this.sendToAgent(frame),
-        recordEvent: async (type, payload) => {
-          await addEvent(this.env.DB, {}, type, payload);
-        },
         // 閉じたセッションの片付け (60秒) に alarm を合わせる。down の溢れで閉じる場合もここを通る
         onStreamClosed: () => {
           void this.syncAlarm().catch((err) => console.error(err));

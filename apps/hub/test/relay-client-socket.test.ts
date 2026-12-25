@@ -38,7 +38,6 @@ function setup() {
         });
       return true;
     },
-    recordEvent: () => undefined,
   });
   core.setAgentConnected(true);
   return { core, frames };

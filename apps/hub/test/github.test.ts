@@ -167,6 +167,32 @@ describe("署名と形式", () => {
     const res = await webhook("ping", { zen: "hi" });
     expect(res.status).toBe(200);
   });
+
+  it("何も書かない配信は重複防止の登録もしない", async () => {
+    const cases: [string, Record<string, unknown>][] = [
+      ["pull_request", prPayload({ action: "labeled" })],
+      ["issue_comment", { action: "created", repository: { full_name: "sample-team/demo" } }],
+      [
+        "check_run",
+        {
+          action: "completed",
+          repository: { full_name: "sample-team/demo" },
+          check_run: { head_sha: "abc", check_suite: { head_branch: "main" } },
+        },
+      ],
+      ["status", { state: "pending", repository: { full_name: "sample-team/demo" } }],
+    ];
+    for (const [index, [event, payload]] of cases.entries()) {
+      const delivery = `ignored-${index}`;
+      const res = await webhook(event, payload, { delivery });
+      expect(res.status).toBeGreaterThanOrEqual(200);
+      const row = await db
+        .prepare("SELECT COUNT(*) AS n FROM github_deliveries WHERE delivery_id = ?")
+        .bind(delivery)
+        .first<{ n: number }>();
+      expect(row?.n).toBe(0);
+    }
+  });
 });
 
 describe("同じ配信の2回目", () => {
