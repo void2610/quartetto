@@ -27,6 +27,7 @@ import { museLaunchIssue } from "../muse-launch.js";
 import { runnerDocumentStatements } from "../runner-deliverables.js";
 import {
   authorizedRunners,
+  isAuthorizedRunner,
   readyRunners,
   runnerHostFor,
   runnerKeyMatches,
@@ -1266,7 +1267,7 @@ export function startRoutes() {
     const host = c.req.param("host");
     if (
       !host ||
-      !(await authorizedRunners(c.env)).includes(host) ||
+      !(await isAuthorizedRunner(c.env, host)) ||
       !(
         principal.kind === "hub_token" ||
         (principal.kind === "connection_key" &&

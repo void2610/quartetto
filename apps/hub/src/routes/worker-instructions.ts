@@ -4,7 +4,7 @@ import { consoleInboxClient, notifyConsoleView } from "../console-inbox.js";
 import type { Env, HubVariables } from "../env.js";
 import { ApiError } from "../errors.js";
 import { scheduleMcpLifecycle } from "../mcp-lifecycle.js";
-import { authorizedRunners, runnerKeyMatches } from "../runner-hosts.js";
+import { isAuthorizedRunner, runnerKeyMatches } from "../runner-hosts.js";
 import {
   claimBody,
   claimInstruction,
@@ -35,7 +35,7 @@ async function authorizeReceiver(
     row.request_id &&
     (row.status === "queued" ||
       !row.host_id ||
-      !(await authorizedRunners(env)).includes(row.host_id) ||
+      !(await isAuthorizedRunner(env, row.host_id)) ||
       !(
         principal.kind === "hub_token" ||
         (principal.kind === "relay_token" &&

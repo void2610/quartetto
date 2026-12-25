@@ -49,6 +49,19 @@ export async function authorizedRunners(env: Env) {
   return [...(await nodes(env)).configured];
 }
 
+// poll のたびに全端末を読まないよう、1台だけを同じ決まりで確かめる
+export async function isAuthorizedRunner(env: Env, host: string) {
+  const row = await env.DB.prepare(
+    `SELECT n.enabled, k.id FROM runner_nodes n
+     LEFT JOIN connection_keys k ON k.id=n.key_id AND k.revoked_at IS NULL
+     WHERE n.host_id=?`,
+  )
+    .bind(host)
+    .first<{ enabled: number; id: string | null }>();
+  if (!row) return runnerHosts(env).includes(host);
+  return !!row.enabled && !!row.id;
+}
+
 // 管理対象に切り替えた後は、古い端末鍵と従来の共通鍵に実行権を残さない。
 export async function runnerKeyMatches(
   env: Env,

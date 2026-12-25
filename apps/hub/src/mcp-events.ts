@@ -970,6 +970,7 @@ type Delivery = {
   target: string;
   secret_ciphertext: string;
   previous_secret_ciphertext: string | null;
+  expires_at: number;
 };
 
 /** Register targeted outbox delivery in an HTTP or service-binding execution lifetime. */
@@ -1057,32 +1058,38 @@ export async function deliverMcpEvents(
           ON d.event_id=e.id
         WHERE e.task_id=? AND e.occurred_at=? AND d.status='pending' AND d.due_at<=?
         ORDER BY d.due_at LIMIT 16`
-    : `SELECT event_id,subscription_id FROM mcp_event_deliveries
+    : `SELECT event_id,subscription_id FROM mcp_event_deliveries INDEXED BY mcp_event_deliveries_due
         WHERE status='pending' AND due_at<=? ${
           immediate === "loop"
             ? "AND EXISTS (SELECT 1 FROM mcp_task_events e WHERE e.id=mcp_event_deliveries.event_id AND e.event_name='loop.tick')"
             : ""
         } ORDER BY due_at LIMIT 16`;
-  await db
-    .prepare(
-      `UPDATE mcp_event_deliveries SET claim_id=?,due_at=?,attempts=attempts+1
-      WHERE (event_id,subscription_id) IN (${candidates})`,
-    )
-    .bind(
-      claim,
-      dispatchAt + 60_000,
-      ...(scoped ? [scoped.taskId, scoped.occurredAt, dispatchAt] : [dispatchAt]),
-    )
-    .run();
+  const { results: due } = await db
+    .prepare(candidates)
+    .bind(...(scoped ? [scoped.taskId, scoped.occurredAt, dispatchAt] : [dispatchAt]))
+    .all<{ event_id: string; subscription_id: string }>();
+  if (due.length === 0) return;
+  // 候補を副問い合わせで渡す更新は、本番で配送表全体を読んだ。主キーで1件ずつ取る
+  await db.batch(
+    due.map((row) =>
+      db
+        .prepare(
+          `UPDATE mcp_event_deliveries SET claim_id=?,due_at=?,attempts=attempts+1
+           WHERE event_id=? AND subscription_id=? AND status='pending' AND due_at<=?`,
+        )
+        .bind(claim, dispatchAt + 60_000, row.event_id, row.subscription_id, dispatchAt),
+    ),
+  );
   const jobs = await db
     .prepare(
       `SELECT d.event_id,d.subscription_id,d.attempts,e.event_name,e.task_id,e.project_id,
       e.lease_id,e.activity_at,e.occurred_at,e.lifecycle_status,e.instruction_seq,s.principal_id,s.target,s.secret_ciphertext,
-      CASE WHEN s.previous_secret_until>? THEN s.previous_secret_ciphertext END AS previous_secret_ciphertext
+      CASE WHEN s.previous_secret_until>? THEN s.previous_secret_ciphertext END AS previous_secret_ciphertext,
+      s.expires_at
       FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
-      JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=? AND s.expires_at>?`,
+      JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=?`,
     )
-    .bind(dispatchAt, claim, dispatchAt)
+    .bind(dispatchAt, claim)
     .all<Delivery>();
   await Promise.all(
     jobs.results.map(async (job) => {
@@ -1091,6 +1098,7 @@ export async function deliverMcpEvents(
       let httpCode: number | null = null;
       if (
         owner &&
+        job.expires_at > dispatchAt &&
         (job.event_name !== "task.stalled" || env.MCP_STALLED_EVENTS_ENABLED === "1") &&
         callbackTarget(job.target, callbackOrigins) &&
         (job.event_name === "loop.tick"

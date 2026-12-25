@@ -3,7 +3,7 @@ import { notifyConsoleView } from "./console-inbox.js";
 import { now } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError } from "./errors.js";
-import { authorizedRunners } from "./runner-hosts.js";
+import { isAuthorizedRunner } from "./runner-hosts.js";
 
 export const RESTART_TARGETS = ["runner", "muse"] as const;
 // Runner の起動し直しと Muse のプロファイルの順番待ち (最長 2 分) を待っても戻らなければ失敗とする
@@ -48,7 +48,7 @@ export async function requestHostRestart(
       throw new ApiError("already_exists", "同じ request_id で別の再起動が依頼されています");
     return view(existing);
   }
-  if (!(await authorizedRunners(env)).includes(input.host_id))
+  if (!(await isAuthorizedRunner(env, input.host_id)))
     throw new ApiError("not_found", "Runner が登録された端末ではありません");
   const ts = now();
   // 同じ端末の同じ対象が未完了なら重ねない

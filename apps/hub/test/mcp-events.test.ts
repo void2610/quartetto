@@ -1138,6 +1138,7 @@ it("starts the first delivery when persisting a loop tick crosses a clock bounda
   const crossesSecond = {
     ...env,
     DB: {
+      batch: (stmts: D1PreparedStatement[]) => db.batch(stmts),
       prepare(query: string) {
         const stmt = db.prepare(query);
         if (!query.includes("SET loop_next_at=?-")) return stmt;
@@ -1264,5 +1265,31 @@ it("tools-only clients can manage verified wake subscriptions without seeing or 
     expect(mock.checks).toBe(2);
   } finally {
     env.MCP_EVENTS_CLIENTS = previous;
+  }
+});
+
+it("期限の切れた購読の配送は pending のまま残さず failed にする", async () => {
+  const mock = transport();
+  const sub = (await rpc("events/subscribe", subscribe("task.completed"), mock.fetch)).result.id;
+  const at = new Date().toISOString();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO mcp_task_events(id,event_name,project_id,task_id,occurred_at) VALUES ('expired-sub-event','task.completed','quartetto','task-x',?)",
+    )
+      .bind(at)
+      .run();
+    await env.DB.prepare("UPDATE mcp_event_subscriptions SET expires_at=? WHERE id=?")
+      .bind(Date.now() - 1000, sub)
+      .run();
+    await deliverMcpEvents(env, mock.fetch, { taskId: "task-x", occurredAt: at });
+    expect(mock.bodies).toHaveLength(0);
+    expect(
+      await env.DB.prepare(
+        "SELECT status FROM mcp_event_deliveries WHERE event_id='expired-sub-event'",
+      ).first("status"),
+    ).toBe("failed");
+  } finally {
+    await env.DB.prepare("DELETE FROM mcp_task_events WHERE id='expired-sub-event'").run();
+    await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
   }
 });

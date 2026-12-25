@@ -153,3 +153,46 @@ describe("PR の突き合わせ (reconcilePrs) の読み取り行数", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("索引で引く問い合わせの読み取り行数", () => {
+  it("PR の head_sha と repo の CI 有無は、PR 全件を読まずに引ける", async () => {
+    await raw
+      .prepare(
+        `UPDATE artifacts SET data = json_object('repo', 'sample-team/quartetto',
+           'head_sha', 'sha-' || id, 'ci', 'passed') WHERE kind = 'pr'`,
+      )
+      .run();
+    const byHead =
+      "SELECT ref FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.head_sha') = ? AND json_extract(data, '$.repo') = ? AND state NOT IN ('merged', 'closed')";
+    rec.reset();
+    const found = await rec.db.prepare(byHead).bind("sha-ar095", "sample-team/quartetto").all();
+    expect(found.results).toHaveLength(1);
+    expect(rec.records[0]?.rowsRead ?? Number.POSITIVE_INFINITY).toBeLessThan(10);
+    expect(await queryPlan(raw, byHead, ["sha-ar095", "sample-team/quartetto"])).toContain(
+      "artifacts_pr_head_sha",
+    );
+    const byRepo =
+      "SELECT 1 AS one FROM artifacts WHERE kind = 'pr' AND json_extract(data, '$.repo') = ? AND json_extract(data, '$.ci') IN ('passed', 'failed') LIMIT 1";
+    rec.reset();
+    await rec.db.prepare(byRepo).bind("no-such/repo").all();
+    expect(rec.records[0]?.rowsRead ?? Number.POSITIVE_INFINITY).toBeLessThan(10);
+    expect(await queryPlan(raw, byRepo, ["no-such/repo"])).toContain("artifacts_pr_repo_ci");
+  });
+
+  it("再起動の poll は、履歴が増えても host_restarts 全体を読まない", async () => {
+    await raw
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199)
+         INSERT INTO host_restarts (id, client_id, mcp_owner, request_id, host_id, target, status, created_at, updated_at)
+         SELECT 'rst-' || i, 'c', 'o', 'req-' || i, 'host-a', 'runner', 'succeeded',
+                '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z' FROM n`,
+      )
+      .run();
+    const next =
+      "SELECT id,target FROM host_restarts WHERE host_id=? AND status='pending' ORDER BY created_at LIMIT 1";
+    rec.reset();
+    await rec.db.prepare(next).bind("host-a").all();
+    expect(rec.records[0]?.rowsRead ?? Number.POSITIVE_INFINITY).toBeLessThan(10);
+    expect(await queryPlan(raw, next, ["host-a"])).toContain("host_restarts_open");
+  });
+});
