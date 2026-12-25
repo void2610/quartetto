@@ -140,13 +140,10 @@ it("再送と同時取得を一度に限り、不明な起動は保留し、確�
   expect((await claim()).body.start).toBeNull();
 });
 
-it("発行元と起動直後の Runner を終了しても、同じ Codex を引き継いで一度だけ結果を残す", async () => {
-  await withRunner(
-    { ...input, request_id: "cli" },
-    async ({ home, submit, status, poll, faults }) => {
-      await writeFile(
-        join(home, ".local/bin/qt-test-codex"),
-        `#!/bin/sh
+async function writeFakeCodex(home: string) {
+  await writeFile(
+    join(home, ".local/bin/qt-test-codex"),
+    `#!/bin/sh
 if [ "$1" = "--help" ]; then echo exec; exit 0; fi
 echo '{"type":"thread.started","thread_id":"same-session"}'
 if [ "$2" = resume ]; then
@@ -166,8 +163,15 @@ task=$(sed -n '2s/^QT-TASK: //p' "$HOME/brief")
 while [ "$1" != "-o" ] && [ "$#" -gt 0 ]; do shift; done
 printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%s","questions":[],"artifacts":[]}\\n' "$lease" "$task" "$summary" > "$2"
 `,
-        { mode: 0o700 },
-      );
+    { mode: 0o700 },
+  );
+}
+
+it("発行元と起動直後の Runner を終了しても、同じ Codex を引き継いで一度だけ結果を残す", async () => {
+  await withRunner(
+    { ...input, request_id: "cli" },
+    async ({ home, submit, status, poll, faults }) => {
+      await writeFakeCodex(home);
       const first = await submit();
       expect(first.task_id).toBe((await submit()).task_id);
       await poll(true);
@@ -222,33 +226,42 @@ printf 'qt-report\\n{"lease_id":"%s","task_id":"%s","status":"done","summary":"%
       expect((await call(route, { ...message, request_id: "closed" })).status).toBe(409);
       expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
       expect((await call(`leases/${claimed.lease_id}`)).body.status).toBe("released");
-      const early = await startOnMcp(env, { ...input, request_id: "before-start" });
-      faults.interruptAt = "failed";
-      faults.failContext = true;
-      await poll(true);
-      expect((await call(`starts/${early.key}`)).body.status).toBe("starting");
-      await poll();
-      const before = (await call(`starts/${early.key}`)).body;
-      expect(before).toMatchObject({
-        status: "failed",
-        reason: expect.stringContaining("起動前の照会を中断"),
-      });
-      expect((await call(`leases/${before.lease_id}`)).body.status).toBe("released");
-      expect(await readFile(join(home, "starts"), "utf8")).toBe("start\n");
-      await rm(join(home, ".local/bin/qt-test-codex"));
-      const missing = await startOnMcp(env, { ...input, request_id: "missing" });
-      await poll();
-      await poll();
-      const failed = (await call(`starts/${missing.key}`)).body;
-      expect(failed).toMatchObject({
-        status: "failed",
-        result: { exit_code: 127, cleanup: expect.any(Array) },
-      });
-      expect((await call(`leases/${failed.lease_id}`)).body.status).toBe("released");
     },
   );
 }, 30000);
 
+it("起動前の照会を中断したら、起こしていないと確かめて回収する", async () => {
+  await withRunner({ ...input, request_id: "before-start" }, async ({ home, poll, faults }) => {
+    await writeFakeCodex(home);
+    const early = await startOnMcp(env, { ...input, request_id: "before-start" });
+    faults.interruptAt = "failed";
+    faults.failContext = true;
+    await poll(true);
+    expect((await call(`starts/${early.key}`)).body.status).toBe("starting");
+    await poll();
+    const before = (await call(`starts/${early.key}`)).body;
+    expect(before).toMatchObject({
+      status: "failed",
+      reason: expect.stringContaining("起動前の照会を中断"),
+    });
+    expect((await call(`leases/${before.lease_id}`)).body.status).toBe("released");
+    await expect(readFile(join(home, "starts"), "utf8")).rejects.toThrow();
+  });
+}, 30000);
+
+it("Codex の実行ファイルが無ければ失敗として回収する", async () => {
+  await withRunner({ ...input, request_id: "missing" }, async ({ poll }) => {
+    const missing = await startOnMcp(env, { ...input, request_id: "missing" });
+    await poll();
+    await poll();
+    const failed = (await call(`starts/${missing.key}`)).body;
+    expect(failed).toMatchObject({
+      status: "failed",
+      result: { exit_code: 127, cleanup: expect.any(Array) },
+    });
+    expect((await call(`leases/${failed.lease_id}`)).body.status).toBe("released");
+  });
+}, 30000);
 it("取得を受理した直後に Runner が止まり起動の記録が無ければ、起こしていないと確かめて回収する", async () => {
   await withRunner(
     { ...input, request_id: "lost-claim" },

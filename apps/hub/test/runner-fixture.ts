@@ -320,7 +320,13 @@ export async function withRunner(
         stderr += b;
       });
       child.stdin.end();
-      const [code, signal] = await once(child, "close");
+      // テスト上限まで待たず、詰まった子プロセスは stderr つきで落とす
+      const watchdog = setTimeout(() => child.kill("SIGKILL"), 25_000);
+      const [code, signal] = await once(child, "close").finally(() => clearTimeout(watchdog));
+      if (signal === "SIGKILL" && !kill)
+        throw new Error(
+          `子プロセスが25秒で終わりませんでした: ${args.join(" ")}\n${stderr.slice(-2000)}`,
+        );
       if (kill) {
         const failure = signal === "SIGKILL" ? null : await status();
         expect(signal, failure?.reason ?? stderr).toBe("SIGKILL");

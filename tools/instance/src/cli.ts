@@ -1,14 +1,6 @@
 import { existsSync } from "node:fs";
 import { connectionCommand } from "@quartetto/connection/commands";
 import { type Env, adminFile, init, paths, readAdmin, readInstance, root } from "./config.js";
-import { deploy } from "./deploy.js";
-import { doctor } from "./doctor.js";
-import { localConsole } from "./local-console.js";
-import { provider } from "./provider.js";
-import { audit, auditReport, packageSource } from "./release-audit.js";
-import { services } from "./services.js";
-import { assertProvisioned, setup } from "./setup.js";
-import { localHub, withWorker, workerConfig } from "./wrangler.js";
 
 const usage = `Quartetto
   ./quartetto package 保存先.tar.gz  検査したソースを履歴なしで保存
@@ -32,12 +24,12 @@ const usage = `Quartetto
   ./quartetto wrangler hub|console 引数...  設定した配信先で Wrangler を実行
   設定先を分けるには QT_CONNECTION_FILE に別のディレクトリの connection.json を指定します。`;
 
-function connectionEnvironment(env: Env, operation?: string) {
+async function connectionEnvironment(env: Env, operation?: string) {
   if (!operation || !["invite", "list", "revoke"].includes(operation)) return env;
   if (env.QT_HUB_TOKEN_FILE || env.QT_HUB_TOKEN || env.HUB_TOKEN) return env;
   const file = adminFile(env);
   if (!existsSync(paths(env).instance) || !existsSync(file)) return env;
-  assertProvisioned(readInstance(env));
+  (await import("./setup.js")).assertProvisioned(readInstance(env));
   readAdmin(env);
   return { ...env, QT_HUB_TOKEN_FILE: file };
 }
@@ -46,22 +38,24 @@ async function run([action, ...args]: string[]) {
   const env = process.env;
   if (!action || ["--help", "-h", "help"].includes(action)) return console.log(usage);
   if (action === "package" && args.length === 1 && args[0]) {
+    const { auditReport, packageSource } = await import("./release-audit.js");
     const result = packageSource(root, args[0]);
     console.log(auditReport(result));
     console.log(`ツリー ${result.tree} のソースを保存しました`);
     return;
   }
   if (action === "audit" && (!args.length || (args.length === 1 && args[0] === "--history"))) {
+    const { audit, auditReport } = await import("./release-audit.js");
     const result = audit(root, args.length === 1);
     console.log(auditReport(result));
     if (result.findings.length) process.exitCode = 1;
     return;
   }
-  if (action === "provider") return provider(env, args);
+  if (action === "provider") return (await import("./provider.js")).provider(env, args);
   if (action === "connection")
-    return console.log(await connectionCommand(args, connectionEnvironment(env, args[0])));
+    return console.log(await connectionCommand(args, await connectionEnvironment(env, args[0])));
   if (action === "doctor" && (!args.length || (args.length === 1 && args[0] === "--offline")))
-    return doctor(env, args.length === 1);
+    return (await import("./doctor.js")).doctor(env, args.length === 1);
   if (action === "init") {
     const config = init(env, args);
     console.log(
@@ -70,16 +64,18 @@ async function run([action, ...args]: string[]) {
     return;
   }
   if (action === "dev" && (!args.length || (args.length === 1 && args[0] === "--migrate-only")))
-    return localHub(env, args.length === 1);
+    return (await import("./wrangler.js")).localHub(env, args.length === 1);
   if (action === "dev" && args[0] === "--mcp-project" && args.length === 2 && args[1])
-    return localHub(env, false, args[1]);
-  if (action === "dev" && args[0] === "console") return localConsole(env, args.slice(1));
+    return (await import("./wrangler.js")).localHub(env, false, args[1]);
+  if (action === "dev" && args[0] === "console")
+    return (await import("./local-console.js")).localConsole(env, args.slice(1));
   if (action === "start" || action === "stop" || action === "status")
-    return services(env, action, args);
-  if (action === "setup") return setup(env, args);
-  if (action === "deploy") return deploy(env, args);
+    return (await import("./services.js")).services(env, action, args);
+  if (action === "setup") return (await import("./setup.js")).setup(env, args);
+  if (action === "deploy") return (await import("./deploy.js")).deploy(env, args);
   const [target, ...rest] = args;
   if (action === "wrangler" && (target === "hub" || target === "console") && rest.length) {
+    const { withWorker } = await import("./wrangler.js");
     return withWorker(
       env,
       readInstance(env),
@@ -88,8 +84,10 @@ async function run([action, ...args]: string[]) {
       rest.includes("--dry-run"),
     );
   }
-  if (action === "preview-config" && target === "console")
+  if (action === "preview-config" && target === "console") {
+    const { workerConfig } = await import("./wrangler.js");
     return process.stdout.write(workerConfig(readInstance(env), "console", { preview: true }));
+  }
   throw new Error(usage);
 }
 
