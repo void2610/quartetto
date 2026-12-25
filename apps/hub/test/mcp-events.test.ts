@@ -826,7 +826,7 @@ it("emits one stall per progress timestamp on an owned lease, not on silence or 
     vi.setSystemTime(afterApproval + 45_000);
     expect(await report(true)).toBe(200);
     expect(await firstSeen()).toBe(afterApproval);
-    const newWindow = afterApproval + 45_000 + 75_001;
+    const newWindow = afterApproval + 90_001;
     vi.setSystemTime(newWindow);
     expect(await report(true)).toBe(200);
     expect(await firstSeen()).toBe(newWindow); // one millisecond outside the allowance

@@ -11,7 +11,7 @@ import { projectLocalOf } from "../src/adapters/workspace.js";
 import type { Caps } from "../src/caps.js";
 import { type Obj, adapterFor, fetchLeaseContext } from "../src/exec-context.js";
 import { isSelfHost } from "../src/host-shell.js";
-import { hubGet, hubPost } from "../src/hub-client.js";
+import { HubRequestError, hubGet, hubPost } from "../src/hub-client.js";
 import { LIFECYCLE_STEPS } from "../src/lifecycle-steps.js";
 import { runCleanup } from "../src/lifecycle.js";
 import {
@@ -61,7 +61,12 @@ export function createRunner(caps: Caps, hubUrl: string, host: string, restartRu
   /** 停止を試みて、停止ボタンが無かった lease */
   const absentStops = new Set<string>();
   const queue: { cursor?: string } = {};
-  const observationReports = new Map<string, { at: number; signature: string }>();
+  const observationReports = new Map<
+    string,
+    { sentAt: number; observedAt: number; signature: string; continuous: boolean }
+  >();
+  // 古い Hub は継続の項目を受け付けないため、断られたら以後は付けずに送る
+  const observationContinuity = { supported: true };
   return async function poll(signal?: AbortSignal, acceptNew = () => true) {
     if (signal?.aborted) return false;
     const beganAt = performance.now();
@@ -81,6 +86,7 @@ export function createRunner(caps: Caps, hubUrl: string, host: string, restartRu
         queue,
         { restarts, startedAt },
         observationReports,
+        observationContinuity,
         signal,
       );
     } finally {
@@ -103,7 +109,11 @@ async function runPass(
   absentStops: Set<string>,
   queue: { cursor?: string },
   restart: { restarts: ReturnType<typeof createRestarts>; startedAt: string },
-  observationReports: Map<string, { at: number; signature: string }>,
+  observationReports: Map<
+    string,
+    { sentAt: number; observedAt: number; signature: string; continuous: boolean }
+  >,
+  observationContinuity: { supported: boolean },
   signal?: AbortSignal,
 ) {
   const path = `/v1/runner/${host}`;
@@ -156,22 +166,64 @@ async function runPass(
             ref?.cancel_requested,
           ])
         : null;
+    // 間引いた間も観測が45秒より空かず続いていたかを Hub に伝え、停滞の数え直しを防ぐ
+    let continuous = false;
     if (observationSignature) {
+      const now = Date.now();
       const last = observationReports.get(row.lease_id);
-      if (last?.signature === observationSignature && Date.now() - last.at < 60_000) return {};
+      if (last?.signature === observationSignature) {
+        continuous = last.continuous && now - last.observedAt <= 45_000;
+        if (now - last.sentAt < 60_000) {
+          observationReports.set(row.lease_id, { ...last, observedAt: now, continuous });
+          return {};
+        }
+      }
+    } else if (status !== "running" || details.progress_observation === undefined) {
+      observationReports.delete(row.lease_id);
     }
     const terminal = status === "finished" || status === "failed";
     if (terminal) outbox.save(row, { status, details });
-    const updated = (await hubPost(caps.fetch, hubUrl, `${path}/${row.request_id}/report`, {
-      lease_id: row.lease_id,
-      version: row.version,
-      status,
-      ...details,
-      reason,
-    })) as Obj;
+    const send = (withContinuity: boolean) =>
+      hubPost(caps.fetch, hubUrl, `${path}/${row.request_id}/report`, {
+        lease_id: row.lease_id,
+        version: row.version,
+        status,
+        ...details,
+        ...(observationSignature && withContinuity
+          ? { progress_observations_continuous: continuous }
+          : {}),
+        reason,
+      }) as Promise<Obj>;
+    let updated: Obj;
+    try {
+      updated = await send(observationContinuity.supported);
+    } catch (err) {
+      if (
+        !observationSignature ||
+        !observationContinuity.supported ||
+        !(err instanceof HubRequestError) ||
+        err.code !== "validation_failed"
+      ) {
+        if (observationSignature) {
+          const last = observationReports.get(row.lease_id);
+          if (last?.signature === observationSignature)
+            observationReports.set(row.lease_id, { ...last, observedAt: Date.now(), continuous });
+        }
+        throw err;
+      }
+      observationContinuity.supported = false;
+      updated = await send(false);
+    }
     if (terminal) outbox.acknowledge(row.lease_id);
-    if (observationSignature)
-      observationReports.set(row.lease_id, { at: Date.now(), signature: observationSignature });
+    if (observationSignature) {
+      const now = Date.now();
+      observationReports.set(row.lease_id, {
+        sentAt: now,
+        observedAt: now,
+        signature: observationSignature,
+        continuous: true,
+      });
+    }
     return updated;
   }
   async function context(row: Start) {

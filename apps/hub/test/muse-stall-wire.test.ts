@@ -155,18 +155,18 @@ else:
         )
           .bind(launch.lease_id)
           .first();
-      // 無変化の報告は60秒に間引かれるため、55秒の間隔でも観測は途切れない。
+      // Two serial status reads of 20 s each plus the former 15 s sleep leave a 55 s gap.
       // The clock jumps are controlled; the Runner reports and the Hub samples are real.
       for (const ms of [660_000, 715_000, 770_000]) {
         vi.setSystemTime(zero + ms);
         await poll();
-        expect(await sample()).toEqual({ first_seen: zero + 660_000, last_seen: zero + ms });
+        expect(await sample()).toEqual({ first_seen: zero + ms, last_seen: zero + ms });
         expect(await count()).toBe(0);
       }
       // A real approval card interrupts an otherwise continuous idle observation.
       vi.setSystemTime(zero + 811_000);
       await poll();
-      expect(await sample()).toEqual({ first_seen: zero + 660_000, last_seen: zero + 811_000 });
+      expect(await sample()).toEqual({ first_seen: zero + 770_000, last_seen: zero + 811_000 });
       await save("approval");
       vi.setSystemTime(zero + 852_000);
       await poll();

@@ -2,7 +2,7 @@ import type { Env } from "./env.js";
 import { configuredWebhookOrigins } from "./mcp-event-transport.js";
 
 const stallMs = 10 * 60_000;
-const sampleGapMs = 75_000;
+const sampleGapMs = 45_000;
 
 /** Runs in the same batch as the owning Runner's version/lease-checked report. */
 export function mcpTaskProgress(
@@ -14,6 +14,7 @@ export function mcpTaskProgress(
   previousProgress: string | null,
   progress: string | null,
   observed: string,
+  continuous = false,
 ): D1PreparedStatement[] {
   if (
     env.MCP_ENABLED !== "1" ||
@@ -52,7 +53,7 @@ export function mcpTaskProgress(
         ...params,
         row.project_id,
         seen,
-        seen - sampleGapMs,
+        continuous ? 0 : seen - sampleGapMs,
       ),
     db
       .prepare(

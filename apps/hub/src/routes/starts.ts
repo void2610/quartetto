@@ -80,6 +80,8 @@ const report = z
     external_ref: z.record(z.unknown()).optional(),
     result: z.record(z.unknown()).optional(),
     progress_observation: z.enum(["confirmed_idle", "unconfirmed"]).optional(),
+    // 間引いた間も観測が45秒より空かず続いていたか。無い報告は従来どおり間隔で判断する
+    progress_observations_continuous: z.boolean().optional(),
     activity: leasePatchSchema
       .pick({ activity_text: true, last_activity_at: true })
       .strict()
@@ -1062,6 +1064,7 @@ async function record(
     row.last_activity_at,
     last,
     ts,
+    update.progress_observations_continuous === true,
   );
   const results = await db.batch([
     ...progress,
