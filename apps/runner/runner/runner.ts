@@ -202,7 +202,8 @@ async function runPass(
         !observationSignature ||
         !observationContinuity.supported ||
         !(err instanceof HubRequestError) ||
-        err.code !== "validation_failed"
+        err.code !== "validation_failed" ||
+        !err.message.includes("progress_observations_continuous")
       ) {
         if (observationSignature) {
           const last = observationReports.get(row.lease_id);

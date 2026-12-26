@@ -141,7 +141,10 @@ it.each(scenarios)("$name の観測報告で停滞を数える", async (scenario
           status: 400,
           ok: false,
           text: JSON.stringify({
-            error: { code: "validation_failed", message: "入力を確認してください" },
+            error: {
+              code: "validation_failed",
+              message: 'Unrecognized key: "progress_observations_continuous"',
+            },
           }),
         };
       }
