@@ -1,6 +1,7 @@
 import { SLUG_RE } from "@quartetto/core/pure/ids";
 import { z } from "zod";
 import { equalHex, sha256Hex } from "./auth.js";
+import { addEvent } from "./db/helpers.js";
 import type { Env } from "./env.js";
 import { ApiError, notFound } from "./errors.js";
 import { callConsoleTool, consoleTools } from "./mcp-console-tools.js";
@@ -37,6 +38,8 @@ import { workerBranch } from "./worker-branch.js";
 const maxTtl = 24 * 60 * 60_000;
 const maxLoopTtl = 7 * maxTtl;
 const verificationTtl = 30 * 60_000;
+// 一時的な失敗の再送上限と同じ回数だけ届け先が無い応答が続いたら、購読を止める
+const maxDeliveryAttempts = 6;
 const idPattern = /^[a-zA-Z0-9_-]{1,96}$/;
 const id = z.string().regex(idPattern);
 const events = [
@@ -273,7 +276,7 @@ async function createSubscription(
       verified_at=excluded.verified_at,expires_at=excluded.expires_at,
       loop_next_at=CASE WHEN loop_interval_ms IS excluded.loop_interval_ms
         AND expires_at>? THEN loop_next_at ELSE excluded.loop_next_at END,
-      loop_interval_ms=excluded.loop_interval_ms`,
+      loop_interval_ms=excluded.loop_interval_ms,gone_response_count=0`,
   )
     .bind(
       subscriptionId,
@@ -971,6 +974,7 @@ type Delivery = {
   secret_ciphertext: string;
   previous_secret_ciphertext: string | null;
   expires_at: number;
+  verified_at: number;
 };
 
 /** Register targeted outbox delivery in an HTTP or service-binding execution lifetime. */
@@ -1085,7 +1089,7 @@ export async function deliverMcpEvents(
       `SELECT d.event_id,d.subscription_id,d.attempts,e.event_name,e.task_id,e.project_id,
       e.lease_id,e.activity_at,e.occurred_at,e.lifecycle_status,e.instruction_seq,s.principal_id,s.target,s.secret_ciphertext,
       CASE WHEN s.previous_secret_until>? THEN s.previous_secret_ciphertext END AS previous_secret_ciphertext,
-      s.expires_at
+      s.expires_at,s.verified_at
       FROM mcp_event_deliveries d JOIN mcp_task_events e ON e.id=d.event_id
       JOIN mcp_event_subscriptions s ON s.id=d.subscription_id WHERE d.claim_id=?`,
     )
@@ -1157,7 +1161,7 @@ export async function deliverMcpEvents(
           result = "pending";
         }
       }
-      if (result === "pending" && job.attempts >= 6) result = "failed";
+      if (result === "pending" && job.attempts >= maxDeliveryAttempts) result = "failed";
       const due =
         dispatchAt +
         Math.min(
@@ -1171,6 +1175,42 @@ export async function deliverMcpEvents(
         )
         .bind(result, httpCode, due, job.event_id, job.subscription_id, claim)
         .run();
+      // 更新で作り直された購読に、古い届け先の失敗を数えないよう期限と照合時刻で柵を掛ける
+      const fence = [job.subscription_id, job.expires_at, job.verified_at];
+      if (httpCode === 404 || httpCode === 410) {
+        const counted = await db
+          .prepare(
+            `UPDATE mcp_event_subscriptions SET gone_response_count=gone_response_count+1
+             WHERE id=? AND expires_at=? AND verified_at=? RETURNING gone_response_count`,
+          )
+          .bind(...fence)
+          .first<{ gone_response_count: number }>();
+        if (counted && counted.gone_response_count >= maxDeliveryAttempts) {
+          const deleted = await db
+            .prepare(
+              `DELETE FROM mcp_event_subscriptions
+               WHERE id=? AND expires_at=? AND verified_at=? AND gone_response_count>=? RETURNING id`,
+            )
+            .bind(...fence, maxDeliveryAttempts)
+            .first();
+          if (deleted)
+            await addEvent(db, { taskId: job.task_id }, "mcp.subscription_stopped", {
+              subscription_id: job.subscription_id,
+              event_name: job.event_name,
+              response_code: httpCode,
+              consecutive_gone_responses: counted.gone_response_count,
+            });
+        }
+      } else if (result === "accepted") {
+        // 成功のたびには書かず、数えていたときだけ戻す
+        await db
+          .prepare(
+            `UPDATE mcp_event_subscriptions SET gone_response_count=0
+             WHERE id=? AND expires_at=? AND verified_at=? AND gone_response_count>0`,
+          )
+          .bind(...fence)
+          .run();
+      }
     }),
   );
 }

@@ -1216,6 +1216,77 @@ it("catches up once, retries the same event, and stops after unsubscribe", async
   }
 });
 
+it("404/410 が続いた購読だけを止め、成功で数え直し、再購読で復活する", async () => {
+  const spec = { ...subscribe("loop"), arguments: { interval_minutes: 5 } };
+  const statuses = [404, 404, 404, 404, 404, 204, 410, 410, 410, 410, 410, 410];
+  const a = transport({ eventStatuses: statuses });
+  const sub = (await rpc("events/subscribe", spec, a.fetch)).result.id;
+  const exists = async () =>
+    (await env.DB.prepare("SELECT id FROM mcp_event_subscriptions WHERE id=?")
+      .bind(sub)
+      .first()) !== null;
+  const time = vi.spyOn(Date, "now");
+  try {
+    let at = await loopNext(sub);
+    const tick = async () => {
+      time.mockReturnValue(at);
+      await deliverMcpEvents(env, a.fetch, "loop");
+      at += 300_000;
+    };
+    // 5回までは止めず、成功で数え直す
+    for (let i = 0; i < 6; i++) await tick();
+    expect(a.bodies).toHaveLength(6);
+    expect(await exists()).toBe(true);
+    // 成功の後の410が6回続くと止まり、次の起床を作らない
+    for (let i = 0; i < 6; i++) await tick();
+    expect(a.bodies).toHaveLength(12);
+    expect(await exists()).toBe(false);
+    await tick();
+    expect(a.bodies).toHaveLength(12);
+    const record = await env.DB.prepare(
+      "SELECT payload FROM events WHERE type='mcp.subscription_stopped' ORDER BY seq DESC LIMIT 1",
+    ).first<{ payload: string }>();
+    expect(JSON.parse(record?.payload ?? "{}")).toMatchObject({
+      subscription_id: sub,
+      event_name: "loop.tick",
+      response_code: 410,
+      consecutive_gone_responses: 6,
+    });
+    // 購読し直せば普通に復活する
+    const revived = transport();
+    expect((await rpc("events/subscribe", spec, revived.fetch)).result.id).toBe(sub);
+    at = await loopNext(sub);
+    time.mockReturnValue(at);
+    await deliverMcpEvents(env, revived.fetch, "loop");
+    expect(revived.bodies).toHaveLength(1);
+  } finally {
+    time.mockRestore();
+    await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
+  }
+});
+
+it("5xx が続いても購読は止めない", async () => {
+  const spec = { ...subscribe("loop"), arguments: { interval_minutes: 5 } };
+  const a = transport({ eventStatuses: Array(40).fill(503) });
+  const sub = (await rpc("events/subscribe", spec, a.fetch)).result.id;
+  const time = vi.spyOn(Date, "now");
+  try {
+    let at = await loopNext(sub);
+    for (let i = 0; i < 8; i++) {
+      time.mockReturnValue(at);
+      await deliverMcpEvents(env, a.fetch, "loop");
+      at += 300_000;
+    }
+    expect(a.bodies.length).toBeGreaterThanOrEqual(6);
+    expect(
+      await env.DB.prepare("SELECT id FROM mcp_event_subscriptions WHERE id=?").bind(sub).first(),
+    ).not.toBeNull();
+  } finally {
+    time.mockRestore();
+    await env.DB.prepare("DELETE FROM mcp_event_subscriptions WHERE id=?").bind(sub).run();
+  }
+});
+
 it("tools-only clients can manage verified wake subscriptions without seeing or choosing receiver credentials", async () => {
   const mock = transport({ target: second });
   const previous = env.MCP_EVENTS_CLIENTS;
