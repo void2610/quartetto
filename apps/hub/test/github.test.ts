@@ -760,7 +760,7 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
 describe("PR の状態の突き合わせ", () => {
   const ts = "2026-12-04T00:00:00.000Z";
   async function seed(number: number, state: string, extra: Record<string, unknown> = {}) {
-    const { synced_at: syncedAt, ...rest } = extra;
+    const { synced_at: syncedAt, data_synced_at: dataSyncedAt, ...rest } = extra;
     const data = {
       repo: "sample-team/recon",
       number,
@@ -769,6 +769,7 @@ describe("PR の状態の突き合わせ", () => {
       url: "",
       draft: false,
       ...rest,
+      ...(typeof dataSyncedAt === "string" ? { synced_at: dataSyncedAt } : {}),
     };
     await db
       .prepare(
@@ -841,6 +842,48 @@ describe("PR の状態の突き合わせ", () => {
     calls.length = 0;
     await reconcilePrs(env, fetchFn, 3);
     expect(calls.some((u) => u.endsWith("/pulls/5"))).toBe(true);
+  });
+
+  it("古い data.synced_at を読み替え、列に値が入った後は列を優先する", async () => {
+    await db.prepare("DELETE FROM artifacts WHERE kind = 'pr'").run();
+    const recent = new Date(Date.now() - 10 * 60_000).toISOString();
+    await seed(1, "open", { data_synced_at: recent }); // 古い data でも30分以内なら外す
+    await seed(2, "open", { data_synced_at: "2026-12-03T00:00:00.000Z" });
+    await seed(4, "open", {
+      synced_at: "2026-12-02T00:00:00.000Z",
+      data_synced_at: recent,
+    }); // 列があれば古い data より列を優先する
+    await seed(5, "open", { data_synced_at: "2026-12-04T00:00:00.000Z" });
+    const calls: string[] = [];
+    const fetchFn = ghMock(
+      {
+        1: { state: "open", merged: false, title: "PR 1", head: { sha: "sha1" } },
+        2: { state: "open", merged: false, title: "PR 2", head: { sha: "sha2" } },
+        4: { state: "open", merged: false, title: "PR 4", head: { sha: "sha4" } },
+        5: { state: "open", merged: false, title: "PR 5", head: { sha: "sha5" } },
+      },
+      calls,
+    );
+    expect(await reconcilePrs(env, fetchFn, 2)).toEqual({ checked: 2, corrected: 0 });
+    // 列の古い4、古い data の2の順で、5は件数で残り、1は30分の間引きで外れる
+    expect(calls.filter((u) => u.includes("/pulls/")).map((u) => u.split("/").at(-1))).toEqual([
+      "4",
+      "2",
+    ]);
+    const two = await row(2);
+    expect(two?.synced_at).toBeTruthy();
+    expect(JSON.parse(two?.data ?? "{}").synced_at).toBe("2026-12-03T00:00:00.000Z");
+    expect((await row(4))?.synced_at).not.toBe("2026-12-02T00:00:00.000Z");
+    expect((await row(1))?.synced_at).toBeNull();
+    expect((await row(5))?.synced_at).toBeNull();
+
+    calls.length = 0;
+    expect(await reconcilePrs(env, fetchFn, 3)).toEqual({ checked: 1, corrected: 0 });
+    // 2は古い data が残っていても、入った列の時刻で間引かれる
+    expect(calls.filter((u) => u.includes("/pulls/")).map((u) => u.split("/").at(-1))).toEqual([
+      "5",
+    ]);
+    expect((await row(5))?.synced_at).toBeTruthy();
   });
 
   it("data に repo・number の無い PR も、ref から読んで突き合わせる", async () => {
