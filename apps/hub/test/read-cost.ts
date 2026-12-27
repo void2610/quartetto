@@ -7,6 +7,7 @@ export interface ReadRecord {
   sql: string;
   binds: unknown[];
   rowsRead: number;
+  rowsWritten: number;
 }
 
 export interface Recorder {
@@ -17,12 +18,18 @@ export interface Recorder {
 
 interface Meta {
   rows_read?: number;
+  rows_written?: number;
 }
 
 export function recordReads(db: D1Database): Recorder {
   const records: ReadRecord[] = [];
   const note = (sql: string, binds: unknown[], meta: Meta | undefined) =>
-    records.push({ sql, binds, rowsRead: meta?.rows_read ?? 0 });
+    records.push({
+      sql,
+      binds,
+      rowsRead: meta?.rows_read ?? 0,
+      rowsWritten: meta?.rows_written ?? 0,
+    });
   const originals = new WeakMap<object, D1PreparedStatement>();
   const wrap = (sql: string, stmt: D1PreparedStatement, binds: unknown[]): D1PreparedStatement => {
     const wrapped = {

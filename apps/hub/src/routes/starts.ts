@@ -111,9 +111,12 @@ interface Row {
   branch_override: string | null;
   requester: string | null;
   updated_at: string;
+  lease_status: string | null;
+  lease_released_at: string | null;
+  lease_release_reason: string | null;
 }
 
-const select = `SELECT s.*,t.status AS task_status,t.project_id,p.status AS project_status,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at
+const select = `SELECT s.*,t.status AS task_status,t.project_id,p.status AS project_status,l.provider_id,l.external_ref,l.activity_text,l.last_activity_at,l.status AS lease_status,l.released_at AS lease_released_at,l.release_reason AS lease_release_reason
  FROM worker_starts s JOIN tasks t ON s.task_id=t.id LEFT JOIN projects p ON p.id=t.project_id LEFT JOIN leases l ON s.lease_id=l.id`;
 const find = (db: D1Database, key: string) =>
   db.prepare(`${select} WHERE s.request_id=?`).bind(key).first<Row>();
@@ -122,7 +125,13 @@ function view(row: Row | null) {
   const input = JSON.parse(row.input) as z.infer<typeof request> & {
     origin?: "external";
   };
-  const { requester: _requester, ...rest } = row;
+  const {
+    requester: _requester,
+    lease_status: _leaseStatus,
+    lease_released_at: _leaseReleasedAt,
+    lease_release_reason: _leaseReleaseReason,
+    ...rest
+  } = row;
   return {
     ...rest,
     branch_override: row.branch_override ? JSON.parse(row.branch_override) : undefined,
@@ -1066,6 +1075,57 @@ async function record(
     ts,
     update.progress_observations_continuous === true,
   );
+  // 同じ値を SET すると索引の行まで書き直すため、変わった列だけを書く
+  type Change = [string, string | number | null];
+  const changed = (pairs: [string, unknown, string | number | null][]): Change[] =>
+    pairs
+      .filter(([, before, after]) => before !== after)
+      .map(([column, , after]) => [column, after]);
+  const leaseChanges = changed([
+    ["external_ref", row.external_ref, ref],
+    ["status", row.lease_status, terminal ? "released" : "active"],
+    ["released_at", row.lease_released_at, terminal ? ts : null],
+    ["release_reason", row.lease_release_reason, terminal ? reason : null],
+    ["activity_text", row.activity_text, text],
+    ["last_activity_at", row.last_activity_at, last],
+  ]);
+  const startChanges = changed([
+    ["status", row.status, update.status],
+    ["reason", row.reason, reason],
+    ["result", row.result ?? "null", nextResult],
+    [
+      "control",
+      row.control,
+      row.control === "interrupt" && update.status === "running" ? null : row.control,
+    ],
+    [
+      "previous_lease_id",
+      row.previous_lease_id,
+      row.status === "queued" ? null : row.previous_lease_id,
+    ],
+  ]);
+  const unchangedRunning =
+    update.status === "running" &&
+    row.status === "running" &&
+    leaseChanges.length === 0 &&
+    startChanges.length === 0;
+  // 取り消し中は updated_at が生存の印、停滞観測は再送を古い報告として退けるため、どちらも版を進める
+  const skipWrites =
+    unchangedRunning && row.control !== "cancel" && update.progress_observation === undefined;
+  const leaseSet: Change[] = skipWrites ? [] : [...leaseChanges, ["updated_at", ts]];
+  const startSet: Change[] = skipWrites
+    ? []
+    : [
+        ...startChanges,
+        ...(observationOnly ? [] : [["version", row.version + 1] as Change]),
+        ["updated_at", ts],
+      ];
+  const updateStatement = (table: string, set: Change[], where: string, whereParams: unknown[]) =>
+    db
+      .prepare(
+        `UPDATE ${table} SET ${set.map(([column]) => `${column}=?`).join(",")} WHERE ${where}`,
+      )
+      .bind(...set.map(([, value]) => value), ...whereParams);
   const results = await db.batch([
     ...progress,
     ...recordApprovalObservation(db, condition, params, row, key, previous.kind, update, ts),
@@ -1082,23 +1142,11 @@ async function record(
           params,
         )
       : []),
-    db
-      .prepare(
-        `UPDATE leases SET external_ref=?,updated_at=?,status=?,released_at=?,release_reason=?,activity_text=?,last_activity_at=? WHERE id=? AND ${condition}`,
-      )
-      .bind(
-        ref,
-        ts,
-        terminal ? "released" : "active",
-        terminal ? ts : null,
-        terminal ? reason : null,
-        text,
-        last,
-        row.lease_id,
-        ...params,
-      ),
+    ...(leaseSet.length
+      ? [updateStatement("leases", leaseSet, `id=? AND ${condition}`, [row.lease_id, ...params])]
+      : []),
     ...schedule,
-    ...(onlyActivity
+    ...(onlyActivity || skipWrites
       ? []
       : [
           event("worker.status", {
@@ -1122,23 +1170,14 @@ async function record(
           }),
         ]
       : []),
-    db
-      .prepare(
-        `UPDATE worker_starts SET status=?,reason=?,result=?,version=version+?,updated_at=?,
-        control=CASE WHEN control='interrupt' AND ?='running' THEN NULL ELSE control END,
-        previous_lease_id=CASE WHEN status='queued' THEN NULL ELSE previous_lease_id END WHERE ${guard}`,
-      )
-      .bind(
-        update.status,
-        reason,
-        nextResult,
-        observationOnly ? 0 : 1,
-        ts,
-        update.status,
-        ...params,
-      ),
+    // 書く物が無い報告も、最後の文で所有者と状態が変わっていないことを確かめる
+    ...(skipWrites
+      ? [db.prepare(`SELECT 1 AS ok FROM worker_starts WHERE ${guard}`).bind(...params)]
+      : [updateStatement("worker_starts", startSet, guard, params)]),
   ]);
-  if (!results.at(-1)?.meta.changes) throw new ApiError("stale_base", "すでに更新されています");
+  const lastResult = results.at(-1);
+  if (skipWrites ? !lastResult?.results.length : !lastResult?.meta.changes)
+    throw new ApiError("stale_base", "すでに更新されています");
   // Only the batch's event INSERT can request immediate delivery; duplicate/negative observations don't.
   if (progress.length === 2 && results[1]?.meta.changes) env.scheduleTaskEvent?.(row.task_id, ts);
   else if (
@@ -1146,12 +1185,13 @@ async function record(
     (update.status === "held" && workerStatusFromStored(previous.result) !== state)
   )
     await scheduleMcpLifecycle(env, row.task_id, ts);
-  if (!onlyActivity) await recomputeTaskState(env, row.task_id);
+  if (!onlyActivity && !skipWrites) await recomputeTaskState(env, row.task_id);
   if (
-    schedule.length ||
-    !onlyActivity ||
-    text !== row.activity_text ||
-    last !== row.last_activity_at
+    !skipWrites &&
+    (schedule.length ||
+      !onlyActivity ||
+      text !== row.activity_text ||
+      last !== row.last_activity_at)
   )
     await notifyConsoleView(env);
   return view(await find(db, key));
