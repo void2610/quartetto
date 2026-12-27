@@ -15,7 +15,7 @@ import {
 } from "../src/routes/github.js";
 import { wrapD1Database } from "./d1-limit.js";
 import { PROJECT_CONFIG, projectBody } from "./fixtures.js";
-import { applyMigrations } from "./read-cost.js";
+import { applyMigrations, recordReads } from "./read-cost.js";
 
 const TOKEN = "test-token";
 const SECRET = "test-webhook-secret";
@@ -760,6 +760,7 @@ describe("PR artifact とプロジェクトの結びつけ", () => {
 describe("PR の状態の突き合わせ", () => {
   const ts = "2026-12-04T00:00:00.000Z";
   async function seed(number: number, state: string, extra: Record<string, unknown> = {}) {
+    const { synced_at: syncedAt, ...rest } = extra;
     const data = {
       repo: "sample-team/recon",
       number,
@@ -767,20 +768,28 @@ describe("PR の状態の突き合わせ", () => {
       head_sha: `sha${number}`,
       url: "",
       draft: false,
-      ...extra,
+      ...rest,
     };
     await db
       .prepare(
-        "INSERT INTO artifacts (id, kind, ref, state, data, created_at, updated_at) VALUES (?, 'pr', ?, ?, ?, ?, ?)",
+        "INSERT INTO artifacts (id, kind, ref, state, data, created_at, updated_at, synced_at) VALUES (?, 'pr', ?, ?, ?, ?, ?, ?)",
       )
-      .bind(`recon-${number}`, `sample-team/recon#${number}`, state, JSON.stringify(data), ts, ts)
+      .bind(
+        `recon-${number}`,
+        `sample-team/recon#${number}`,
+        state,
+        JSON.stringify(data),
+        ts,
+        ts,
+        typeof syncedAt === "string" ? syncedAt : null,
+      )
       .run();
   }
   const row = (number: number) =>
     db
-      .prepare("SELECT state, data, updated_at FROM artifacts WHERE ref = ?")
+      .prepare("SELECT state, data, updated_at, synced_at FROM artifacts WHERE ref = ?")
       .bind(`sample-team/recon#${number}`)
-      .first<{ state: string; data: string; updated_at: string }>();
+      .first<{ state: string; data: string; updated_at: string; synced_at: string | null }>();
 
   function ghMock(pulls: Record<number, Record<string, unknown>>, calls: string[]) {
     return async (url: string, init?: RequestInit): Promise<Response> => {
@@ -818,7 +827,8 @@ describe("PR の状態の突き合わせ", () => {
     const two = await row(2);
     expect(two?.state).toBe("open");
     expect(two?.updated_at).toBe(ts);
-    expect(JSON.parse(two?.data ?? "{}").synced_at).toBeTruthy();
+    expect(two?.synced_at).toBeTruthy();
+    expect(JSON.parse(two?.data ?? "{}").synced_at).toBeUndefined();
     expect((await row(4))?.state).toBe("open");
     expect(JSON.parse((await row(4))?.data ?? "{}").head_sha).toBe("new");
     expect((await row(3))?.state).toBe("open");
@@ -851,6 +861,24 @@ describe("PR の状態の突き合わせ", () => {
     const nine = await row(9);
     expect(nine?.state).toBe("merged");
     expect(JSON.parse(nine?.data ?? "{}")).toMatchObject({ repo: "sample-team/recon", number: 9 });
+  });
+
+  it("合っている PR の突き合わせは synced_at の1行だけを書く", async () => {
+    await db.prepare("DELETE FROM artifacts WHERE kind = 'pr'").run();
+    await seed(2, "open");
+    const calls: string[] = [];
+    const fetchFn = ghMock(
+      { 2: { state: "open", merged: false, title: "PR 2", head: { sha: "sha2" } } },
+      calls,
+    );
+    const recorder = recordReads(db);
+    expect(await reconcilePrs({ ...env, DB: recorder.db }, fetchFn, 3)).toEqual({
+      checked: 1,
+      corrected: 0,
+    });
+    // data を書き直すと式の索引2件まで書くため、列だけの更新で1行に抑える
+    expect(recorder.records.reduce((sum, r) => sum + r.rowsWritten, 0)).toBe(1);
+    expect((await row(2))?.synced_at).toBeTruthy();
   });
 
   it("App が未設定なら何もしない", async () => {

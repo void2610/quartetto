@@ -380,6 +380,7 @@ interface ArtifactRow {
   lease_id: string | null;
   state: string | null;
   data: string;
+  synced_at: string | null;
 }
 
 interface PrData {
@@ -398,7 +399,7 @@ interface PrData {
   /** Present only when the signed CI event named the current persisted PR head. */
   ci_head_sha?: string | null;
   ci_observed_at?: string | null;
-  /** 最後に GitHub と突き合わせた時刻 (突き合わせは古い順に数件ずつ) */
+  /** 最後に GitHub と突き合わせた時刻。data ではなく artifacts.synced_at 列に持つ */
   synced_at?: string;
   /** Hub が head のブランチから自動で結んだ task_id。利用者が付け替えると task_id と食い違い、再び結ばない */
   auto_linked_task?: string;
@@ -448,6 +449,8 @@ async function upsertPrArtifact(
   if (existing) {
     const prev = parseJson<PrData>(existing.data, {} as PrData);
     const merged = { ...prev, ...data };
+    const syncedAt = data.synced_at ?? null;
+    merged.synced_at = undefined;
     if (data.ci_head_sha && data.ci_head_sha === merged.head_sha) merged.ci_observed_at = ts;
     else if (data.ci !== undefined || (data.head_sha && data.head_sha !== prev.head_sha)) {
       merged.ci_head_sha = null;
@@ -487,9 +490,14 @@ async function upsertPrArtifact(
     )
       await db
         .prepare(
-          "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ? WHERE id = ?",
+          "UPDATE artifacts SET state = ?, data = ?, task_id = ?, lease_id = ?, updated_at = ?, synced_at = COALESCE(?, synced_at) WHERE id = ?",
         )
-        .bind(state, stringifyJson(merged), taskId, leaseId, ts, existing.id)
+        .bind(state, stringifyJson(merged), taskId, leaseId, ts, syncedAt, existing.id)
+        .run();
+    else if (syncedAt && syncedAt !== existing.synced_at)
+      await db
+        .prepare("UPDATE artifacts SET synced_at = ? WHERE id = ?")
+        .bind(syncedAt, existing.id)
         .run();
     existing.task_id = taskId;
     existing.lease_id = leaseId;
@@ -513,10 +521,11 @@ async function upsertPrArtifact(
     return;
   }
   const link = await resolveBranchLink(db, data.branch);
-  const row: Partial<PrData> = link ? { ...data, auto_linked_task: link.taskId } : data;
+  const { synced_at: syncedAt, ...rest } = data;
+  const row: Partial<PrData> = link ? { ...rest, auto_linked_task: link.taskId } : rest;
   await db
     .prepare(
-      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at) VALUES (?, ?, ?, 'pr', ?, ?, ?, ?, ?)",
+      "INSERT INTO artifacts (id, task_id, lease_id, kind, ref, state, data, created_at, updated_at, synced_at) VALUES (?, ?, ?, 'pr', ?, ?, ?, ?, ?, ?)",
     )
     .bind(
       generateId("artifact"),
@@ -527,6 +536,7 @@ async function upsertPrArtifact(
       stringifyJson(row),
       ts,
       ts,
+      syncedAt ?? null,
     )
     .run();
   await addEvent(db, { taskId: link?.taskId ?? null, leaseId: link?.leaseId ?? null }, "artifact", {
@@ -976,7 +986,7 @@ export const RECONCILE_BATCH = 5;
 
 /**
  * merged・closed でない PR を、最後に確かめた時刻の古い順に数件だけ GitHub から取り直し、
- * 食い違えば書き直す (取りこぼした webhook の穴埋め)。合っている PR は synced_at だけを更新する
+ * 食い違えば書き直す (取りこぼした webhook の穴埋め)。合っている PR は synced_at 列だけを更新する
  */
 /** data に repo・number が無い PR (利用者が ref だけで足したもの) は、ref の「owner/repo#番号」から読む */
 export function prKeyOf(
@@ -997,21 +1007,32 @@ export async function reconcilePrs(
   // artifacts_kind_state の範囲で、COALESCE(state, 'open') NOT IN ('merged', 'closed') と同じ行を読む
   const { results } = await db
     .prepare(
-      `SELECT id, ref, state, data FROM artifacts
+      `SELECT id, ref, state, data, synced_at FROM artifacts
        WHERE (kind = 'pr' AND state IS NULL) OR (kind = 'pr' AND state < 'closed')
          OR (kind = 'pr' AND state > 'closed' AND state < 'merged')
          OR (kind = 'pr' AND state > 'merged')`,
     )
-    .all<{ id: string; ref: string; state: string | null; data: string }>();
+    .all<{
+      id: string;
+      ref: string;
+      state: string | null;
+      data: string;
+      synced_at: string | null;
+    }>();
   const rows = results
     .map((r) => {
       const prev = parseJson<Partial<PrData>>(r.data, {});
-      return { ...r, prev: { ...prev, ...prKeyOf(r.ref, prev) } };
+      // 列へ移す前の data に残った時刻も、順番の判断では同じ物として読む
+      return {
+        ...r,
+        synced_at: r.synced_at ?? prev.synced_at ?? null,
+        prev: { ...prev, ...prKeyOf(r.ref, prev) },
+      };
     })
     .filter((r) => r.prev.repo && typeof r.prev.number === "number")
     // 直近30分に確かめた PR は、synced_at の書き直しだけになるので候補から外す
-    .filter((r) => !r.prev.synced_at || Date.parse(r.prev.synced_at) < Date.now() - 30 * 60_000)
-    .sort((a, b) => (a.prev.synced_at ?? "").localeCompare(b.prev.synced_at ?? ""))
+    .filter((r) => !r.synced_at || Date.parse(r.synced_at) < Date.now() - 30 * 60_000)
+    .sort((a, b) => (a.synced_at ?? "").localeCompare(b.synced_at ?? ""))
     .slice(0, batch);
   const byRepo = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -1034,10 +1055,7 @@ export async function reconcilePrs(
       checked++;
       if (!pull) {
         // 読めない PR も確かめた扱いにして、同じ PR が毎回先頭に居座らないようにする
-        await db
-          .prepare("UPDATE artifacts SET data = ? WHERE id = ?")
-          .bind(stringifyJson({ ...row.prev, synced_at: ts }), row.id)
-          .run();
+        await db.prepare("UPDATE artifacts SET synced_at = ? WHERE id = ?").bind(ts, row.id).run();
         continue;
       }
       const current = (row.state as PrStateName | null) ?? null;
@@ -1070,10 +1088,7 @@ export async function reconcilePrs(
         (wanted.head_sha !== undefined && wanted.head_sha !== row.prev.head_sha);
       if (!changed) {
         // 合っている PR は updated_at を動かさず、確かめた時刻だけ残す
-        await db
-          .prepare("UPDATE artifacts SET data = ? WHERE id = ?")
-          .bind(stringifyJson({ ...row.prev, synced_at: ts }), row.id)
-          .run();
+        await db.prepare("UPDATE artifacts SET synced_at = ? WHERE id = ?").bind(ts, row.id).run();
         continue;
       }
       await upsertPrArtifact(env, row.ref, next, wanted);
