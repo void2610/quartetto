@@ -53,6 +53,12 @@ export function parseClaudeUsage(stdout: string, now = new Date()): UsageWindow[
   if (/not logged in|please (?:log|sign) in|run \/login/i.test(reply.result))
     throw new UsageReadError("unauthenticated");
   const lines = reply.result.split(/\r?\n/).map((s) => s.trim());
+  // 未ログインでは契約の窓が付かず、セッション集計だけが成功として返る。
+  if (
+    !windows.some(([label]) => lines.some((line) => line.startsWith(`${label}:`))) &&
+    lines.some((line) => /^(?:Estimated|Total) cost:/.test(line))
+  )
+    throw new UsageReadError("unauthenticated");
   const out: UsageWindow[] = [];
   for (const [label, kind] of windows) {
     const matches = lines.filter((line) => line.startsWith(`${label}:`));

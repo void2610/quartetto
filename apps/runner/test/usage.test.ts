@@ -217,6 +217,25 @@ describe("Claude の契約枠の使用量", () => {
     expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
   });
 
+  it("Claude は未ログイン時のセッション集計だけの応答を認証エラーとして返す", async () => {
+    const { caps } = fakeCaps();
+    caps.processRun = async () => ({
+      exitCode: 0,
+      stdout: usageReply([
+        "Estimated cost:        $0.0000",
+        "Total duration (API):  0s",
+        "Total duration (wall): 0s",
+        "Total code changes:    0 lines added, 0 lines removed",
+        "Usage:                 0 input, 0 output, 0 cache read, 0 cache write",
+      ]),
+      stderr: "",
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    });
+    const measure = () => readUsage(claudeSource.measure, caps, claudeSource.agent, "https://hub");
+    expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+  });
+
   it("設定の不足、ログイン要求、原因不明を区別する", async () => {
     const { caps } = fakeCaps();
     const muse = sourceOf(MUSE_POOL_ID);
