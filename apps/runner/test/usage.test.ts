@@ -226,23 +226,54 @@ describe("Claude の契約枠の使用量", () => {
       isStdoutTruncated: false,
       isStderrTruncated: false,
     });
-    let loggedIn = false;
+    const summary = usageReply([
+      "Estimated cost:        $0.0000",
+      "Total duration (API):  0s",
+      "Total duration (wall): 0s",
+      "Total code changes:    0 lines added, 0 lines removed",
+      "Usage:                 0 input, 0 output, 0 cache read, 0 cache write",
+    ]);
+    let auth = () => reply(JSON.stringify({ loggedIn: false, authMethod: "none" }));
     caps.processRun = async (argv: readonly string[]) =>
-      argv.includes("auth")
-        ? reply(JSON.stringify({ loggedIn, authMethod: loggedIn ? "claude.ai" : "none" }))
-        : reply(
-            usageReply([
-              "Estimated cost:        $0.0000",
-              "Total duration (API):  0s",
-              "Total duration (wall): 0s",
-              "Total code changes:    0 lines added, 0 lines removed",
-              "Usage:                 0 input, 0 output, 0 cache read, 0 cache write",
-            ]),
-          );
+      argv.includes("auth") ? auth() : reply(summary);
     const measure = () => readUsage(claudeSource.measure, caps, claudeSource.agent, "https://hub");
     expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
-    loggedIn = true;
+    auth = () => reply(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" }));
     expect(await measure()).toEqual({ ok: false, reason: "invalid_response" });
+    auth = () => {
+      throw new Error("auth status failed");
+    };
+    expect(await measure()).toEqual({ ok: false, reason: "invalid_response" });
+    auth = () => reply("not json");
+    expect(await measure()).toEqual({ ok: false, reason: "invalid_response" });
+    // 未ログインの auth status は終了コード1でも loggedIn: false を返す。
+    auth = () => ({ ...reply(JSON.stringify({ loggedIn: false })), exitCode: 1 });
+    expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+  });
+
+  it("Claude ははっきりログインを求める応答を auth status の結果で変えない", async () => {
+    const { caps } = fakeCaps();
+    const reply = (stdout: string, stderr = "", exitCode = 0) => ({
+      exitCode,
+      stdout,
+      stderr,
+      isStdoutTruncated: false,
+      isStderrTruncated: false,
+    });
+    let authCalls = 0;
+    let usage = reply(usageReply(["Not logged in · run /login"]), "", 1);
+    caps.processRun = async (argv: readonly string[]) => {
+      if (!argv.includes("auth")) return usage;
+      authCalls++;
+      return reply(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" }));
+    };
+    const measure = () => readUsage(claudeSource.measure, caps, claudeSource.agent, "https://hub");
+    expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+    usage = reply("", "Not logged in. Run /login", 1);
+    expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+    usage = reply(usageReply(["Estimated cost:        $0.0000"]), "Not logged in", 1);
+    expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+    expect(authCalls).toBe(0);
   });
 
   it("設定の不足、ログイン要求、原因不明を区別する", async () => {

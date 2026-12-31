@@ -8,6 +8,16 @@ const windows = [
   ["Current week (all models)", "seven_day"],
 ] as const;
 
+const loginRequired =
+  /not logged in|login required|not authenticated|unauthenticated|please (?:log|sign) in|run \/login/i;
+
+// 集計だけの応答は未ログインと取得失敗のどちらでもありうるため、明示的なログイン要求と区別する。
+class SummaryOnlyUsageError extends UsageReadError {
+  constructor() {
+    super("unauthenticated");
+  }
+}
+
 function resetTime(text: string, now: Date): string | null {
   const match =
     /\bresets ([A-Z][a-z]{2}) (\d{1,2}) at (\d{1,2})(?::(\d{2}))?(am|pm) \((?:UTC|GMT)\)/.exec(
@@ -50,15 +60,14 @@ export function parseClaudeUsage(stdout: string, now = new Date()): UsageWindow[
     typeof reply.result !== "string"
   )
     return [];
-  if (/not logged in|please (?:log|sign) in|run \/login/i.test(reply.result))
-    throw new UsageReadError("unauthenticated");
+  if (loginRequired.test(reply.result)) throw new UsageReadError("unauthenticated");
   const lines = reply.result.split(/\r?\n/).map((s) => s.trim());
   // 未ログインでは契約の窓が付かず、セッション集計だけが成功として返る。
   if (
     !windows.some(([label]) => lines.some((line) => line.startsWith(`${label}:`))) &&
     lines.some((line) => /^(?:Estimated|Total) cost:/.test(line))
   )
-    throw new UsageReadError("unauthenticated");
+    throw new SummaryOnlyUsageError();
   const out: UsageWindow[] = [];
   for (const [label, kind] of windows) {
     const matches = lines.filter((line) => line.startsWith(`${label}:`));
@@ -100,7 +109,8 @@ export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
     checkUsageCommand(result);
     return measured;
   } catch (error) {
-    if (!(error instanceof UsageReadError) || error.reason !== "unauthenticated") throw error;
+    if (!(error instanceof SummaryOnlyUsageError)) throw error;
+    if (loginRequired.test(result.stderr ?? "")) throw new UsageReadError("unauthenticated");
     // 集計だけの応答は取得失敗でもありうるため、同じ環境のログイン状態で区別する。
     const auth = await runClaude(caps, ["auth", "status", "--json"]).catch(() => null);
     let loggedIn: unknown;
@@ -109,7 +119,7 @@ export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
     } catch {
       loggedIn = undefined;
     }
-    if (loggedIn === true) throw new UsageReadError("invalid_response");
-    throw error;
+    if (loggedIn === false) throw error;
+    throw new UsageReadError("invalid_response");
   }
 }
