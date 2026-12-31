@@ -219,21 +219,30 @@ describe("Claude の契約枠の使用量", () => {
 
   it("Claude は未ログイン時のセッション集計だけの応答を認証エラーとして返す", async () => {
     const { caps } = fakeCaps();
-    caps.processRun = async () => ({
+    const reply = (stdout: string) => ({
       exitCode: 0,
-      stdout: usageReply([
-        "Estimated cost:        $0.0000",
-        "Total duration (API):  0s",
-        "Total duration (wall): 0s",
-        "Total code changes:    0 lines added, 0 lines removed",
-        "Usage:                 0 input, 0 output, 0 cache read, 0 cache write",
-      ]),
+      stdout,
       stderr: "",
       isStdoutTruncated: false,
       isStderrTruncated: false,
     });
+    let loggedIn = false;
+    caps.processRun = async (argv: readonly string[]) =>
+      argv.includes("auth")
+        ? reply(JSON.stringify({ loggedIn, authMethod: loggedIn ? "claude.ai" : "none" }))
+        : reply(
+            usageReply([
+              "Estimated cost:        $0.0000",
+              "Total duration (API):  0s",
+              "Total duration (wall): 0s",
+              "Total code changes:    0 lines added, 0 lines removed",
+              "Usage:                 0 input, 0 output, 0 cache read, 0 cache write",
+            ]),
+          );
     const measure = () => readUsage(claudeSource.measure, caps, claudeSource.agent, "https://hub");
     expect(await measure()).toEqual({ ok: false, reason: "unauthenticated" });
+    loggedIn = true;
+    expect(await measure()).toEqual({ ok: false, reason: "invalid_response" });
   });
 
   it("設定の不足、ログイン要求、原因不明を区別する", async () => {

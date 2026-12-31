@@ -73,29 +73,43 @@ export function parseClaudeUsage(stdout: string, now = new Date()): UsageWindow[
   return out;
 }
 
-export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
-  const result = await caps.processRun(
-    [
-      "/bin/sh",
-      "-c",
-      `${clearClaudeEnvironment}; exec claude "$@"`,
-      "qt-usage",
-      "-p",
-      "--setting-sources",
-      "",
-      "--strict-mcp-config",
-      "--tools",
-      "",
-      "--no-session-persistence",
-      "--output-format",
-      "json",
-      "--system-prompt",
-      "Respond to local commands only.",
-      "/usage",
-    ],
+function runClaude(caps: Caps, args: string[]) {
+  return caps.processRun(
+    ["/bin/sh", "-c", `${clearClaudeEnvironment}; exec claude "$@"`, "qt-usage", ...args],
     { env: { TZ: "UTC", LC_ALL: "en_US.UTF-8" }, timeoutMs: 25_000, stdin: "" },
   );
-  const measured = parseClaudeUsage(result.stdout);
-  checkUsageCommand(result);
-  return measured;
+}
+
+export async function readClaudeUsage(caps: Caps): Promise<UsageWindow[]> {
+  const result = await runClaude(caps, [
+    "-p",
+    "--setting-sources",
+    "",
+    "--strict-mcp-config",
+    "--tools",
+    "",
+    "--no-session-persistence",
+    "--output-format",
+    "json",
+    "--system-prompt",
+    "Respond to local commands only.",
+    "/usage",
+  ]);
+  try {
+    const measured = parseClaudeUsage(result.stdout);
+    checkUsageCommand(result);
+    return measured;
+  } catch (error) {
+    if (!(error instanceof UsageReadError) || error.reason !== "unauthenticated") throw error;
+    // 集計だけの応答は取得失敗でもありうるため、同じ環境のログイン状態で区別する。
+    const auth = await runClaude(caps, ["auth", "status", "--json"]).catch(() => null);
+    let loggedIn: unknown;
+    try {
+      loggedIn = (JSON.parse(auth?.stdout ?? "") as { loggedIn?: unknown }).loggedIn;
+    } catch {
+      loggedIn = undefined;
+    }
+    if (loggedIn === true) throw new UsageReadError("invalid_response");
+    throw error;
+  }
 }
